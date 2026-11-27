@@ -1,0 +1,11 @@
+[package]
+name = "flexdir-core-sketch"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Sketch of crates/flexdir-core. The real crate may add pure-Rust deps (serde_json),
+# but never slint or windows: that is what keeps every rule testable on any OS.
+[workspace]
+
+[dependencies]
