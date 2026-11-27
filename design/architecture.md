@@ -685,15 +685,24 @@ C# 의 포트 20여 개와 fake·계약 테스트가 하던 일을 "내보낸 Jo
 | Slint `Cell` | 보이는 칸(수십~백여) | `Arc<str>` → `SharedString` 복사는 보이는 칸만 |
 | `slint::Image` | 보이는 썸네일·확장자 아이콘 | bridge 캐시 |
 
-### 5.4 Slint 에서 아직 확인하지 않은 것 (구현 순서 1번 프로브)
+### 5.4 Slint 위에서 확인된 것 (`prototypes/slint-probe2`, 사람이 직접 눌러 통과)
 
-| 확인할 것 | 통과 조건 | 실패하면 |
-|---|---|---|
-| `ScrollView` 의 `viewport-x/y` 변화를 Rust 가 알 수 있는가 (`changed viewport-y =>` 또는 콜백) | 10만 항목 자세히 뷰에서 스크롤바를 끌 때 칸이 빈칸 없이 따라오고, 시제품 `ListView` 와 사람 눈에 같은 매끄러움 | 대안 1: `ListView` 가상화를 쓰고 코어는 "보이는 첫 줄 번호" 만 Slint 에서 되읽는다(적중 판정·사각형 선택은 같은 산수, 기준이 되읽은 값). 대안 2: 휠·스크롤바를 코어가 직접 처리 |
-| `LineEdit` 에 포커스가 있을 때 처리 안 된 키가 감싼 `FocusScope` 로 올라오는가, IME 조합 중 Enter/Esc 가 어떻게 오는가 | 이름 편집 중 한글 조합 Enter 가 확정이 아니라 조합 완료로 끝나고, Tab·Esc 는 감싼 영역으로 온다. `Ctrl+W` 가 주소 상자 포커스에서도 창 명령이 된다 | 영역마다 `capture-key-pressed`(있으면)로 먼저 받기. 없으면 `TextInput` 을 직접 써서 키를 걸러 넘긴다 |
-| 요소의 창 기준 좌표를 읽을 수 있는가 (`absolute-position`) | OLE `DragOver` 의 화면 좌표를 페인·탭 줄·트리 영역으로 정확히 나눈다 | 레이아웃을 코어가 계산하고(분할 비율·트리 폭·고정 높이) Slint 는 그 값으로 배치 |
-| `Path { commands: <바인딩> }` 를 런타임 문자열로 바꿀 수 있는가 | VS Code·`>_` 아이콘이 툴바 목록 모델에서 그려진다 | 아이콘 두 개를 `.slint` 에 고정하고 `Icon::Path` 대신 이름으로 고른다 |
-| 창 닫기 → 숨기기, `run_event_loop_until_quit`, 같은 스레드의 트레이 숨은 창과 창 서브클래스 메시지 | 닫기 후 트레이 더블클릭으로 같은 창이 다시 뜨고, 테마 변경(`ImmersiveColorSet`)이 잡힌다 | winit 의 사용자 이벤트로 트레이 메시지를 넘긴다 |
+| 사실 | 쓰는 방법 |
+|---|---|
+| 코어 소유 가상화가 10만 항목에서 `ListView` 와 구분되지 않게 매끄럽다(자세히·큰 아이콘·타일) | `ScrollView` 의 `content-height` 를 Rust 가 주고 `changed content-y` / `changed visible-width` / `changed visible-height` 에서 Rust 콜백을 부른다. `content-y` 는 0 이하다(위 끝 = `-content-y`). `viewport-*` 는 1.19 에서 deprecated 라 쓰지 않는다. 칸은 고정 개수의 `VecModel` 을 고리로 돌려 바뀐 칸만 `set_row_data` 한다 |
+| 창 수준에서 키를 먼저 받을 수 있다 | 바깥 `FocusScope` 의 `capture-key-pressed`. 주소칸에 포커스가 있어도 `Ctrl+L`·`Ctrl+W`·`F6`·`Tab` 이 온다 |
+| 텍스트 상자가 편집 키를 스스로 먹는다 | `Delete`·`Backspace`·`Ctrl+A/C/V/X`·방향키·`Home/End` 는 바깥 `key-pressed` 로 올라오지 않는다. `Zone::RenameEditor`·`Zone::Address` 의 삼킴 행은 텍스트 상자가 먹지 않는 키에만 둔다 |
+| 한글 조합 중 `Enter` 한 번이 글자 확정과 `accepted` 를 함께 낸다 | 이름 편집 확정에 별도 처리가 필요 없다 |
+| 목록에 포커스가 있을 때 한글 글자가 키 이벤트로 온다 | 타이핑 검색이 한글을 받는다 |
+| 키 이벤트에는 만들어진 글자와 수정키만 있고 물리 키가 없다. `Ctrl+Shift+1` 은 `!`(U+0021)로 온다 | `KEYMAP` 의 숫자 조합(`Ctrl+Shift+1~4`)을 Slint 글자로 맞추면 자판 배열에 묶인다. bridge 가 창 서브클래스에서 `WM_KEYDOWN`/`WM_SYSKEYDOWN` 의 가상 키 코드를 받아 두고, `Chord` 는 그 가상 키 + 수정키로 만든다. Slint 의 글자는 타이핑 검색에만 쓴다 |
+| `slint::KeyEvent` 는 공개 타입이 아니다 | `.slint` 안에서 `{ text, ctrl, alt, shift, meta }` 구조체로 풀어 Rust 로 넘긴다 |
+| 요소의 창 기준 좌표를 읽을 수 있다 | `absolute-position` 과 `width/height` 를 루트의 `out property` 로 낸다. OLE `DragOver` 의 화면 좌표는 `ScreenToClient` → `scale_factor()` 로 나눠 논리 픽셀로 바꾼다 |
+| 닫기=숨기기 뒤에도 같은 `HWND` 가 남는다 | `on_close_requested` 가 `HideWindow` 를 돌려주고 `run_event_loop_until_quit` 로 돈다. 드롭 대상 등록과 창 서브클래스는 다시 붙일 필요가 없다 |
+| 트레이 아이콘·메뉴와 테마 변경 감지가 UI 스레드에서 된다 | 숨은 창 + `Shell_NotifyIconW`, 창 프로시저에서는 `upgrade_in_event_loop` 로 넘긴다. `SetWindowSubclass` 로 `WM_SETTINGCHANGE` 의 `ImmersiveColorSet` 을 받는다 |
+| `Path { commands: <문자열 속성> }` 가 컴파일된다 | 툴바 아이콘을 목록 모델의 경로 문자열로 그린다. 런타임에 다시 그려지는지는 사람이 보지 않았다 |
+| `slint!` 매크로는 `#[edition = "1.19"]` 가 없으면 deprecated 경고를 낸다 | 모든 `.slint` 진입점에 edition 을 적는다 |
+
+코어 가상화가 통과했으므로 사용자 정의 `slint::Model` + 개별 행 알림 경로는 쓰지 않는다.
 
 ---
 
@@ -852,8 +861,7 @@ pwsh -File scripts/check-structure.ps1   # core 의존성에 slint|windows 없�
 
 가장 불확실한 것부터. 단위마다 끝에 검증이 있다.
 
-1. **Slint 프로브 2** (`prototypes/slint-probe2`) — 5.4 표 다섯 항목. → 검증: 사람이 표의 통과 조건을 하나씩 확인. 실패 항목은
-   표의 대안으로 이 문서를 고친 뒤 다음으로.
+1. **Slint 프로브 2** (`prototypes/slint-probe2`) — 끝났다. 결과는 5.4 표.
 2. **업그레이드 경로 프로브** — 빈 창만 띄우는 Rust 실행 파일(velopack 부트스트랩 첫 줄, 뮤텍스·파이프)을 `flexdir.exe` 로
    빌드하고 포장 스크립트가 `FlexDir.Host.exe` 로 이름을 바꾼 뒤 `vpk pack --packId flex-dir --mainExe FlexDir.Host.exe` 로
    0.9.5-probe 로 묶어 **로컬 피드**에서 0.9.4 설치본을 갱신한다. → 검증: 사람이
@@ -940,7 +948,7 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 세 안이 모두 다루지 않아 사용자 결정으로 넘기는 것: 비동기 명령의 "실행 중" 표시를 언제 푸는가(명세 03 §2.8),
 첫 활성화가 실패하면 창 없이 트레이 아이콘만 남는 동작(명세 06 §2.3)을 재현할 것인가.
 
-검증: 타입 스케치는 `cargo check` 를 통과한다. 코어 소유 가상화와 영역별 키 흐름은 미검증이며 구현 순서 1번 프로브가 가린다.
+검증: 타입 스케치는 `cargo check` 를 통과한다. 코어 소유 가상화와 영역별 키 흐름은 두 번째 시제품에서 사람이 직접 확인해 통과했다(5.4절).
 
 ### Tradeoffs accepted
 
@@ -967,7 +975,7 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 - **core 에 비동기 포트 트레이트** (`trait FolderSource { async fn enumerate(..) }` 를 core 가 정의하고 win 이 구현): C# 구조를 이름만
   바꾼 것이다. 공개면이 포트 20여 개로 넓고, 시험에 fake 20여 개가 다시 생긴다. 효과를 데이터로 두면 같은 계약이 `Job`/`Reply` 열거형
   하나로 줄고 시험이 그 데이터를 직접 본다.
-- **Slint `ListView` 가상화 유지** (코어는 기하를 모르고 Slint 에서 보이는 범위·좌표를 되읽음): 5.4 의 대안으로 남긴다. 확인된 길이라
+- **Slint `ListView` 가상화 유지** (코어는 기하를 모르고 Slint 에서 보이는 범위·좌표를 되읽음): 쓰지 않는다. 확인된 길이라
   위험은 작지만, 사각형 선택·드롭 판정·쪽 이동이 Slint 좌표 되읽기에 묶여 명세 표를 순수 시험으로 옮길 수 없다.
 
 ### Implementation reconciliation
@@ -988,10 +996,10 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 6. 다섯 번째 뷰 모드를 쓸 때 `modeEx` 방식(롤백 시 옛 뷰로 대체)이 괜찮은가?
 7. 비동기 명령의 재진입 막기(03 §2.8, 04 §13)는 C# 명령 라이브러리 기본값에서 추론된 동작이다. 지킬 것인가? 이 설계는 `non_reentrant`
    표시로 지키고 끄는 것도 표 한 칸이다.
-8. 위험: 5.4 의 Slint 다섯 항목이 모두 확인 전이다. 특히 코어 가상화의 스크롤 느낌과 `LineEdit` 키 흐름이 가장 크다.
+8. 위험: 본 화면은 시제품보다 칸이 무겁다(아이콘·썸네일·여러 글줄). 코어 가상화의 스크롤 느낌은 첫 화면(구현 순서 7번)에서 다시 본다.
 9. 위험: `step` 이 커질수록 영역 함수 경계가 무너질 수 있다. 영역 파일이 1,000줄을 넘으면 하위 상태 단위로 나눈다는 규칙을
    `scripts/check-structure.ps1` 에 넣을지?
 
 ### Next implementation step
 
-`prototypes/slint-probe2` 에서 코어 소유 가상화 항목 영역(10만 칸, `viewport-y` 알림)과 영역별 `FocusScope` 키 흐름부터 확인한다.
+업그레이드 경로 프로브(구현 순서 2번): 빈 창만 띄우는 Rust 실행 파일을 Velopack 으로 묶어 0.9.4 설치본이 그것으로 갱신되는지 본다.
