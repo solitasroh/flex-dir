@@ -246,7 +246,11 @@ fn renaming_a_tab_from_its_menu_edits_the_title_in_place() {
     s.press(&[], Vk::RETURN, Key::Return);
     assert_eq!(s.tabs(0), ["mine"]);
     assert!(s.all("tab-title").is_empty());
-    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
+    assert_eq!(
+        s.ui.get_focus_zone(),
+        FocusZone::Other,
+        "a tab title has no list or tree to give the keyboard back to"
+    );
 
     s.right_click(&s.within(0, "tab")[0]);
     s.type_text("dropped");
