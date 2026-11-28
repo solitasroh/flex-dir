@@ -91,7 +91,8 @@ pub enum Widget {
 /// One row = one persisted field. Order of rows = field order in settings.json.
 pub struct SettingSpec {
     pub json_key: &'static str,
-    /// Heading of the panel section the setting is drawn under.
+    /// Heading of the panel section the setting is drawn under; empty for the section
+    /// that has none.
     pub section: &'static str,
     pub widget: Widget,
     /// Sets the field from one occurrence of its member, the default when the value does not
@@ -137,7 +138,7 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "showHiddenItems",
-        section: "숨김 파일",
+        section: "",
         widget: Widget::Check("숨김·시스템 파일 보기"),
         decode: |v, s| {
             s.show_hidden = bool_of(v)?.unwrap_or(false);
@@ -221,6 +222,8 @@ pub enum Shown {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PanelRow {
     Heading(&'static str),
+    /// Starts a section that has no title.
+    Rule,
     /// A setting by its JSON key, drawn as its `SettingSpec::widget` says.
     Setting(&'static str),
     /// A command, labelled with its own label.
@@ -254,7 +257,7 @@ pub const PANEL: &[PanelRow] = &[
     PanelRow::Button(Command::TestTerminal),
     PanelRow::Note("상태 폴더에서 열어 봅니다."),
     PanelRow::Shown(Shown::TerminalTest),
-    PanelRow::Heading("숨김 파일"),
+    PanelRow::Rule,
     PanelRow::Setting("showHiddenItems"),
     PanelRow::Note(
         "켜면 $Recycle.Bin · System Volume Information · desktop.ini 처럼 평소 감춰진 것이 목록과 트리에 함께 나옵니다.",

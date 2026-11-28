@@ -292,6 +292,10 @@ fn the_settings_panel_reads_every_string_of_the_spec() {
         ],
     );
     assert!(gone.is_empty(), "{gone:?}");
+    assert!(
+        !reads(&s, "숨김 파일"),
+        "the last section has no title, only the line above it"
+    );
     assert_eq!(s.label("settings-close"), "닫기");
     assert_eq!(
         s.by_id("settings-close").absolute_position().y,

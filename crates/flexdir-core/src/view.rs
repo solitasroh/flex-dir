@@ -213,6 +213,8 @@ pub struct SettingsPanelView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingRowView {
     Heading(&'static str),
+    /// The line above a section that has no title.
+    Rule,
     Radio {
         key: &'static str,
         options: Vec<(&'static str, &'static str, bool)>,
@@ -419,6 +421,7 @@ fn settings_panel(app: &App) -> SettingsPanelView {
     let note = |text: &str| (!text.is_empty()).then(|| SettingRowView::Note(text.to_string()));
     let rows = PANEL.iter().filter_map(|row| match *row {
         PanelRow::Heading(text) => Some(SettingRowView::Heading(text)),
+        PanelRow::Rule => Some(SettingRowView::Rule),
         PanelRow::Note(text) => note(text),
         PanelRow::Button(cmd) => Some(SettingRowView::Button {
             cmd,
@@ -560,7 +563,7 @@ fn title_bar(app: &App) -> Vec<ButtonView> {
         .filter_map(|item| match *item {
             BarItem::Cmd(Command::ToggleTree) => {
                 let mut b = button(app, Command::ToggleTree, Target::Active);
-                b.tooltip = if app.tree.visible {
+                b.tooltip = if tree::panel(app) == Some(SidePanel::Tree) {
                     "폴더 트리 접기"
                 } else {
                     "폴더 트리 펴기"

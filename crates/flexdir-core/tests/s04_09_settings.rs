@@ -75,6 +75,7 @@ fn s04_9_3_the_panel_and_its_defaults() {
         .into_iter()
         .map(|r| match r {
             SettingRowView::Heading(text) => format!("# {text}"),
+            SettingRowView::Rule => "---".to_string(),
             SettingRowView::Radio { options, .. } => {
                 let shown = options
                     .iter()
@@ -118,7 +119,8 @@ fn s04_9_3_the_panel_and_its_defaults() {
         "- 인자의 {path} 가 현재 폴더 경로로 바뀝니다. 예: start --cwd \"{path}\"",
         "<실행해 보기>",
         "- 상태 폴더에서 열어 봅니다.",
-        "# 숨김 파일",
+        // The C# panel starts this section with its separator alone (MainWindow.xaml:2845-2848).
+        "---",
         "[ ] 숨김·시스템 파일 보기",
         "- 켜면 $Recycle.Bin · System Volume Information · desktop.ini 처럼 평소 감춰진 것이 목록과 트리에 함께 나옵니다.",
         "<닫기>",
@@ -143,6 +145,7 @@ fn s04_9_3_panel_rows_match_the_settings_table() {
     for row in PANEL {
         match *row {
             PanelRow::Heading(text) => heading = text,
+            PanelRow::Rule => heading = "",
             PanelRow::Setting(key) => {
                 let spec = SETTINGS
                     .iter()
@@ -296,7 +299,12 @@ fn s04_9_4_terminal_choice() {
         "a preset does not carry the custom fields"
     );
     h.command(Command::OpenSettings, Target::Active);
-    assert!(!text_row(&h, "terminalExecutable").1);
+    let (text, enabled, _) = text_row(&h, "terminalExecutable");
+    assert_eq!(
+        (text.as_str(), enabled),
+        ("C:\\tools\\wezterm-gui.exe", false),
+        "a locked box keeps what was written in it, not the preset's program"
+    );
 
     pick(&mut h, "terminalPreset", "Custom");
     let custom = TerminalChoice::Custom {

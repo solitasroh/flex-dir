@@ -50,13 +50,15 @@ fn texts(labels: impl IntoIterator<Item = &'static str>) -> ModelRc<slint::Share
     ModelRc::from(Rc::new(VecModel::from(labels)))
 }
 
-fn item(index: usize, row: &SettingRowView, from: PanelRow) -> ui::SettingItem {
+/// What a projected row draws; a rule draws nothing of its own.
+fn item(index: usize, row: &SettingRowView, from: PanelRow) -> Option<ui::SettingItem> {
     let mut item = ui::SettingItem {
         row: i32::try_from(index).unwrap_or(i32::MAX),
         enabled: true,
         ..Default::default()
     };
     match row {
+        SettingRowView::Rule => return None,
         SettingRowView::Heading(text) => {
             item.kind = ui::SettingKind::Heading;
             item.text = (*text).into();
@@ -111,7 +113,7 @@ fn item(index: usize, row: &SettingRowView, from: PanelRow) -> ui::SettingItem {
             }
         }
     }
-    item
+    Some(item)
 }
 
 /// The projected rows as drawn lines.
@@ -120,8 +122,11 @@ pub(super) fn lines(rows: &[SettingRowView]) -> Vec<ui::SettingLine> {
     let mut out: Vec<ui::SettingLine> = Vec::new();
     let mut before: Option<PanelRow> = None;
     for (index, (row, &from)) in rows.iter().zip(&origins).enumerate() {
-        let item = item(index, row, from);
-        let joins = before.is_some_and(|before| shares_line(before, from));
+        let previous = before.replace(from);
+        let Some(item) = item(index, row, from) else {
+            continue;
+        };
+        let joins = previous.is_some_and(|previous| shares_line(previous, from));
         match out.last_mut() {
             Some(line) if joins => line.second = item,
             _ => {
@@ -130,12 +135,11 @@ pub(super) fn lines(rows: &[SettingRowView]) -> Vec<ui::SettingLine> {
                 out.push(ui::SettingLine {
                     first: item,
                     second: ui::SettingItem::default(),
-                    ruled: section || closes,
+                    ruled: section || closes || previous == Some(PanelRow::Rule),
                     trailing: closes,
                 });
             }
         }
-        before = Some(from);
     }
     out
 }
@@ -152,6 +156,7 @@ mod tests {
     fn projected(says: bool) -> Vec<SettingRowView> {
         let rows = PANEL.iter().filter_map(|row| match row {
             PanelRow::Heading(text) => Some(SettingRowView::Heading(text)),
+            PanelRow::Rule => Some(SettingRowView::Rule),
             PanelRow::Note(text) => Some(SettingRowView::Note((*text).to_string())),
             PanelRow::Button(cmd) => Some(SettingRowView::Button {
                 cmd: *cmd,
@@ -190,6 +195,16 @@ mod tests {
         );
         assert_eq!(version.second.kind, SettingKind::Button);
         assert!(lines[0].first.kind == SettingKind::Heading && !lines[0].ruled);
+        // Every setting is drawn as a check box here; the last one is the untitled section's.
+        let hidden = lines.iter().rfind(|l| l.first.kind == SettingKind::Check);
+        assert!(
+            hidden.is_some_and(|l| l.ruled),
+            "the untitled section starts with its rule"
+        );
+        assert!(
+            lines.iter().all(|l| l.first.kind != SettingKind::None),
+            "a rule is no line of its own"
+        );
         let last = lines.last().expect("the panel has lines");
         assert!(last.ruled && last.trailing && last.first.kind == SettingKind::Button);
         assert_eq!(PANEL[1], PanelRow::Shown(Shown::Version));

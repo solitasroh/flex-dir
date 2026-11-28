@@ -300,6 +300,11 @@ fn s04_8_5_showing_and_hiding_the_side_panel() {
     h.command(Command::ShowPanel(SidePanel::Favorites), Target::Active);
     assert_eq!(state(&h).0, Some(SidePanel::Favorites));
     assert_eq!(state(&h).3, [false, true]);
+    assert_eq!(
+        state(&h).2,
+        "폴더 트리 펴기",
+        "with the other panel in front the tree icon would open the tree"
+    );
     assert!(!h.view().tree.visible, "the other panel is in front");
     h.command(Command::ShowPanel(SidePanel::Tree), Target::Active);
     assert_eq!(state(&h).0, Some(SidePanel::Tree));
