@@ -86,7 +86,7 @@ fn answered(
         FollowUp::Silent => {}
         FollowUp::Saved(state) => lifecycle::on_saved(app, state, body),
         FollowUp::Favorites(asked) => tree::on_folders(app, asked, body, busy, out),
-        FollowUp::Icon(icon) => visuals::on_icon(app, icon, body),
+        FollowUp::Icon(icon) => visuals::on_icon(app, icon, body, out),
         FollowUp::Launched { tab, tool } => tools::on_launched(app, tab, &tool, body),
         FollowUp::TerminalFound { label, args } => {
             settings::on_terminal_found(app, label, args, body, busy, env, out)

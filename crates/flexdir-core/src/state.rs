@@ -392,6 +392,7 @@ impl Tab {
                 visible: Vec::new(),
                 drawn_from: None,
                 thumbs: HashMap::new(),
+                held: None,
             },
             chrome: Chrome {
                 title: None,
@@ -637,6 +638,16 @@ pub struct Visuals {
     /// count. While it stands the rows are the same and are not worked out again.
     pub(crate) drawn_from: Option<(u64, Viewport, ViewMode, Option<usize>)>,
     pub(crate) thumbs: HashMap<ThumbKey, ThumbState>,
+    /// Thumbnails of the current generation not asked for yet: the type icons of the drawn
+    /// rows are filled first (spec 03 §17.2-4).
+    pub(crate) held: Option<HeldThumbs>,
+}
+
+pub struct HeldThumbs {
+    /// The icons the drawn rows show; each is in, as a picture or as none, before `at` is
+    /// asked for.
+    pub(crate) icons: Vec<(WStr, bool, u32)>,
+    pub(crate) at: Vec<Location>,
 }
 
 /// A file whose content changed is asked again, so size and time are part of the key.

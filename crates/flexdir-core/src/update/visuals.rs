@@ -1,13 +1,14 @@
 //! Thumbnail and icon request scheduling over the visible window. Spec 03 §17.
 //!
-//! What is asked and what is not is decided here; how many run at once is the executor's
-//! (four, shared by icons and thumbnails).
+//! What is asked and what is not is decided here, and that a row's type icon is in before
+//! its thumbnail is asked for; how many run at once is the executor's (four, shared by icons
+//! and thumbnails).
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::effect::{Job, Owner, Reply, Slot};
 use crate::item::Entry;
-use crate::state::{App, FollowUp, IconState, Tab, ThumbKey, ThumbState};
+use crate::state::{App, FollowUp, HeldThumbs, IconState, Tab, ThumbKey, ThumbState};
 use crate::text::{Name, WStr};
 use crate::update::{io, listing, Out};
 use crate::viewmode::{self, Slot as Drawn};
@@ -41,7 +42,8 @@ fn visible_rows(tab: &Tab) -> Vec<Arc<Entry>> {
 }
 
 /// Run after every step: a tab on screen whose drawn rows changed (scroll, view mode, list
-/// update) starts a new generation of requests.
+/// update) starts a new generation of requests. Icons are asked for first; the thumbnails
+/// follow at once only when every icon they wait for is in already.
 pub(crate) fn refresh(app: &mut App, out: &mut Out) {
     let mut icons: Vec<IconKey> = Vec::new();
     let visible = app.ws.visible_panes().len();
@@ -66,18 +68,46 @@ pub(crate) fn refresh(app: &mut App, out: &mut Out) {
         if keys == tab.visuals.visible && px == tab.visuals.px {
             continue;
         }
-        icons.extend(rows.iter().map(|e| icon_key(e, px)));
-        reschedule(tab, &rows, keys, px, out);
+        let shown: Vec<IconKey> = rows.iter().map(|e| icon_key(e, px)).collect();
+        icons.extend(shown.iter().cloned());
+        reschedule(tab, &rows, keys, shown, px, out);
+    }
+    if icons.is_empty() {
+        return;
     }
     for key in icons {
         ask_icon(app, key, out);
+    }
+    ask_held(app, out);
+}
+
+/// Asks for the thumbnails that were waiting, in every tab whose icons are all in.
+fn ask_held(app: &mut App, out: &mut Out) {
+    let icons = &app.icons;
+    let is_in = |key: &IconKey| matches!(icons.get(key), Some(IconState::Done(_)));
+    for tab in app.ws.panes.iter_mut().flat_map(|pane| &mut pane.tabs) {
+        let visuals = &mut tab.visuals;
+        if let Some(held) = visuals.held.take_if(|held| held.icons.iter().all(is_in)) {
+            for at in held.at {
+                let job = Job::Thumbnail { at, px: visuals.px };
+                out.io(tab.id, Slot::Visuals, visuals.gen, job);
+            }
+        }
     }
 }
 
 /// Spec 03 §17.2. Requests still running are cancelled with their generation, also those
 /// of rows that stay: a cancelled request is no verdict, so the new generation asks again.
-/// A row that left gives its picture back and keeps its verdict.
-fn reschedule(tab: &mut Tab, rows: &[Arc<Entry>], keys: Vec<ThumbKey>, px: u32, out: &mut Out) {
+/// A row that left gives its picture back and keeps its verdict. The thumbnails to ask for
+/// are held until the icons the rows show are in.
+fn reschedule(
+    tab: &mut Tab,
+    rows: &[Arc<Entry>],
+    keys: Vec<ThumbKey>,
+    icons: Vec<IconKey>,
+    px: u32,
+    out: &mut Out,
+) {
     let (visuals, content) = (&mut tab.visuals, &tab.content);
     out.cancel(tab.id, Slot::Visuals, visuals.gen);
     visuals.gen += 1;
@@ -91,6 +121,7 @@ fn reschedule(tab: &mut Tab, rows: &[Arc<Entry>], keys: Vec<ThumbKey>, px: u32, 
             *state = ThumbState::Done(None);
         }
     }
+    let mut ask = Vec::new();
     for (entry, key) in rows.iter().zip(&keys) {
         if visuals.thumbs.contains_key(key) {
             continue;
@@ -101,12 +132,7 @@ fn reschedule(tab: &mut Tab, rows: &[Arc<Entry>], keys: Vec<ThumbKey>, px: u32, 
         match at.filter(|_| !entry.is_dir() && !entry.content_risky()) {
             Some(at) => {
                 visuals.thumbs.insert(key.clone(), ThumbState::Asked);
-                out.io(
-                    tab.id,
-                    Slot::Visuals,
-                    visuals.gen,
-                    Job::Thumbnail { at, px },
-                );
+                ask.push(at);
             }
             None => {
                 visuals.thumbs.insert(key.clone(), ThumbState::Done(None));
@@ -114,6 +140,7 @@ fn reschedule(tab: &mut Tab, rows: &[Arc<Entry>], keys: Vec<ThumbKey>, px: u32, 
         }
     }
     visuals.visible = keys;
+    visuals.held = Some(HeldThumbs { icons, at: ask });
 }
 
 /// One request per (extension, folder or file, size), however many rows share it. A request
@@ -130,12 +157,13 @@ fn ask_icon(app: &mut App, key: IconKey, out: &mut Out) {
     io::ask(app, Owner::Workspace, Slot::Visuals, None, then, job, out);
 }
 
-pub fn on_icon(app: &mut App, key: IconKey, body: Reply) {
+pub fn on_icon(app: &mut App, key: IconKey, body: Reply, out: &mut Out) {
     let icon = match body {
         Reply::Image(icon) => icon,
         _ => None,
     };
     app.icons.insert(key, IconState::Done(icon));
+    ask_held(app, out);
 }
 
 /// A thumbnail of the current generation: a picture or none, either way a verdict.

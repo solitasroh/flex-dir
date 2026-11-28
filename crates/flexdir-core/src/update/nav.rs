@@ -171,6 +171,7 @@ pub fn on_view_state(
         tab.visuals.gen += 1;
         tab.visuals.visible.clear();
         tab.visuals.thumbs.clear();
+        tab.visuals.held = None;
         // Only the tab the process started with is timed (spec 06 §12.4).
         tab.nav.first_item_since = (tab.id == FIRST_TAB).then_some(env.mono_ms);
     }
