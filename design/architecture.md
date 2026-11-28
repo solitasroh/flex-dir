@@ -579,8 +579,10 @@ win 함수는 `Location`, `WStr`, `Pixels`, `Failure` 같은 core 타입만 주�
 | 스레드 | 하는 일 | 근거 |
 |---|---|---|
 | UI 스레드 (Slint/winit 이벤트 루프) | `App` 소유, `step`, 투영·Slint 동기화, `UiAction`(모달 메뉴·끌어내기 포함), 트레이 숨은 창, 창 서브클래스 | Slint 객체와 OLE 끌기는 UI 스레드 전용 |
-| 작업 스레드 풀 (std 스레드, 대기 중인 일이 있으면 늘어난다. async 런타임 없음) | 열거·공유 목록·단건 조회·드라이브·여유 공간·알려진 폴더·도구 탐지/실행·테마·파일 읽기/쓰기·업데이트·순수 계산(정렬·대조)·타이머·파이프 서버 | 02 §0.2 의 "스레드풀" 행. 풀이 자라므로 끊긴 NAS 하나(42초)가 다른 열거를 막지 않는다 |
-| STA 풀 7개 | 유형 이름 1, 아이콘·썸네일 4, 파일 조작 2, 클립보드 1, 항목 실행 2, 컨텍스트 메뉴 1, 네트워크 위치 1 | 02 §0.2 표 그대로. 개수가 곧 동작(동시 4개, 두 페인 동시 조작, '연결 프로그램' 대화상자 대기)이라 바꾸지 않는다 |
+| 작업 스레드 (요청 하나에 std 스레드 하나 `flex-dir io`, 끝나면 사라진다. 풀도 async 런타임도 없다) | 열거·공유 목록·단건 조회·드라이브·여유 공간·알려진 폴더·도구 탐지/실행·테마·업데이트·순수 계산(정렬·대조). STA 에서 도는 일도 자기 스레드를 하나 갖고, 거기서 STA 의 답이나 취소를 기다린다. 타이머는 하나에 스레드 하나(`flex-dir timer`) | 02 §0.2 의 "스레드풀" 행. 요청마다 스레드가 따로라 끊긴 NAS 하나(42초)가 다른 열거를 막지 않는다 |
+| 상태 파일 스레드 1개 (`flex-dir store`) | `view-state.json`·설정·즐겨찾기의 읽기와 쓰기, `usage.log`·`perf.log` 덧붙이기를 요청받은 순서대로 하나씩 | 뷰 상태 저장은 파일 전체를 읽고 고쳐 쓰는 일이고, 저장 직후의 열기는 그 저장을 봐야 하며, 한 로그에 겹쳐 덧붙이면 줄이 사라진다 |
+| 인스턴스 스레드 1개 (`flex-dir instance`) | 두 번째 실행의 인자를 받는 파이프 서버 | 06 §3.3 |
+| STA 풀 7개 (`flex-dir shell {이름} {번호}`) | 유형 이름 1, 아이콘·썸네일 4, 파일 조작 2, 클립보드 1, 항목 실행 2, 컨텍스트 메뉴 1, 네트워크 위치 1. 작업을 기다리는 워커는 세마포어와 자기 스레드의 메시지를 함께 기다리고(`MsgWaitForMultipleObjectsEx`), 메시지가 오면 처리한다 | 02 §0.2 표 그대로. 개수가 곧 동작(동시 4개, 두 페인 동시 조작, '연결 프로그램' 대화상자 대기)이라 바꾸지 않는다. shell 의 `복사` 가 클립보드에 올린 데이터는 붙여넣는 순간 올린 스레드의 창으로 오는 메시지로 렌더링되고, 다른 아파트먼트의 호출도 메시지로 들어온다 |
 | 감시 스레드 (감시 하나당 하나, 보이는 페인의 활성 탭만이라 최대 4) | `ReadDirectoryChangesW` 겹친 I/O, `CancelIoEx` 로 해제 | 배경 탭은 감시를 놓는다(04 §6.1) |
 
 `SHGetFileInfoW` 는 STA 풀이 달라도 프로세스 잠금 하나를 지난다(02 §2).
@@ -590,8 +592,8 @@ win 함수는 `Location`, `WStr`, `Pixels`, `Failure` 같은 core 타입만 주�
 ```
 executor thread ──Reply──> Mailbox (Mutex<Vec<Msg>>)
                              │ empty -> non-empty 일 때만
-                             └─> slint::invoke_from_event_loop(|| RUNTIME.with(|rt| rt.drain_mailbox()))
-UI thread: drain_mailbox -> dispatch(msgs...) -> step × N -> project 한 번 -> sync 한 번
+                             └─> slint::invoke_from_event_loop(drain_mail)
+UI thread: drain_mail -> Runtime::dispatch_all(exec.take_mail()) -> step × N -> project 한 번 -> sync 한 번
 ```
 
 - 우편함이 비어 있다가 찰 때만 깨우므로, 열거 배치 390개·썸네일 응답 수백 개가 와도 투영과 Slint 동기화는 "한
@@ -606,37 +608,48 @@ UI thread: drain_mailbox -> dispatch(msgs...) -> step × N -> project 한 번 ->
 
 ### 4.3 UI 스레드 재진입 규칙
 
-모달 루프 두 개가 UI 스레드에서 돈다: 앱 메뉴(`TrackPopupMenuEx`)와 끌어내기(`SHDoDragDrop`). 끌어내기 중에는 같은 창의
-`IDropTarget::Drop` 이 그 루프 안에서 불린다. 그래서:
+모달 루프 셋이 UI 스레드에서 돈다: 앱 메뉴(`TrackPopupMenuEx`), 트레이 메뉴, 끌어내기(`SHDoDragDrop`). 끌어내기 중에는
+같은 창의 `IDropTarget::Drop` 이 그 루프 안에서 불린다. 그래서:
 
 ```rust
-// crates/flexdir/src/runtime.rs
-pub fn dispatch(&self, msg: Msg) {
-    self.inbox.borrow_mut().push_back(msg);
-    if self.draining.replace(true) { return; }           // re-entered from a modal loop: queued
+// crates/flexdir/src/runtime.rs (줄인 것)
+pub fn dispatch_all(&self, msgs: impl IntoIterator<Item = Msg>) {
+    self.inbox.borrow_mut().extend(msgs);
+    self.drain();
+}
+
+fn drain(&self) {
+    if self.draining.replace(true) { return; }            // re-entered from a modal loop: queued
+    let _turn = Turn(&self.draining);                      // cleared when the turn ends, however it ends
+    let started = (self.machine.clock)().mono_ms;
     loop {
-        let mut ui = Vec::new();
-        while let Some(m) = self.inbox.borrow_mut().pop_front() {
-            let env = self.env.snapshot();
-            let fx = self.guarded_step(m, &env);         // borrow_mut lives only inside this call
-            for e in fx { match e { Effect::Ui(a) => ui.push(a), other => self.exec.submit(other) } }
-        }
-        self.bridge.sync(&core::view::project(&self.app.borrow()));
-        for a in ui { self.bridge.run(a, self); }         // may block in a modal loop; no App borrow held
-        if self.inbox.borrow().is_empty() { break; }
+        self.stale.set(false);
+        let mut actions = std::mem::take(&mut *self.late.borrow_mut());
+        // step × N until the inbox is empty or 8 ms have passed; `App` is borrowed only inside a step.
+        // route(effect): Io/Cancel/Timer -> the executor at once, Ui -> actions, Fatal -> the host's exit at once.
+        self.show(actions);                                // project, sync, each action; no App borrow held
+        if self.inbox.borrow().is_empty() && !self.stale.get() { break; }
+        if over_budget { self.wake_later(); break; }       // a zero-length Slint timer runs the rest
     }
-    self.draining.set(false);
+}
+
+pub fn dispatch_now(&self, msg: Msg) {                     // the session's end only
+    // one step right here; Io goes to the executor at once, Ui waits in `late` for the next show
+    self.stale.set(true);
+    self.drain();
 }
 ```
 
 - 규칙 1: `UiAction` 을 실행하는 동안 `App` 을 빌려 두지 않는다.
-- 규칙 2: dispatch 가 이미 진행 중이면 받은 `Msg` 는 편지함에 넣고, 진행 중인 dispatch 가 끝난 뒤 처리한다. 드롭은
+- 규칙 2: 차례(`drain`)가 이미 진행 중이면 받은 `Msg` 는 편지함에 넣고, 진행 중인 차례가 이어서 처리한다. 드롭은
   "기다리지 않고 즉시 돌아온다"(05 드래그앤드롭 함정)를 이것으로 지킨다.
 - 같은 편지함이 "쌓인 Msg 를 다 처리하고 동기화는 한 번" 도 한다. 단 한 번 깨어나 처리하는 양은 8ms 어치까지다.
-  남으면 `invoke_from_event_loop` 로 다시 예약해 입력이 굶지 않게 한다. 투영은 `step` 이 표시한 바뀐 영역만 다시 만든다.
+  남으면 길이 0 인 Slint 타이머로 다시 예약해 입력이 굶지 않게 한다.
 - 규칙 3: Slint 가 즉시 답을 요구하는 것(키를 받았는가)은 dispatch 결과로 답하지 않는다. dispatch 는 편지함에 넣기만 할
   수 있기 때문이다. bridge 가 순수 함수 `command::handles(zone, in_pane, chord, text)` 로 먼저 판정하고, 받았을 때만
   dispatch 한다(1.3).
+- 규칙 4: `dispatch_now` 는 편지함·8ms 예산·진행 중인 차례를 건너 그 자리에서 reducer 를 한 번 지난다. reducer 와 투영은
+  메시지 루프를 돌리지 않으므로 `App` 이 빌려진 동안에는 불리지 않는다. 쓰는 곳은 세션 종료 하나다(4.5).
 
 ### 4.4 시계와 타이머
 
@@ -654,17 +667,31 @@ core 는 시계를 읽지 않는다. `Env` 가 매 step 에 `now`(UTC)와 `mono_
    (`wait_saved`) → 남은 요청을 모두 취소하고 새 요청을 받지 않는다 → 작업 스레드가 0이 되기를 기다린다 → STA 풀 7개를
    02 §1·06 §10.2 순서로 닫는다. 5. 트레이 아이콘 해제. 6. `main` 이 뮤텍스를 마지막에 놓는다.
 
-세션 종료(`WM_QUERYENDSESSION`)는 창 호스트가 지금 자리를 알리고 `Life::SessionEnding` 을 보낸 뒤 `wait_saved` 만 동기로
-기다린다(최대 5초). 창 닫기는 숨기기이고 이 순서를 타지 않는다. 업데이트 적용(`지금 설치`)은 실행기가 Velopack 의
+세션 종료(`WM_QUERYENDSESSION`)는 창 서브클래스가 응답하기 전에 `Hooks::session_ending` 을 직접 부른다. 다른 창
+이벤트와 달리 이벤트 큐를 거치지 않으므로, 이벤트 콜백이 도는 중(메뉴의 루프 안)이어도 불린다. `Host::session_ending` 은
+지금의 창 배치와 `Life::SessionEnding` 을 `Runtime::dispatch_now` 로 보내고(4.3 규칙 4), reducer 가 낸 `SaveGlobal` 은 그
+자리에서 실행기에 들어간다. 그 뒤 `wait_saved` 로 저장이 디스크에 닿기를 기다리고(최대 5초) 세션 종료를 허락한다.
+창 닫기는 숨기기이고 이 순서를 타지 않는다. 업데이트 적용(`지금 설치`)은 실행기가 Velopack 의
 업데이터를 "이 프로세스가 끝나기를 기다렸다 적용"으로 띄운 뒤 `Command::Quit` 을 우편함에 넣는다 — 위 순서를 그대로 탄다.
 
 ### 4.6 panic
 
 - 실행기 안의 panic → 끝 응답 불변식에 따라 `Failure::Other`.
-- `step` 안의 panic → `Runtime::step` 이 `catch_unwind` 로 잡아 `Msg::Life(Panicked{what})` 를 편지함에 넣는다 → core 의
-  충돌 규칙(1분 5회 이동 창) → 살림이면 충돌 알림 띠 + `Job::ErrorRecord`, 포기면 `UiAction::Fatal{entry}` → **창 호스트
-  (`window::Host::fatal`)** 가 먼저 낸 기록들이 디스크에 닿기를 기다리고(`wait_saved`), `error.log` 에 이 항목을 **동기로**
-  쓰고, 트레이 아이콘을 내리고, 종료 코드 3으로 프로세스를 끝낸다(06 §11.2 함정).
+- UI 스레드의 panic → `Runtime` 이 난 자리에서 `catch_unwind` 로 잡는다. 따로 감싸는 곳은 넷이다: `step`, 투영
+  (`view::project` 와 그림 싣기), 동기화(`bridge.sync`), UI 동작 하나하나(창 호스트와 `bridge.run`). 차례 밖에서 도는 호스트
+  코드(창 서브클래스의 이벤트·히트 테스트·세션 종료 콜백, 창 찾기 타이머)는 `Runtime::guard` 를 지난다.
+- 잡힌 panic 은 `Msg::Life(Panicked{what})` 로 편지함에 들어간다(`what` = 메시지와 난 자리 `파일:줄`) → core 의 충돌
+  규칙(1분 5회 이동 창).
+  - 살림: 충돌 알림 띠 + `Job::ErrorRecord`. 실행기는 이 작업을 대기열에 넣지 않고 부른 스레드에서 바로 `error.log` 에
+    쓴다(06 §11.2: 기록은 동기).
+  - 포기: `UiAction::Fatal{entry}`. `Runtime` 은 이것을 투영 뒤로 미루지 않고 곧바로 `set_fatal_exit` 로 받은 함수
+    (`window::Host::fatal`)를 부른다 — 투영이 계속 panic 하는 경우에도 닿아야 한다. 호스트는 `error.log` 에 이 항목을
+    동기로 쓰고, 트레이 아이콘을 내리고, 종료 코드 3으로 프로세스를 끝낸다.
+- 투영이 panic 하면 그 차례의 UI 동작은 버리지 않고 다음 투영 뒤에 실행한다. 동기화나 UI 동작 하나가 panic 해도 나머지
+  동작은 실행한다.
+- 처리 중 표시(`draining`)는 값 `Turn` 의 수명에 묶여 있다. 차례가 어떻게 끝나든 풀리므로 이후의 `dispatch` 가 편지함에만
+  쌓이는 일이 없다.
+- 이 길을 지나지 않는 곳: Slint 콜백 안에서 `dispatch` 에 닿기 전에 도는 bridge 입력 코드. `Runtime::guard` 는 공개돼 있다.
 - 대가: panic 이 난 step 이 반쯤 바꾼 상태는 되돌리지 않는다(C# 판과 같은 성질). 근거 절 참조.
 
 ---
