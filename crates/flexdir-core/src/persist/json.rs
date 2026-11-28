@@ -90,7 +90,13 @@ impl Number {
 pub fn decode_text(bytes: &[u8]) -> Vec<u16> {
     fn units16(body: &[u8], read: fn([u8; 2]) -> u16) -> Vec<u16> {
         let (pairs, odd) = body.as_chunks::<2>();
-        let mut out: Vec<u16> = pairs.iter().map(|&c| read(c)).collect();
+        // .NET's decoder, like the UTF-8 one, turns an unpaired surrogate into U+FFFD.
+        let mut out: Vec<u16> = char::decode_utf16(pairs.iter().map(|&c| read(c)))
+            .flat_map(|c| {
+                let mut buf = [0u16; 2];
+                c.unwrap_or('\u{FFFD}').encode_utf16(&mut buf).to_vec()
+            })
+            .collect();
         if !odd.is_empty() {
             out.push(0xFFFD);
         }

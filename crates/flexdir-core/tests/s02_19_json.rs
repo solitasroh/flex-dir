@@ -180,6 +180,10 @@ const TEXT: &[(&[u8], &str)] = &[
     (b"\x00\x00\xFE\xFF\x00\x00\x00{\x00\x00\x00}", "{}"),
     (b"{}", "{}"),
     (b"\xEF\xBB\xBF\xEF\xBB\xBF{}", "\u{FEFF}{}"),
+    // `enc-utf16le-lone`, `-reversed`, `-odd`: unpaired units and a dangling byte.
+    (b"\xFF\xFEa\x00\x00\xD8b\x00", "a\u{FFFD}b"),
+    (b"\xFF\xFE\x00\xDC\x00\xD8", "\u{FFFD}\u{FFFD}"),
+    (b"\xFF\xFE{\x00}\x00 ", "{}\u{FFFD}"),
     (b"a\xC3\x28b\xFFc\xE2\x82", "a\u{FFFD}(b\u{FFFD}c\u{FFFD}"),
     (b"a\xC0\xAFb\xED\xA0\x80c\xF4\x90\x80\x80d",
         "a\u{FFFD}\u{FFFD}b\u{FFFD}\u{FFFD}\u{FFFD}c\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}d"),
