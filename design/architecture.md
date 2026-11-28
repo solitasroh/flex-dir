@@ -213,7 +213,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `error` | Win32 코드 → 분류(두 표: 일반, 공유 목록), 위치 오류·주소 파싱·이름 거부·도구 실패 문구 |
 | `backoff` | `WatchBackoff` 상수와 세 함수 |
 | `policy` | 명세의 "불확실한 것" 을 건마다 이름 붙은 함수 하나로. 본문은 현재 앱 동작, 문서 주석에 명세 항목 번호. 규칙 코드는 이 함수를 부를 뿐이다 |
-| `history`, `selection` | 페인 히스토리(100개), 이름 집합 선택 |
+| `history`, `selection` | 페인 히스토리(100개), 이름 집합 선택(넣은 자리 순서로 내놓는다) |
 | `viewmode` | `VIEW_MODES` 표, 격자·보이는 창·적중 판정·사각형 선택·화살표/쪽 이동·보이게 스크롤·기준점 유지 |
 | `tabstrip` | 탭 폭 나누기, 끌기 틈·목표, 휠, 활성 탭 끌어오기 |
 | `layout` | 분할 배치표, 툴바 접기, 화면 밖 창 맞춤, 최대화 여백 |
@@ -222,8 +222,8 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `state` | `App` 과 영역별 하위 상태 |
 | `msg` / `effect` | 들어오는 것 / 내보내는 것 |
 | `update/{commands,nav,watch,listing,visuals,input,files,tools,tabs,workspace,tree,settings,lifecycle,io,timers}` | 규칙. 영역마다 한 파일 |
-| `view/{mod,pane,item_area,tree,settings,menus,status}` | `App` → 화면 값 투영 |
-| `persist/{json,settings,favorites,view_state,logs}` | 저장 파일 바이트 형식 |
+| `view` | `App` → 화면 값 투영 (한 파일) |
+| `persist/{json,fields,settings,favorites,view_state,logs}` | 저장 파일 바이트 형식. `fields` 는 코덱들이 같이 쓰는 멤버 읽기 규칙(System.Text.Json 의 null·누락·형식 불일치) |
 
 **flexdir-win**
 
@@ -410,6 +410,10 @@ pub struct Entry {
   그 파일의 복사·이름변경이 다른 파일을 가리킨다. 비교·동률 깨기도 명세가 UTF-16 코드 단위 순서다.
 - 접은 키를 만들 때 한 번 계산한다. 10만 개 정렬의 비교마다 대문자 변환을 하지 않는다.
 - 항목에 전체 경로를 넣지 않는다(폴더 + 이름으로 필요할 때 만든다). 10만 개의 경로 문자열을 아낀다.
+  그 폴더는 탭의 현재 폴더가 아니라 **목록이 읽힌 폴더**다. 목록(`Content`)이 자기 폴더를 들고, 줄의 경로는 그
+  목록에서만 만든다(`Content::path`). 다른 폴더를 여는 동안 첫 배치가 오기 전까지 화면의 줄은 이전 폴더의 것이고
+  탭의 현재 폴더는 이미 새 폴더라, 현재 폴더와 이름으로 만든 경로는 다른 파일을 가리킨다. 목록의 폴더 필드는
+  `state` 밖에서 보이지 않고, `update/` 의 어떤 모듈도 폴더와 이름을 직접 잇지 않는다(시험이 지킨다).
 - 항목에 썸네일 상태를 넣지 않는다. 항목은 불변이라 작업 스레드로 공유해도 안전하다.
 
 ### 3.2 상태
@@ -435,7 +439,7 @@ pub struct Pane { id, tabs: Vec<Tab>, active: TabId, columns: [f32; 4], show_hid
 pub struct Tab { id: TabId, nav: Nav, content: Content, inter: Interaction, watch: Watch, visuals: Visuals, chrome: Chrome }
 
 pub struct Nav     { folder, pending, history, gen: Gen, phase: OpenPhase, address_edit, address_editing, free_space }
-pub struct Content { entries: Vec<Arc<Entry>>, rev: u64, view: FolderView, reread_buffer, slots_cache }
+pub struct Content { of: Option<Location> /* the folder the rows were read from */, entries: Vec<Arc<Entry>>, rev: u64, view: FolderView, reread_buffer, slots_cache }
 pub struct Interaction { selection, focus: Option<Name>, renaming, typeahead, viewport: Viewport, reveal_pending }
 ```
 
@@ -1048,7 +1052,9 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 
 | 설계·스케치 | 코드 | 왜 |
 |---|---|---|
-| `OpenPhase::Climbing { vanished_message }` | 단계는 `Idle`·`LoadingView`·`Enumerating` 셋이고, 사라진 폴더에서 올라왔다는 사실은 `Nav::climbed_from` 에 둔다 | 올라간 뒤의 열기도 보통 열기와 같은 단계를 지난다. 문구는 단계가 아니라 그 열기에 붙는 값이다 |
+| `OpenPhase::Climbing { vanished_message }` | 단계는 `Idle`·`LoadingView`·`Enumerating`·`Settling`(끝난 목록의 정렬·병합을 기다림) 넷이고, 사라진 폴더에서 올라왔다는 사실은 `Nav::climbed_from` 에 둔다 | 올라간 뒤의 열기도 보통 열기와 같은 단계를 지난다. 문구는 단계가 아니라 그 열기에 붙는 값이다 |
+| `item::entry_location(folder, entry)` 로 줄의 경로를 만든다 | `Content::path(name)` 하나. 목록이 자기 폴더(`of`)를 든다 | 폴더를 옮기는 동안 화면의 줄은 이전 폴더의 것이다. 호출자가 폴더를 고르게 두면 현재 폴더를 넘기는 길이 열린다 |
+| `Nav::opened_by` 가 없다 | 열기를 시작한 것(`Opener`: 명령 또는 주소)을 기억하고, 그 열기가 끝나기 전에는 같은 것을 다시 받지 않는다 | 명세 03 §2.8 의 비동기 명령 재진입 불가. 주소 Enter 는 명령 표에 없는 입력이다 |
 | 썸네일 응답은 `Reply::Image` | `Reply::Thumbnail { at, image }` | 한 세대의 썸네일 요청은 열쇠 하나를 나눠 쓰므로 응답이 자기 항목을 이름으로 가리켜야 한다 |
 | 포인터 상태는 탭의 `Interaction` 안 | `App::pointer` 하나 | 마우스는 하나다. 왼쪽 누름 하나, 미뤄 둔 클릭, 재클릭 이름변경 대기, 클릭 횟수가 탭을 넘어 이어진다 |
 | 작업 스레드 풀 | 진행 중인 작업 하나당 스레드 하나(`Exec::launch`). STA 풀로 가는 작업도 자기 스레드가 풀을 기다린다 | 끊긴 공유 하나(42초)가 다른 열거를 막지 않고, 대기 중인 작업이 취소를 바로 본다 |
