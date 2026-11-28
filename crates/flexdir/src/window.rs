@@ -349,6 +349,7 @@ mod os {
             self.hwnd.set(Some(hwnd));
             self.exec.set_owner(hwnd);
             let (chrome, events) = (Rc::downgrade(self), Rc::downgrade(self));
+            let session = Rc::downgrade(self);
             let hooks = Hooks {
                 chrome: Box::new(move || match chrome.upgrade() {
                     Some(host) => host.chrome(hwnd),
@@ -357,6 +358,11 @@ mod os {
                 event: Box::new(move |event| {
                     if let Some(host) = events.upgrade() {
                         host.on_event(hwnd, event);
+                    }
+                }),
+                session_ending: Box::new(move || {
+                    if let Some(host) = session.upgrade() {
+                        host.session_ending();
                     }
                 }),
             };
@@ -438,12 +444,6 @@ mod os {
             match event {
                 Event::Key(chord) => self.bridge.virtual_key_down(chord.vk.0),
                 Event::ThemeChanged => self.send(Msg::Life(Life::SystemThemeChanged)),
-                // The last chance to save for someone who restarts with the window up; the
-                // session is neither refused nor delayed beyond the write.
-                Event::SessionEnding => {
-                    self.save_point(Life::SessionEnding);
-                    self.exec.wait_saved(SAVE_LIMIT);
-                }
                 Event::SessionEnded { .. } => {}
                 Event::PlacementChanged => self.report_placement(hwnd),
                 Event::Deactivated => self.save_point(Life::WindowDeactivated),
@@ -462,6 +462,13 @@ mod os {
                     self.bridge.nav_button(at, forward);
                 }
             }
+        }
+
+        /// Logoff or restart: the last chance to save for someone who restarts with the
+        /// window up. The session is neither refused nor delayed beyond the write.
+        pub fn session_ending(&self) {
+            self.save_point(Life::SessionEnding);
+            self.exec.wait_saved(SAVE_LIMIT);
         }
 
         fn report_placement(&self, hwnd: isize) {

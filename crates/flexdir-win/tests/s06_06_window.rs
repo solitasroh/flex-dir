@@ -14,7 +14,7 @@ use std::time::Duration;
 use flexdir_core::command::{Chord, Mods, Vk};
 use flexdir_core::layout::{fit_onscreen, ScreenRect};
 use flexdir_win::window::{self, Chrome, Event, Hit, Hooks, Shown};
-use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsIconic, IsWindowVisible, SendMessageW, SetWindowPos, ShowWindow,
     SystemParametersInfoW, HTMAXBUTTON, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -219,16 +219,18 @@ fn rect_of(w: &hidden_window::Window) -> ScreenRect {
     )
 }
 
-type Seen = Rc<RefCell<Vec<Event>>>;
+/// What the subclass told its hooks, in order; the session's end as `None`.
+type Seen = Rc<RefCell<Vec<Option<Event>>>>;
 
 fn hooked(w: &hidden_window::Window, caption: i32) -> Seen {
     let seen: Seen = Rc::default();
-    let sink = seen.clone();
+    let (events, session) = (seen.clone(), seen.clone());
     window::attach(
         w.0,
         Hooks {
             chrome: Box::new(move || chrome(caption)),
-            event: Box::new(move |e| sink.borrow_mut().push(e)),
+            event: Box::new(move |e| events.borrow_mut().push(Some(e))),
+            session_ending: Box::new(move || session.borrow_mut().push(None)),
         },
     )
     .expect("attach the subclass");
@@ -263,18 +265,47 @@ fn s05_window_subclass_reports_theme_keys_and_session_end() {
     assert_eq!(
         events,
         [
-            Event::ThemeChanged,
-            Event::Key(Chord {
+            Some(Event::ThemeChanged),
+            Some(Event::Key(Chord {
                 vk: Vk(0x74),
                 mods: NONE
-            }),
-            Event::Key(Chord {
+            })),
+            Some(Event::Key(Chord {
                 vk: Vk(0x44),
                 mods: ALT
-            }),
-            Event::SessionEnding,
+            })),
+            None,
         ]
     );
+}
+
+#[test]
+fn s06_10_3_the_session_end_is_heard_before_it_is_answered_inside_another_event() {
+    let desk = Desktop::new("session-nested");
+    let order = desk.on(LIMIT, || {
+        let w = hidden_window::Window::new(100, 100, 1000, 700);
+        let order: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+        let (log, heard, hwnd) = (order.clone(), order.clone(), w.0);
+        let hooks = Hooks {
+            chrome: Box::new(|| chrome(32)),
+            // What a menu's modal loop does while the key that opened it is still handled.
+            event: Box::new(move |e| {
+                if let Event::Key(_) = e {
+                    // SAFETY: a message with no pointers to our own window on this thread.
+                    unsafe {
+                        SendMessageW(HWND(hwnd as *mut _), WM_QUERYENDSESSION, None, None);
+                    }
+                    log.borrow_mut().push("answered");
+                }
+            }),
+            session_ending: Box::new(move || heard.borrow_mut().push("heard")),
+        };
+        window::attach(w.0, hooks).expect("attach the subclass");
+        send(&w, WM_KEYDOWN, 0x74, 0);
+        let order = order.borrow().clone();
+        order
+    });
+    assert_eq!(order, ["heard", "answered"]);
 }
 
 #[test]
@@ -303,7 +334,7 @@ fn s05_window_subclass_answers_hit_tests_and_takes_the_maximize_click() {
         ]
     );
     assert_eq!(swallowed, (0, 0));
-    assert!(events.contains(&Event::MaxButtonClick), "{events:?}");
+    assert!(events.contains(&Some(Event::MaxButtonClick)), "{events:?}");
 }
 
 /// `WM_XBUTTONDOWN`'s wParam: which extra button, in the high word.
@@ -333,14 +364,14 @@ fn s05_window_subclass_takes_the_mouse_back_and_forward_buttons() {
     assert_eq!(
         events,
         [
-            Event::NavButton {
+            Some(Event::NavButton {
                 at: (300, 250),
                 forward: false
-            },
-            Event::NavButton {
+            }),
+            Some(Event::NavButton {
                 at: (-4, 20),
                 forward: true
-            },
+            }),
         ]
     );
 }

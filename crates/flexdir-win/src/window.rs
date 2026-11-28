@@ -198,9 +198,6 @@ pub enum Event {
     Key(Chord),
     /// `WM_SETTINGCHANGE` "ImmersiveColorSet": read the theme again.
     ThemeChanged,
-    /// `WM_QUERYENDSESSION`: logoff or restart. The callback runs before the answer, which
-    /// always lets the session end; it is the last chance to save.
-    SessionEnding,
     SessionEnded {
         ending: bool,
     },
@@ -222,6 +219,10 @@ pub struct Hooks {
     /// Asked on every hit test.
     pub chrome: Box<dyn FnMut() -> Chrome>,
     pub event: Box<dyn FnMut(Event)>,
+    /// `WM_QUERYENDSESSION`: logoff or restart, the last chance to save. Runs before the
+    /// answer, which always lets the session end. Not an `Event`: those wait while `event`
+    /// is running, and a menu's loop inside it would let the session end unheard.
+    pub session_ending: Box<dyn Fn()>,
 }
 
 const SUBCLASS_ID: usize = 0x666C_6578;
@@ -232,6 +233,7 @@ pub fn attach(hwnd: isize, hooks: Hooks) -> Result<(), Failure> {
         chrome: RefCell::new(hooks.chrome),
         last_chrome: RefCell::new(Chrome::default()),
         event: RefCell::new(hooks.event),
+        session_ending: hooks.session_ending,
         queue: RefCell::new(VecDeque::new()),
         hovering: Cell::new(false),
     }));
@@ -465,6 +467,7 @@ struct State {
     /// Used when the chrome callback is busy (a hit test from inside it) or panicked.
     last_chrome: RefCell<Chrome>,
     event: RefCell<Box<dyn FnMut(Event)>>,
+    session_ending: Box<dyn Fn()>,
     /// Events raised while the callback runs (it may send messages to this window) wait here
     /// and are delivered when it returns, in order.
     queue: RefCell<VecDeque<Event>>,
@@ -586,7 +589,8 @@ unsafe extern "system" fn subclass(
             }
         }
         WM_QUERYENDSESSION => {
-            state.emit(Event::SessionEnding);
+            // A panic must not unwind into the window procedure.
+            let _ = catch_unwind(AssertUnwindSafe(&state.session_ending));
             return LRESULT(1);
         }
         WM_ENDSESSION => state.emit(Event::SessionEnded {
