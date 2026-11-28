@@ -197,6 +197,12 @@ mod os {
                 Some(host) => host.run(action, view),
                 None => Some(action),
             });
+            let weak = Rc::downgrade(&host);
+            rt.set_fatal_exit(move |entry| {
+                if let Some(host) = weak.upgrade() {
+                    host.fatal(entry);
+                }
+            });
             // Every way of closing asks the core, which hides the window and saves.
             let weak = Rc::downgrade(&host);
             ui.window().on_close_requested(move || {
@@ -234,6 +240,12 @@ mod os {
             }
         }
 
+        /// Runs what a window procedure or a timer called, with a panic in it sent to the
+        /// crash rule instead of being swallowed at the callback's edge.
+        fn guarded<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+            self.rt.upgrade()?.guard(f)
+        }
+
         /// A moment the core saves at. Where the window stands right now goes first: a
         /// window that was never moved has told nobody where it is.
         fn save_point(&self, life: Life) {
@@ -252,7 +264,6 @@ mod os {
                     }
                 }
                 UiAction::ApplyPlacement => self.place(view),
-                UiAction::Fatal { entry } => self.fatal(&entry),
                 UiAction::ShowMenu { menu, .. } if menu.id == MenuId::Tray => self.tray(&menu),
                 other => return Some(other),
             }
@@ -334,11 +345,13 @@ mod os {
                     let found = host.ui.upgrade().and_then(|ui| handle(ui.window()));
                     if let Some(hwnd) = found {
                         host.look.stop();
-                        // Found again after a hide, the same window is attached already.
-                        if host.hwnd.get() != Some(hwnd) {
-                            host.attach(hwnd);
-                        }
-                        host.came_up(hwnd, true, asked);
+                        host.guarded(|| {
+                            // Found again after a hide, the same window is attached already.
+                            if host.hwnd.get() != Some(hwnd) {
+                                host.attach(hwnd);
+                            }
+                            host.came_up(hwnd, true, asked);
+                        });
                     }
                 });
         }
@@ -351,18 +364,19 @@ mod os {
             let (chrome, events) = (Rc::downgrade(self), Rc::downgrade(self));
             let session = Rc::downgrade(self);
             let hooks = Hooks {
-                chrome: Box::new(move || match chrome.upgrade() {
-                    Some(host) => host.chrome(hwnd),
-                    None => Chrome::default(),
+                chrome: Box::new(move || {
+                    let host = chrome.upgrade();
+                    let asked = host.and_then(|host| host.guarded(|| host.chrome(hwnd)));
+                    asked.unwrap_or_default()
                 }),
                 event: Box::new(move |event| {
                     if let Some(host) = events.upgrade() {
-                        host.on_event(hwnd, event);
+                        host.guarded(|| host.on_event(hwnd, event));
                     }
                 }),
                 session_ending: Box::new(move || {
                     if let Some(host) = session.upgrade() {
-                        host.session_ending();
+                        host.guarded(|| host.session_ending());
                     }
                 }),
             };

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use flexdir::runtime::{Machine, Now};
 use flexdir::ui::Main;
-use flexdir_core::effect::{Effect, IoRequest, Job, UiAction};
+use flexdir_core::effect::{Effect, IoRequest, Job};
 use flexdir_core::item::{Culture, TimeZone, UtcTicks};
 use flexdir_core::msg::{Life, Msg};
 
@@ -59,13 +59,7 @@ fn five_panics_in_a_minute_are_logged_and_the_sixth_goes_to_the_host_as_fatal() 
     });
     let fatal = Rc::new(RefCell::new(Vec::new()));
     let reached = fatal.clone();
-    rt.set_host(move |action, _| match action {
-        UiAction::Fatal { entry } => {
-            reached.borrow_mut().push(entry);
-            None
-        }
-        other => Some(other),
-    });
+    rt.set_fatal_exit(move |entry| reached.borrow_mut().push(entry.to_string()));
 
     for n in 1..=6 {
         rt.dispatch(Msg::Life(Life::Panicked {

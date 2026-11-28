@@ -4,6 +4,11 @@
 //! Re-entry: a UI action may block in a modal loop (menu, drag-out) and a message may arrive
 //! inside it. So `App` is never borrowed while effects or UI actions run, and a `dispatch`
 //! that finds one in progress only queues. `dispatch_now` is the one way past that queue.
+//!
+//! Panics (spec 06 §11): one in a reducer step, the projection, the synchronization or a UI
+//! action is caught where it happens and comes back as `Life::Panicked`, so the core's crash
+//! rule decides and `error.log` gets its entry. `guard` does the same for the UI thread's
+//! code that runs outside a turn.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
@@ -23,6 +28,19 @@ use crate::panics::{self, located};
 /// Takes a UI action before the screen does, with the projection the screen was just given;
 /// what it hands back goes on to the screen.
 type Host = Rc<dyn Fn(UiAction, &AppView) -> Option<UiAction>>;
+
+/// Ends the process once the crash rule gave up; it is given the `error.log` entry to write.
+type FatalExit = Rc<dyn Fn(&str)>;
+
+/// A turn in progress, for as long as this lives: a turn that ends by unwinding must not
+/// leave every later message queued for good.
+struct Turn<'a>(&'a Cell<bool>);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
 
 /// One wake handles this much; the rest waits for the next turn of the event loop so input
 /// is not starved by a long run of replies.
@@ -58,6 +76,7 @@ pub struct Runtime {
     bridge: Rc<Bridge>,
     submit: Box<dyn Fn(Effect)>,
     host: RefCell<Option<Host>>,
+    fatal_exit: RefCell<Option<FatalExit>>,
     next_wake: slint::Timer,
     me: Weak<Runtime>,
 }
@@ -80,6 +99,7 @@ impl Runtime {
             bridge,
             submit: Box::new(submit),
             host: RefCell::new(None),
+            fatal_exit: RefCell::new(None),
             next_wake: slint::Timer::default(),
             me: me.clone(),
         })
@@ -89,10 +109,28 @@ impl Runtime {
         &self.bridge
     }
 
-    /// The OS window's side of the UI actions: showing, hiding and placing the window, the
-    /// tray menu, the fatal exit. The screen itself knows none of them.
+    /// The OS window's side of the UI actions: showing, hiding and placing the window, and
+    /// the tray menu. The screen itself knows none of them.
     pub fn set_host(&self, host: impl Fn(UiAction, &AppView) -> Option<UiAction> + 'static) {
         *self.host.borrow_mut() = Some(Rc::new(host));
+    }
+
+    /// What the crash rule's giving up runs. It gets no projection and waits for none: the
+    /// projection may be what keeps panicking.
+    pub fn set_fatal_exit(&self, exit: impl Fn(&str) + 'static) {
+        *self.fatal_exit.borrow_mut() = Some(Rc::new(exit));
+    }
+
+    /// Runs UI-thread code that is not part of a turn (a window procedure's callback, a
+    /// timer). A panic in it goes to the crash rule like one inside a turn; `None` then.
+    pub fn guard<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        match located(f) {
+            Ok(value) => Some(value),
+            Err(what) => {
+                self.dispatch(Msg::Life(Life::Panicked { what }));
+                None
+            }
+        }
     }
 
     pub fn dispatch(&self, msg: Msg) {
@@ -113,20 +151,42 @@ impl Runtime {
         // Neither the reducer nor the projection runs a message loop, so this never arrives
         // while `App` is borrowed.
         let now = (self.machine.clock)();
+        let mut actions = Vec::new();
         for effect in self.step(msg, now) {
-            match effect {
-                Effect::Ui(action) => self.late.borrow_mut().push(action),
-                other => (self.submit)(other),
-            }
+            self.route(effect, &mut actions);
         }
+        self.late.borrow_mut().extend(actions);
         self.stale.set(true);
         self.drain();
+    }
+
+    /// The executor's share of a step goes out at once and the screen's waits for the
+    /// synchronization. The fatal exit waits for nothing.
+    fn route(&self, effect: Effect, actions: &mut Vec<UiAction>) {
+        match effect {
+            Effect::Ui(UiAction::Fatal { entry }) => {
+                let exit = self.fatal_exit.borrow().clone();
+                match exit {
+                    Some(exit) => exit(&entry),
+                    None => eprintln!("flex-dir: fatal: {entry}"),
+                }
+            }
+            Effect::Ui(action) => actions.push(action),
+            other => (self.submit)(other),
+        }
+    }
+
+    fn panicked(&self, what: String) {
+        self.inbox
+            .borrow_mut()
+            .push_back(Msg::Life(Life::Panicked { what }));
     }
 
     fn drain(&self) {
         if self.draining.replace(true) {
             return;
         }
+        let _turn = Turn(&self.draining);
         let started = (self.machine.clock)().mono_ms;
         loop {
             self.stale.set(false);
@@ -144,26 +204,51 @@ impl Runtime {
                 };
                 handled_any = true;
                 for effect in self.step(msg, now) {
-                    match effect {
-                        Effect::Ui(action) => actions.push(action),
-                        other => (self.submit)(other),
-                    }
+                    self.route(effect, &mut actions);
                 }
             }
-            let projected = {
-                #[cfg(all(test, windows))]
-                tests::trip(tests::Stage::Project);
-                let app = self.app.borrow();
-                let projected = view::project(&app);
-                let pixels = |key| view::pixels(&app, key);
-                self.bridge.load_images(&projected, &actions, pixels);
-                projected
-            };
+            self.show(actions);
+            if self.inbox.borrow().is_empty() && !self.stale.get() {
+                break;
+            }
+            if over_budget {
+                self.wake_later();
+                break;
+            }
+        }
+    }
+
+    /// Gives the screen the state as it is now, then runs the UI actions. Each part that
+    /// panics is reported and the rest still runs; without a projection the actions wait
+    /// for the next one.
+    fn show(&self, actions: Vec<UiAction>) {
+        let projecting = located(|| {
+            #[cfg(all(test, windows))]
+            tests::trip(tests::Stage::Project);
+            let app = self.app.borrow();
+            let projected = view::project(&app);
+            let pixels = |key| view::pixels(&app, key);
+            self.bridge.load_images(&projected, &actions, pixels);
+            projected
+        });
+        let projected = match projecting {
+            Ok(projected) => projected,
+            Err(what) => {
+                self.late.borrow_mut().splice(0..0, actions);
+                return self.panicked(what);
+            }
+        };
+        let synchronizing = located(|| {
             #[cfg(all(test, windows))]
             tests::trip(tests::Stage::Sync);
             self.bridge.sync(&projected);
-            let host = self.host.borrow().clone();
-            for action in actions {
+        });
+        if let Err(what) = synchronizing {
+            self.panicked(what);
+        }
+        let host = self.host.borrow().clone();
+        for action in actions {
+            let acting = located(|| {
                 #[cfg(all(test, windows))]
                 tests::trip(tests::Stage::Action);
                 let left = match &host {
@@ -173,16 +258,11 @@ impl Runtime {
                 if let Some(action) = left {
                     self.bridge.run(action);
                 }
-            }
-            if self.inbox.borrow().is_empty() && !self.stale.get() {
-                break;
-            }
-            if over_budget {
-                self.wake_later();
-                break;
+            });
+            if let Err(what) = acting {
+                self.panicked(what);
             }
         }
-        self.draining.set(false);
     }
 
     fn wake_later(&self) {
@@ -219,9 +299,7 @@ impl Runtime {
                 Vec::new()
             }
             Err(what) => {
-                self.inbox
-                    .borrow_mut()
-                    .push_back(Msg::Life(Life::Panicked { what }));
+                self.panicked(what);
                 Vec::new()
             }
         }
@@ -245,7 +323,7 @@ mod tests {
     use flexdir_core::location::Location;
     use flexdir_core::msg::{Life, Msg};
 
-    use super::{Machine, Now};
+    use super::{Machine, Now, Runtime};
     use crate::exec::Exec;
     use crate::ui::Main;
 
@@ -300,11 +378,11 @@ mod tests {
         }
     }
 
-    /// What a panic at `stage` leaves behind: whether it left the runtime, what `error.log`
-    /// holds, and how many saves the message after it asked for.
-    fn after_a_panic_at(stage: Stage) -> (bool, String, usize) {
+    /// What a panic that `provoke` causes leaves behind: whether it left the runtime, what
+    /// `error.log` holds, and how many saves the message after it asked for.
+    fn after(tag: &str, provoke: impl FnOnce(&Runtime)) -> (bool, String, usize) {
         let dir: PathBuf =
-            std::env::temp_dir().join(format!("flexdir-panic-{}-{stage:?}", std::process::id()));
+            std::env::temp_dir().join(format!("flexdir-panic-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create the state folder");
         let text = dir.display().to_string();
         let state = Location::parse(&text.encode_utf16().collect::<Vec<_>>()).expect("parses");
@@ -325,11 +403,7 @@ mod tests {
             submit.submit(effect);
         });
 
-        TRIP.set(Some(stage));
-        // Closing asks for a save and for the window to hide, which is a UI action.
-        let closing = || rt.dispatch(Msg::Life(Life::CloseRequested));
-        let escaped = catch_unwind(AssertUnwindSafe(closing)).is_err();
-        assert_eq!(TRIP.get(), None, "the turn reached {stage:?}");
+        let escaped = catch_unwind(AssertUnwindSafe(|| provoke(&rt))).is_err();
         let before = *saves.borrow();
         rt.dispatch(Msg::Life(Life::SessionEnding));
         let later_saves = *saves.borrow() - before;
@@ -345,7 +419,13 @@ mod tests {
         let stages = [Stage::Project, Stage::Sync, Stage::Action];
         let seen = stages.map(|stage| {
             // Each on a thread of its own: the screen belongs to the thread that made it.
-            let seen = std::thread::spawn(move || after_a_panic_at(stage)).join();
+            let turn = move |rt: &Runtime| {
+                TRIP.set(Some(stage));
+                // Closing asks for a save and for the window to hide, which is a UI action.
+                rt.dispatch(Msg::Life(Life::CloseRequested));
+                assert_eq!(TRIP.get(), None, "the turn reached {stage:?}");
+            };
+            let seen = std::thread::spawn(move || after(&format!("{stage:?}"), turn)).join();
             let (escaped, log, later_saves) = seen.expect("the runtime was driven");
             let entry = format!("\trecovered\ttripped at {stage:?}\r\n   at ");
             let entries = log.matches("\r\n\r\n").count();
@@ -353,5 +433,21 @@ mod tests {
         });
         // Stayed inside the runtime, one `recovered` entry, and the next message handled.
         assert_eq!(seen, stages.map(|stage| (stage, false, true, 1, 1)));
+    }
+    #[test]
+    fn a_panic_in_guarded_code_outside_a_turn_is_logged_and_survived() {
+        let outside = |rt: &Runtime| {
+            let answer: Option<u8> = rt.guard(|| panic!("in a window procedure"));
+            assert_eq!(answer, None);
+            assert_eq!(rt.guard(|| 7), Some(7));
+        };
+        let (escaped, log, later_saves) = after("guard", outside);
+        assert!(!escaped);
+        assert!(
+            log.contains("\trecovered\tin a window procedure\r\n   at "),
+            "{log:?}"
+        );
+        assert_eq!(log.matches("\r\n\r\n").count(), 1, "{log:?}");
+        assert_eq!(later_saves, 1);
     }
 }
