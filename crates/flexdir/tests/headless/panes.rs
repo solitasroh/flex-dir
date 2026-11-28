@@ -210,6 +210,28 @@ fn the_plus_and_a_double_click_on_the_strips_empty_part_add_a_tab() {
 }
 
 #[test]
+fn a_pinned_tab_is_renamed_from_its_menu_too() {
+    let s = work();
+    s.rt.dispatch(Msg::Command {
+        cmd: Command::TogglePin,
+        target: Target::Active,
+    });
+    tick();
+    s.rt.bridge().set_menu_host(|_, _| Some(Command::RenameTab));
+    s.right_click(&s.within(0, "tab")[0]);
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::TabTitle);
+    assert_eq!(
+        s.by_id("tab-title").accessible_value().as_deref(),
+        Some("work")
+    );
+
+    s.type_text("mine");
+    s.press(&[], Vk::RETURN, Key::Return);
+    assert_eq!(s.tabs(0), ["mine"]);
+    assert!(s.all("tab-title").is_empty());
+}
+
+#[test]
 fn renaming_a_tab_from_its_menu_edits_the_title_in_place() {
     let s = work();
     s.rt.bridge().set_menu_host(|_, _| Some(Command::RenameTab));
