@@ -1,0 +1,392 @@
+//! Opening a folder and following it to the end: ways to open, the order of one open,
+//! progressive fill, completion, failure and the NotFound climb, the status line.
+//! Spec 01 §10, 03 §2, §18, §19, §27.
+use std::sync::Arc;
+
+use crate::effect::{CancelKey, Failure, Job, Reply, Slot};
+use crate::error::{self, ErrorKind};
+use crate::item::{format, Culture, Entry};
+use crate::location::{Location, ParseError};
+use crate::persist::FolderView;
+use crate::policy;
+use crate::selection::Selection;
+use crate::state::{Content, Gen, Nav, OpenPhase, OpenReason, Status, Tab, TabId, Workspace};
+use crate::update::{listing, watch, Env, Out};
+
+/// U+00B7 and U+2014 with spaces, as everywhere on the status line (spec 01 §0.2).
+const THROTTLED_TAIL: &str = " \u{00B7} 자동 갱신이 느려졌습니다 \u{2014} 새로 고침(F5)";
+
+impl Nav {
+    /// Starts a new generation. Bumping it and cancelling what the previous one started are
+    /// one act, so no path can make results stale and leave their work running.
+    pub(crate) fn issue(&mut self, tab: TabId, out: &mut Out) -> u32 {
+        let previous = self.gen.0;
+        for slot in [
+            Slot::Enumerate,
+            Slot::Watch,
+            Slot::ViewState,
+            Slot::Stat,
+            Slot::Compute,
+        ] {
+            out.cancel(tab, slot, previous);
+        }
+        self.gen = Gen(previous + 1);
+        self.awaiting_release = None;
+        self.gen.0
+    }
+}
+
+/// Opens `to` and records it in the history (spec 03 §2.1).
+pub fn navigate(tab: &mut Tab, to: Location, out: &mut Out) {
+    tab.nav.history.navigate(to.clone());
+    begin_open(tab, to, OpenReason::Navigate, out);
+}
+
+pub fn go_back(tab: &mut Tab, out: &mut Out) {
+    if let Some(to) = tab.nav.history.back().cloned() {
+        begin_open(tab, to, OpenReason::History, out);
+    }
+}
+
+pub fn go_forward(tab: &mut Tab, out: &mut Out) {
+    if let Some(to) = tab.nav.history.forward().cloned() {
+        begin_open(tab, to, OpenReason::History, out);
+    }
+}
+
+pub fn go_up(tab: &mut Tab, out: &mut Out) {
+    if let Some(parent) = tab.nav.folder.as_ref().and_then(Location::parent) {
+        navigate(tab, parent, out);
+    }
+}
+
+/// Rereads the current folder without touching the history.
+pub fn refresh(tab: &mut Tab, reason: OpenReason, out: &mut Out) {
+    if let Some(folder) = tab.nav.folder.clone() {
+        begin_open(tab, folder, reason, out);
+    }
+}
+
+/// Enter in the address box or a breadcrumb click.
+pub fn submit_address(tab: &mut Tab, text: &str, out: &mut Out) {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    match Location::parse(&units) {
+        Ok(to) => navigate(tab, to, out),
+        Err(e) => on_address_rejected(tab, text, e),
+    }
+}
+
+/// Folder and list are left alone, and so is the typed text, so the typo can be fixed.
+pub fn on_address_rejected(tab: &mut Tab, input: &str, e: ParseError) {
+    if policy::rejected_address_is_error_status() {
+        tab.chrome.status = Status::Error;
+    }
+    tab.chrome.message = Some(error::parse_error(e, input));
+}
+
+/// The tab comes on screen (spec 03 §4.6): a restored tab opens its pending folder, with
+/// history; an opened one rereads, which makes up for missed changes and re-arms the watch.
+pub fn activate(tab: &mut Tab, out: &mut Out) {
+    match tab.nav.pending.take() {
+        Some(pending) => navigate(tab, pending, out),
+        None => refresh(tab, OpenReason::TabActivated, out),
+    }
+}
+
+/// `activate`, but only after the watch `release` (a leaving tab's) has really ended.
+pub fn open_after(tab: &mut Tab, release: Option<CancelKey>, out: &mut Out) {
+    match release {
+        Some(_) => tab.nav.awaiting_release = release,
+        None => activate(tab, out),
+    }
+}
+
+/// The setting reaches every tab of every pane, folded ones included; only the visible
+/// panes' active tabs reread now, the rest when they next come on screen (spec 03 §19).
+pub fn show_hidden_changed(ws: &mut Workspace, show: bool, out: &mut Out) {
+    for pane in &mut ws.panes {
+        pane.show_hidden = show;
+    }
+    let visible = ws.visible_panes().len();
+    for pane in &mut ws.panes[..visible] {
+        refresh(pane.active_tab_mut(), OpenReason::PolicyChanged, out);
+    }
+}
+
+/// Steps 1-3 of spec 03 §2.3: new generation first (the previous listing, watch and view
+/// read are cancelled now, not when the next listing is asked for), the watch at the same
+/// moment, then the folder's view state. The listing starts when that answers.
+pub fn begin_open(tab: &mut Tab, target: Location, reason: OpenReason, out: &mut Out) {
+    open(tab, target, reason, None, out);
+}
+
+fn open(
+    tab: &mut Tab,
+    target: Location,
+    reason: OpenReason,
+    climbed_from: Option<String>,
+    out: &mut Out,
+) {
+    let gen = tab.nav.issue(tab.id, out);
+    watch::restart(&mut tab.watch, tab.id, gen, &target, out);
+    out.io(
+        tab.id,
+        Slot::ViewState,
+        gen,
+        Job::LoadFolderView(target.clone()),
+    );
+    tab.nav.climbed_from = climbed_from;
+    tab.nav.phase = OpenPhase::LoadingView {
+        moving: tab.nav.folder.as_ref() != Some(&target),
+        target,
+        reason,
+    };
+}
+
+/// Step 4 of spec 03 §2.3, all at once. `None` is "no memory" or a failed read: the default
+/// view, never the previous folder's.
+pub fn on_view_state(
+    tab: &mut Tab,
+    show_hidden: bool,
+    view: Option<FolderView>,
+    env: &Env,
+    out: &mut Out,
+) {
+    let OpenPhase::LoadingView { target, moving, .. } = &tab.nav.phase else {
+        return;
+    };
+    let (target, moving) = (target.clone(), *moving);
+    if moving {
+        out.cancel(tab.id, Slot::Visuals, tab.visuals.gen);
+        tab.visuals.gen += 1;
+        tab.visuals.visible.clear();
+        tab.visuals.thumbs.clear();
+    }
+    if moving || policy::reread_closes_address_edit() {
+        tab.nav.address_edit = target.display().to_display();
+        tab.nav.address_editing = false;
+    }
+    tab.nav.folder = Some(target.clone());
+
+    let view = view.unwrap_or_default();
+    let regrouped = view.group != tab.content.view.group;
+    tab.content.view = view;
+    if regrouped && policy::restored_group_resorts_shown_list() {
+        listing::order_changed(tab, out);
+    }
+    listing::layout_changed(tab, env);
+
+    tab.chrome.status = Status::Enumerating;
+    tab.chrome.message = Some(format::reading(0, env.culture));
+    if moving {
+        tab.inter.selection.clear();
+        tab.inter.focus = None;
+        if policy::leaving_folder_ends_rename() {
+            tab.inter.renaming = None;
+        }
+    }
+    if moving || policy::reread_resets_watch_backoff() {
+        tab.watch.overflow_count = 0;
+        tab.watch.last_overflow_ms = None;
+        tab.watch.throttled = false;
+    }
+
+    tab.content.reread_buffer.clear();
+    tab.nav.phase = OpenPhase::Enumerating {
+        moving,
+        batches: 0,
+        shown: 0,
+    };
+    out.io(
+        tab.id,
+        Slot::Enumerate,
+        tab.nav.gen.0,
+        Job::Enumerate {
+            folder: target,
+            prep: listing::row_prep(&tab.content.view, show_hidden, env),
+        },
+    );
+}
+
+/// Moving: the first batch replaces the previous folder's list, later ones append, each as
+/// received. Same folder: batches are held back for the merge at the end (spec 03 §2.4).
+pub fn on_batch(tab: &mut Tab, batch: Vec<Arc<Entry>>, env: &Env) {
+    let OpenPhase::Enumerating {
+        moving,
+        batches,
+        shown,
+    } = &mut tab.nav.phase
+    else {
+        return;
+    };
+    *batches += 1;
+    *shown += batch.len();
+    let (moving, first, shown) = (*moving, *batches == 1, *shown);
+    if !moving {
+        tab.content.reread_buffer.extend(batch);
+    } else if first {
+        tab.content.entries = batch;
+        tab.inter.viewport.offset = (0.0, 0.0);
+        listing::list_changed(tab, &[], env);
+    } else {
+        tab.content.entries.extend(batch);
+        listing::list_changed(tab, &[], env);
+    }
+    tab.chrome.message = Some(format::reading(shown as u64, env.culture));
+}
+
+/// The listing ended. Batches were sorted only within themselves, so two or more need one
+/// full sort; a same-folder reread needs its merge. Both run on a worker and the open
+/// completes when the result is applied.
+pub fn on_end(
+    tab: &mut Tab,
+    show_hidden: bool,
+    result: Result<(), Failure>,
+    env: &Env,
+    out: &mut Out,
+) {
+    let OpenPhase::Enumerating {
+        moving,
+        batches,
+        shown,
+    } = tab.nav.phase
+    else {
+        return;
+    };
+    match result {
+        Err(failure) => fail_open(tab, failure, env, out),
+        Ok(()) if moving && batches <= 1 => {
+            if shown == 0 {
+                tab.content.entries.clear();
+                listing::list_changed(tab, &[], env);
+            }
+            finish_open(tab, show_hidden, env, out);
+        }
+        Ok(()) => {
+            tab.nav.phase = OpenPhase::Settling { moving };
+            listing::recompute(tab, out);
+        }
+    }
+}
+
+/// Spec 03 §2.5, then what waits for a finished list: free space, and the changes the watch
+/// collected meanwhile.
+pub(crate) fn finish_open(tab: &mut Tab, show_hidden: bool, env: &Env, out: &mut Out) {
+    if !tab.inter.selection.is_empty() {
+        let listed = tab.content.entries.iter().map(|e| &e.name);
+        tab.inter.selection.retain(listed);
+    }
+    tab.chrome.status = if tab.content.entries.is_empty() {
+        Status::Empty
+    } else {
+        Status::Idle
+    };
+    tab.nav.phase = OpenPhase::Idle;
+    refresh_status(tab, env.culture);
+    if let Some(vanished) = tab.nav.climbed_from.take() {
+        tab.chrome.message = Some(vanished);
+    }
+    if let Some(folder) = tab.nav.folder.clone() {
+        out.io(
+            tab.id,
+            Slot::FreeSpace,
+            tab.nav.gen.0,
+            Job::FreeSpace(folder),
+        );
+    }
+    watch::flush_held(tab, show_hidden, env, out);
+}
+
+/// Spec 03 §2.6: the path stays, the list goes, the reason shows. Only a vanished path moves
+/// on its own, one level, and never from a climb.
+fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
+    let folder = tab.nav.folder.clone().expect("a listing has a folder");
+    let (kind, at) = match failure {
+        Failure::Location { kind, at, .. } => (kind, at),
+        Failure::Other(_) => (ErrorKind::Unknown, folder.clone()),
+    };
+    let reason = error::describe(kind, &at);
+    tab.content.entries.clear();
+    tab.content.reread_buffer.clear();
+    listing::list_changed(tab, &[], env);
+    tab.chrome.status = Status::Error;
+    tab.chrome.message = Some(reason.clone());
+    tab.nav.phase = OpenPhase::Idle;
+    watch::stop(tab, out);
+    if policy::failed_open_clears_free_space() {
+        tab.nav.free_space.clear();
+    }
+    let climbed = tab.nav.climbed_from.take().is_some();
+    if kind == ErrorKind::NotFound && !climbed {
+        if let Some(parent) = folder.parent() {
+            tab.nav.history.navigate(parent.clone());
+            open(tab, parent, OpenReason::Navigate, Some(reason), out);
+        }
+    }
+}
+
+pub fn on_free_space(nav: &mut Nav, space: Option<(u64, u64)>, culture: &Culture) {
+    nav.free_space = space.map_or_else(String::new, |(free, _)| {
+        format::free_space(i64::try_from(free).unwrap_or(i64::MAX), culture)
+    });
+}
+
+pub fn on_known_folders(_tab: &mut Tab, _body: Reply) {
+    todo!("spec 03 §21: asked once after the first successful open")
+}
+
+/// Rebuilds the status line from count and selection. Progress and a failure reason outrank
+/// the summary, so it stays out while reading and in the error status (spec 03 §18.1).
+pub fn refresh_status(tab: &mut Tab, culture: &Culture) {
+    if matches!(tab.chrome.status, Status::Enumerating | Status::Error) {
+        return;
+    }
+    let line = status_line(
+        &tab.content,
+        &tab.inter.selection,
+        tab.watch.throttled,
+        culture,
+    );
+    tab.chrome.message = Some(line);
+}
+
+pub fn status_line(
+    content: &Content,
+    selection: &Selection,
+    throttled: bool,
+    culture: &Culture,
+) -> String {
+    let mut line = if content.entries.is_empty() {
+        format::EMPTY_FOLDER.to_string()
+    } else {
+        let bytes = content
+            .entries
+            .iter()
+            .filter(|e| !e.is_dir() && selection.contains(&e.name))
+            .map(|e| e.size)
+            .sum();
+        format::selection(
+            content.entries.len() as u64,
+            selection.len() as u64,
+            bytes,
+            culture,
+        )
+    };
+    if throttled {
+        line.push_str(THROTTLED_TAIL);
+    }
+    line
+}
+
+/// Spec 03 §27. Everything the tab started is cancelled and nothing that still answers is
+/// taken: the new generation makes it stale.
+pub fn dispose(tab: &mut Tab, out: &mut Out) {
+    let gen = tab.nav.gen.0;
+    out.cancel(tab.id, Slot::Visuals, tab.visuals.gen);
+    out.cancel(tab.id, Slot::Tools, tab.chrome.tools.detect_gen);
+    tab.nav.issue(tab.id, out);
+    out.cancel(tab.id, Slot::FreeSpace, gen);
+    out.cancel(tab.id, Slot::KnownFolders, gen);
+    tab.nav.phase = OpenPhase::Idle;
+    tab.watch.active = false;
+}

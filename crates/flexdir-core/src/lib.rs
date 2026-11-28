@@ -9,16 +9,22 @@
 #![forbid(unsafe_code)]
 
 pub mod backoff;
+pub mod command;
+pub mod effect;
 pub mod error;
 pub mod history;
 pub mod item;
 pub mod layout;
 pub mod location;
+pub mod msg;
 pub mod persist;
 pub mod policy;
 pub mod selection;
 pub mod settings;
 pub mod sort;
+pub mod state;
 pub mod tabstrip;
 pub mod text;
+pub mod update;
+pub mod view;
 pub mod viewmode;

@@ -1,0 +1,370 @@
+//! What the core asks the outside world to do. Two lanes:
+//!   `Io`  — runs off the UI thread (worker pool or a dedicated STA pool);
+//!   `Ui`  — runs on the UI thread in the bridge after the step (may be a modal loop).
+//!
+//! Invariant (executor side): every `IoRequest` produces exactly one terminal reply (`End`,
+//! or the single reply of a one-shot) unless the core itself sent `Cancel` for its key.
+//! Panics and out-of-contract errors inside an executor become `End(Err(Failure::Other))`,
+//! never silence — otherwise a tab stays "읽는 중" and a busy command never re-enables.
+//! The one exception to "cancelled means silent": a cancelled `Watch` still answers
+//! `Released` once the watch has really ended, because the next open waits for it.
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::error::ErrorKind;
+use crate::item::{diff, reconcile, Culture, Entry, FolderChange, Reconciled};
+use crate::location::Location;
+use crate::msg::TimerId;
+use crate::persist::{FolderView, GlobalViewState};
+use crate::settings::{Settings, TerminalChoice};
+use crate::sort::ItemOrder;
+use crate::state::{NodeId, Pixels, TabId};
+use crate::text::{Name, WStr};
+use crate::view::MenuView;
+
+pub enum Effect {
+    Io(IoRequest),
+    Cancel(CancelKey),
+    Ui(UiAction),
+    Timer { id: TimerId, after: Duration },
+}
+
+/// Identifies a request for cancellation and for staleness on reply.
+/// Executor rule: a new request with the same `(owner, slot)` cancels the older one
+/// when `slot.replaces()`; the core still compares `gen` on every reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CancelKey {
+    pub owner: Owner,
+    pub slot: Slot,
+    pub gen: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Owner {
+    Tab(TabId),
+    Node(NodeId),
+    Workspace,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    ViewState,
+    Enumerate,
+    Watch,
+    Stat,
+    Compute,
+    FreeSpace,
+    KnownFolders,
+    Visuals,
+    Tools,
+    FileOp,
+    ShellMenu,
+    TreeChildren,
+    Store,
+    Update,
+}
+
+impl Slot {
+    /// Latest wins per (owner, slot) for these; others run in parallel.
+    pub fn replaces(self) -> bool {
+        matches!(
+            self,
+            Slot::ViewState | Slot::Enumerate | Slot::Watch | Slot::Tools | Slot::Compute
+        )
+    }
+}
+
+pub struct IoRequest {
+    pub key: CancelKey,
+    pub job: Job,
+}
+
+/// Inputs an executor needs to build display rows off the UI thread. The time zone is the
+/// executor's own.
+#[derive(Clone, Debug)]
+pub struct RowPrep {
+    pub show_hidden: bool,
+    pub order: ItemOrder,
+    pub culture: Arc<Culture>,
+}
+
+pub enum Job {
+    /// `FolderView(None)` when the folder has no memory.
+    LoadFolderView(Location),
+    SaveFolderView(Location, FolderView),
+    /// Stream: `Batch`es of 1 then 256 (filtered, batch-sorted, rows built), then `End`.
+    Enumerate {
+        folder: Location,
+        prep: RowPrep,
+    },
+    /// Stream: change groups (64 or idle boundary), then `End` when the folder vanishes or
+    /// the watch dies. Cancelled: `Released`.
+    Watch(Location),
+    /// Re-read named entries after a change batch (spec 03 §4.3-5): `Stat` with `None` for a
+    /// name that is not there, `End(Err)` when the folder cannot be read.
+    Stat {
+        folder: Location,
+        names: Vec<WStr>,
+        prep: RowPrep,
+    },
+    /// Pure CPU work too big for the UI thread (full sort, reconcile of 100k).
+    Compute(ComputeJob),
+    /// `FreeSpace(None)` when the volume does not answer; never `(0, 0)` for unknown.
+    FreeSpace(Location),
+    KnownFolders,
+    ItemIcon {
+        at: Location,
+        px: u32,
+    },
+    TypeIcon {
+        ext: WStr,
+        dir: bool,
+        px: u32,
+    },
+    Thumbnail {
+        at: Location,
+        px: u32,
+    },
+    DetectTools {
+        terminal: TerminalChoice,
+    },
+    Launch {
+        exe: String,
+        args: String,
+        cwd: Location,
+    },
+    FileOp(FileOp),
+    ClipboardSet {
+        paths: Vec<Location>,
+        cut: bool,
+    },
+    ClipboardGet,
+    Activate(Location),
+    ShellMenu {
+        folder: Location,
+        names: Vec<WStr>,
+        screen: (i32, i32),
+        app_items: Vec<String>,
+    },
+    Drives,
+    NetworkPlaces,
+    TreeChildren {
+        folder: Location,
+        show_hidden: bool,
+    },
+    IsFolder(Vec<Vec<u16>>),
+    LoadSettings,
+    SaveSettings(Settings),
+    LoadFavorites,
+    SaveFavorites(Vec<(Location, String)>),
+    LoadGlobal,
+    SaveGlobal(GlobalViewState),
+    SystemTheme,
+    UpdateCheck,
+    UpdateDownload(String),
+    UpdateApply(String),
+    UsageRecord,
+    PerfRecord(String),
+    ErrorRecord(String),
+}
+
+/// Each carries the list revision it was cut from; the reducer drops a result whose
+/// revision moved and asks again from a fresh snapshot.
+#[derive(Clone)]
+pub enum ComputeJob {
+    Sort {
+        rev: u64,
+        entries: Vec<Arc<Entry>>,
+        order: ItemOrder,
+    },
+    /// Same-folder reread (spec 03 §2.4 merge path): `reread` is the whole new listing.
+    Merge {
+        rev: u64,
+        current: Vec<Arc<Entry>>,
+        reread: Vec<Arc<Entry>>,
+        order: ItemOrder,
+    },
+    Reconcile {
+        rev: u64,
+        entries: Vec<Arc<Entry>>,
+        selection: Vec<Name>,
+        reread: Vec<Arc<Entry>>,
+        removals: Vec<WStr>,
+        renames: Vec<(WStr, WStr)>,
+        order: ItemOrder,
+    },
+}
+
+impl ComputeJob {
+    /// The whole job, pure. The executor calls it on a worker; tests call it inline.
+    pub fn run(self) -> Reply {
+        match self {
+            ComputeJob::Sort {
+                rev,
+                mut entries,
+                order,
+            } => {
+                order.sort(&mut entries);
+                Reply::Sorted { rev, entries }
+            }
+            ComputeJob::Merge {
+                rev,
+                current,
+                reread,
+                order,
+            } => Reply::Reconciled {
+                rev,
+                result: merge(&current, reread, &order),
+            },
+            ComputeJob::Reconcile {
+                rev,
+                entries,
+                selection,
+                reread,
+                removals,
+                renames,
+                order,
+            } => Reply::Reconciled {
+                rev,
+                result: reconcile(&entries, &selection, reread, &removals, &renames, &order),
+            },
+        }
+    }
+}
+
+/// A row whose content did not change keeps its old `Arc`: that is how "already asked for a
+/// thumbnail" survives a refresh and how an unchanged folder yields an empty edit script.
+/// Of two names differing only in case the later one wins the reuse.
+fn merge(current: &[Arc<Entry>], reread: Vec<Arc<Entry>>, order: &ItemOrder) -> Reconciled {
+    let prior: HashMap<&Name, &Arc<Entry>> = current.iter().map(|e| (&e.name, e)).collect();
+    let mut entries: Vec<Arc<Entry>> = reread
+        .into_iter()
+        .map(|e| match prior.get(&e.name) {
+            Some(&old) if old.same_content(&e) => old.clone(),
+            _ => e,
+        })
+        .collect();
+    order.sort(&mut entries);
+    let ops = diff(current, &entries);
+    Reconciled {
+        entries,
+        selection: Vec::new(),
+        ops,
+    }
+}
+
+pub enum FileOp {
+    Copy {
+        sources: Vec<Location>,
+        dest: Location,
+    },
+    Move {
+        sources: Vec<Location>,
+        dest: Location,
+    },
+    Recycle(Vec<Location>),
+    Rename {
+        item: Location,
+        new_name: Vec<u16>,
+    },
+    NewFolder {
+        parent: Location,
+        name: Vec<u16>,
+    },
+}
+
+pub struct IoReply {
+    pub key: CancelKey,
+    pub body: Reply,
+}
+
+pub enum Reply {
+    Batch(Vec<Arc<Entry>>),
+    Changes(Vec<FolderChange>),
+    Stat(Vec<(WStr, Option<Arc<Entry>>)>),
+    Sorted {
+        rev: u64,
+        entries: Vec<Arc<Entry>>,
+    },
+    Reconciled {
+        rev: u64,
+        result: Reconciled,
+    },
+    FolderView(Option<FolderView>),
+    FreeSpace(Option<(u64, u64)>),
+    Image(Option<Pixels>),
+    Tools {
+        editor: Option<String>,
+        terminal: Option<String>,
+    },
+    MenuChoice(Option<usize>),
+    Created(Location),
+    Paste {
+        paths: Vec<Location>,
+        cut: bool,
+    },
+    Launched(LaunchOutcome),
+    Global(GlobalViewState),
+    Settings(StoreRead<Settings>),
+    Favorites(StoreRead<Vec<(Location, String)>>),
+    Bool(bool),
+    Text(Option<String>),
+    /// A cancelled watch has really ended (spec 03 §4.6, §27).
+    Released,
+    /// Terminal for streams; result for one-shots without payload.
+    End(Result<(), Failure>),
+}
+
+pub enum StoreRead<T> {
+    Ok(T),
+    /// File was moved to `.bak` (settings, favorites) or ignored (view state).
+    Corrupt,
+    /// IO error: use defaults this time, do not touch the file.
+    Unreadable,
+}
+
+#[derive(Clone, Debug)]
+pub enum Failure {
+    /// Classified location failure (spec 01 §9).
+    Location {
+        kind: ErrorKind,
+        at: Location,
+        code: u32,
+    },
+    /// Out-of-contract error or executor panic; shown as "작업을 마치지 못했습니다 — …".
+    Other(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchOutcome {
+    Ok,
+    Failed(ErrorKind),
+}
+
+/// Run on the UI thread by the bridge, after the state step, with no `App` borrow held.
+pub enum UiAction {
+    /// Native Win32 popup (TrackPopupMenuEx) at a screen point; choice comes back as a Msg.
+    ShowMenu {
+        menu: MenuView,
+        at: (i32, i32),
+    },
+    /// SHDoDragDrop modal loop; our own IDropTarget may fire inside it (messages queue).
+    DragOut {
+        paths: Vec<Location>,
+    },
+    FocusList(TabId),
+    FocusAddress {
+        tab: TabId,
+        select_all: bool,
+    },
+    FocusRenameEditor(TabId),
+    PresentWindow,
+    HideWindow,
+    ApplyPlacement,
+    QuitEventLoop,
+    /// Crash limit exceeded: write error.log synchronously, then end the process.
+    Fatal {
+        entry: String,
+    },
+}
