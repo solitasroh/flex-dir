@@ -12,4 +12,5 @@ pub mod item;
 pub mod location;
 pub mod policy;
 pub mod sort;
+pub mod tabstrip;
 pub mod text;
