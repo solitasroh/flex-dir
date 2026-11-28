@@ -22,10 +22,13 @@ fn w(s: &str) -> WStr {
     WStr::from(s)
 }
 
-// (FILE_ACTION_*, name) -> change. The empty name of an unpaired side follows the C#
-// null-to-"" mapping; how .NET pairs them is inferred, not measured.
+/// (FILE_ACTION_*, name) records of one read and the changes they make.
+type Case = (Vec<(u32, &'static str)>, Vec<FolderChange>);
+
+// A table function, not a const: `WStr` is reference-counted. The empty name of an unpaired
+// side follows the C# null-to-"" mapping; how .NET pairs them is inferred, not measured.
 #[rustfmt::skip]
-fn actions() -> Vec<(Vec<(u32, &'static str)>, Vec<FolderChange>)> {
+fn actions() -> Vec<Case> {
     vec![
         (vec![(1, "new.txt")], vec![Added(w("new.txt"))]),
         (vec![(2, "gone.txt")], vec![Removed(w("gone.txt"))]),

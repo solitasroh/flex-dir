@@ -19,6 +19,9 @@ use crate::{code_of, file_path, located, Cancel, Failure, Halt};
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_PATH_NOT_FOUND: u32 = 3;
 
+/// A name as asked, with its row or `None` when it is gone or hidden.
+pub type Reread = (WStr, Option<Arc<Entry>>);
+
 /// One answer per name, in order. The first failure ends the whole call, as the C# loop
 /// let its exception out and the watch stopped.
 pub fn stat(
@@ -26,7 +29,7 @@ pub fn stat(
     names: &[WStr],
     prep: &RowPrep,
     cancel: &Cancel,
-) -> Result<Vec<(WStr, Option<Arc<Entry>>)>, Halt> {
+) -> Result<Vec<Reread>, Halt> {
     let mut out = Vec::with_capacity(names.len());
     for name in names {
         cancel.check()?;
