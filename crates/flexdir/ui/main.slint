@@ -1,0 +1,137 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Cell, Columns, Crumb, TabChip } from "types.slint";
+import { TitleBar } from "titlebar.slint";
+import { ActivityBar } from "activity-bar.slint";
+import { SidePanel } from "side-panel.slint";
+import { Pane } from "pane.slint";
+import { StatusBar } from "statusbar.slint";
+
+export { Theme, Cell, Columns, Crumb, TabChip }
+
+// The window of mockup d1: title bar, activity bar, side panel, one pane, status bar.
+export component Main inherits Window {
+    in property <int> split: 1;
+    in property <bool> panel-open: true;
+    in property <[TabChip]> tabs;
+    in property <[Crumb]> crumbs;
+    in property <string> address-text;
+    in property <bool> address-editing;
+    in property <bool> details: true;
+    in property <Columns> columns;
+    in property <int> sort-column;
+    in property <bool> sort-descending;
+    in property <[Cell]> cells;
+    in property <length> content-height;
+    in property <string> empty-text;
+    in property <string> status-left;
+    in property <bool> status-error;
+    in property <string> status-free;
+    in property <string> status-view;
+    in property <string> status-split;
+    out property <string> focus-zone: pane.focus-zone;
+    callback address-edited(string);
+    callback address-accepted(string);
+    callback crumb-clicked(int);
+    // 0 back, 1 forward, 2 up, 3 refresh.
+    callback nav(int);
+    // Scroll offset (x, y), then the viewport size.
+    callback viewport(length, length, length, length);
+    callback title-drag();
+    // 0 minimize, 1 maximize or restore, 2 close.
+    callback caption(int);
+
+    public function focus-list() {
+        pane.focus-list();
+    }
+
+    public function focus-address() {
+        pane.focus-address();
+    }
+
+    property <bool> dark: Theme.dark;
+
+    title: "flex-dir";
+    no-frame: true;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 400px;
+    background: Theme.editor;
+    default-font-family: Theme.font;
+    default-font-size: Theme.font-size;
+
+    // The std widgets (scroll bar) follow the app's theme, not the OS one.
+    init => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed dark => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    VerticalLayout {
+        TitleBar {
+            split: root.split;
+            drag => {
+                root.title-drag();
+            }
+            caption(which) => {
+                root.caption(which);
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            ActivityBar {
+                tree-open: root.panel-open;
+            }
+
+            if root.panel-open: SidePanel { }
+
+            pane := Pane {
+                horizontal-stretch: 1;
+                active: true;
+                tabs: root.tabs;
+                crumbs: root.crumbs;
+                address-text: root.address-text;
+                address-editing: root.address-editing;
+                details: root.details;
+                columns: root.columns;
+                sort-column: root.sort-column;
+                sort-descending: root.sort-descending;
+                cells: root.cells;
+                content-height: root.content-height;
+                empty-text: root.empty-text;
+                address-edited(text) => {
+                    root.address-edited(text);
+                }
+                address-accepted(text) => {
+                    root.address-accepted(text);
+                }
+                crumb-clicked(i) => {
+                    root.crumb-clicked(i);
+                }
+                nav(which) => {
+                    root.nav(which);
+                }
+                viewport(x, y, w, h) => {
+                    root.viewport(x, y, w, h);
+                }
+            }
+        }
+
+        StatusBar {
+            left: root.status-left;
+            error: root.status-error;
+            free: root.status-free;
+            view: root.status-view;
+            split: root.status-split;
+        }
+    }
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Theme.frame;
+    }
+}

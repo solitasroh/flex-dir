@@ -1,0 +1,99 @@
+import { Theme } from "../theme.slint";
+import { Cell, Columns } from "../types.slint";
+import { Glyphs, Icon } from "../icons.slint";
+
+component Column inherits Text {
+    color: Theme.text2;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// One Details row: name, size, type, modified, at the pane's column widths.
+export component DetailsRow inherits Rectangle {
+    in property <Cell> cell;
+    in property <Columns> columns;
+    in property <bool> active;
+
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: root.cell.focused && root.active ? Theme.focus : transparent;
+    background: !root.cell.selected ? (touch.has-hover ? Theme.hover : transparent) : !root.active ? Theme.sel-inactive : touch.has-hover ? Theme.sel-hover : Theme.sel;
+    accessible-id: "row";
+    accessible-role: list-item;
+    accessible-label: root.cell.name;
+    accessible-item-selected: root.cell.selected;
+
+    touch := TouchArea { }
+
+    // 16px on the left of the name is the icon's place.
+    Column {
+        x: 30px;
+        width: max(0px, root.columns.name - 38px);
+        text: root.cell.name;
+        color: Theme.text;
+    }
+
+    Column {
+        x: root.columns.name + 8px;
+        width: max(0px, root.columns.size - 16px);
+        text: root.cell.size;
+        horizontal-alignment: right;
+    }
+
+    Column {
+        x: root.columns.name + root.columns.size + 8px;
+        width: max(0px, root.columns.kind - 16px);
+        text: root.cell.kind;
+    }
+
+    Column {
+        x: root.columns.name + root.columns.size + root.columns.kind + 8px;
+        width: max(0px, root.columns.modified - 16px);
+        text: root.cell.modified;
+    }
+}
+
+// Group header of grouped Details: label, entry count, a rule to the right edge.
+export component GroupRow inherits Rectangle {
+    in property <Cell> cell;
+
+    accessible-id: "group";
+    accessible-role: text;
+    accessible-label: root.cell.name;
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 6px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: root.cell.collapsed ? Glyphs.chevron-up : Glyphs.chevron-down;
+                size: 10px;
+            }
+        }
+
+        Text {
+            text: root.cell.name;
+            color: Theme.text;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.cell.count;
+            color: Theme.text2;
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+    }
+}

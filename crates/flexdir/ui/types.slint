@@ -1,0 +1,39 @@
+// What the bridge puts into the screen. One struct per small model.
+export struct TabChip {
+    title: string,
+    active: bool,
+    pinned: bool,
+    closable: bool,
+    // 0 until the core lays the strip out; the screen then uses the mockup's widest tab.
+    width: length,
+}
+
+export struct Crumb {
+    label: string,
+    last: bool,
+}
+
+export struct Columns {
+    name: length,
+    size: length,
+    kind: length,
+    modified: length,
+}
+
+// One drawn slot of the item area, in content coordinates as the core placed it.
+export struct Cell {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    header: bool,
+    name: string,
+    size: string,
+    kind: string,
+    modified: string,
+    selected: bool,
+    focused: bool,
+    // Group header only.
+    count: int,
+    collapsed: bool,
+}

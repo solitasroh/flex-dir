@@ -1,0 +1,67 @@
+import { Theme } from "theme.slint";
+
+// The mockup's 16x16 line icons as SVG path data.
+export global Glyphs {
+    out property <string> app: "M3 2.5 h10 a1.5 1.5 0 0 1 1.5 1.5 v8 a1.5 1.5 0 0 1 -1.5 1.5 h-10 a1.5 1.5 0 0 1 -1.5 -1.5 v-8 a1.5 1.5 0 0 1 1.5 -1.5 z M6 2.5 v11 M6 8 h8.5";
+    out property <string> pin-add: "M7 2.2 l1.6 3.3 3.6 0.5 -2.6 2.5 0.6 3.6 L7 10.4 l-3.2 1.7 0.6 -3.6 L1.8 6 l3.6 -0.5 z M12.5 10.5 v4 M10.5 12.5 h4";
+    out property <string> tree: "M2.5 3.5 h4 M5 3.5 v8.5 h3.5 M5 7.8 h3.5 M9 6.3 h4.5 v3 h-4.5 z M9 10.5 h4.5 v3 h-4.5 z";
+    out property <string> favorites: "M4 2.5 h8 v11 L8 10.6 4 13.5 z";
+    out property <string> gear: "M6 8 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 z M8 1.8 l1.1 1.6 1.9 -0.5 0.5 1.9 1.6 1.1 -0.8 1.8 0.8 1.8 -1.6 1.1 -0.5 1.9 -1.9 -0.5 L8 14.2 l-1.1 -1.6 -1.9 0.5 -0.5 -1.9 -1.6 -1.1 0.8 -1.8 -0.8 -1.8 1.6 -1.1 0.5 -1.9 1.9 0.5 z";
+    out property <string> minimize: "M2 8 h12";
+    out property <string> maximize: "M2.5 2.5 h11 v11 h-11 z";
+    out property <string> close: "M3.5 3.5 l9 9 M12.5 3.5 l-9 9";
+    out property <string> back: "M13 8 H3.5 M7.5 4 L3.5 8 l4 4";
+    out property <string> forward: "M3 8 h9.5 M8.5 4 l4 4 -4 4";
+    out property <string> up: "M8 13 V3.5 M4 7.5 l4 -4 4 4";
+    out property <string> refresh: "M13 9 a5 5 0 1 1 -1.3 -4.4 M12.2 2 v3.2 H9";
+    out property <string> folder: "M1.8 4.2 c0 -0.6 0.4 -1 1 -1 h3.1 l1.4 1.5 h5.9 c0.6 0 1 0.4 1 1 v6.6 c0 0.6 -0.4 1 -1 1 H2.8 c-0.6 0 -1 -0.4 -1 -1 z";
+    out property <string> plus: "M8 3.5 v9 M3.5 8 h9";
+    out property <string> chevron-up: "M3.5 10 L8 5.5 l4.5 4.5";
+    out property <string> chevron-down: "M3.5 6 l4.5 4.5 L12.5 6";
+    out property <string> chevron-right: "M6 3.5 l4.5 4.5 L6 12.5";
+    out property <string> warning: "M8 2.2 l6 11 H2 z M8 6.5 v3.2 M8 11.4 v0.2";
+}
+
+export component Icon inherits Path {
+    in property <brush> ink: Theme.text2;
+    in property <length> size: 16px;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    stroke: root.ink;
+    stroke-width: 1.2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+    accessible-role: none;
+}
+
+// A 26x24 icon button of the tab row and the navigation row.
+export component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: Theme.tool-width;
+    height: Theme.tool-height;
+    border-radius: 4px;
+    background: touch.has-hover && root.enabled ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Icon {
+        commands: root.glyph;
+        ink: !root.enabled ? Theme.text3 : touch.has-hover ? Theme.text : Theme.text2;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

@@ -1,0 +1,66 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Cell, Columns } from "types.slint";
+import { DetailsRow, GroupRow } from "cells/details-row.slint";
+
+// The core owns scroll position and virtualization: it gives the content size and the cells
+// of the visible window, each at its place; this reports the viewport back.
+export component ItemArea inherits Rectangle {
+    in property <[Cell]> cells;
+    in property <length> content-height;
+    in property <Columns> columns;
+    in property <string> empty-text;
+    in property <bool> active;
+    out property <bool> has-focus: scope.has-focus;
+    // Scroll offset (x, y), then the viewport size.
+    callback viewport(length, length, length, length);
+
+    public function take-focus() {
+        scope.focus();
+    }
+
+    scope := FocusScope {
+        items := ScrollView {
+            x: Theme.list-inset-x;
+            y: Theme.list-inset-y;
+            width: parent.width - Theme.list-inset-x;
+            height: parent.height - Theme.list-inset-y;
+            content-width: self.visible-width;
+            content-height: root.content-height;
+
+            changed content-y => {
+                root.viewport(-self.content-x, -self.content-y, self.visible-width, self.visible-height);
+            }
+            changed visible-width => {
+                root.viewport(-self.content-x, -self.content-y, self.visible-width, self.visible-height);
+            }
+            changed visible-height => {
+                root.viewport(-self.content-x, -self.content-y, self.visible-width, self.visible-height);
+            }
+
+            for c in root.cells: Rectangle {
+                x: c.x;
+                y: c.y;
+                width: c.w;
+                height: c.h;
+
+                if !c.header: DetailsRow {
+                    cell: c;
+                    columns: root.columns;
+                    active: root.active;
+                }
+                if c.header: GroupRow {
+                    cell: c;
+                }
+            }
+        }
+    }
+
+    if root.empty-text != "": Text {
+        accessible-id: "empty-text";
+        y: 120px;
+        text: root.empty-text;
+        color: Theme.text2;
+        horizontal-alignment: center;
+    }
+}

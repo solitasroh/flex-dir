@@ -1,0 +1,55 @@
+// Colors, fonts and heights of design/mockups/d1.html (its design note tables), in one place.
+export global Theme {
+    in property <bool> dark: true;
+
+    // Outermost face: title bar, activity bar, status bar.
+    out property <color> title: dark ? #131518 : #e3e5e9;
+    out property <color> side: dark ? #181a1e : #eef0f2;
+    out property <color> tabrow: dark ? #141619 : #e6e8eb;
+    out property <color> tab-inactive: dark ? #1a1c20 : #eceef1;
+    out property <color> editor: dark ? #1f2226 : #ffffff;
+    out property <color> editor-inactive: dark ? #1b1d21 : #f8f9fa;
+    out property <color> input: dark ? #121417 : #ffffff;
+    out property <color> text: dark ? #e2e4e8 : #1c1f24;
+    out property <color> text2: dark ? #9ba1aa : #5a606a;
+    out property <color> text3: dark ? #5c626b : #9ca1a9;
+    out property <color> line: dark ? #2a2d33 : #d8dbe0;
+    out property <color> line2: dark ? #3a3e46 : #c2c7ce;
+    out property <color> frame: dark ? #000000 : #b4b9c0;
+    // Accent says "where am I" only; file selection has its own colour.
+    out property <color> accent: dark ? #e8a13a : #a85d00;
+    out property <color> on-accent: dark ? #1c1203 : #ffffff;
+    out property <color> hover: dark ? #ffffff0d : #0000000a;
+    out property <color> pressed: dark ? #ffffff17 : #00000012;
+    out property <color> sel: dark ? #283a52 : #d3e1f3;
+    out property <color> sel-hover: dark ? #30466a : #c3d6ef;
+    out property <color> sel-inactive: dark ? #272a30 : #e4e6e9;
+    out property <color> focus: dark ? #c8ccd2 : #2b3038;
+    out property <color> tree-sel: dark ? #262a31 : #dde1e6;
+    out property <color> err: dark ? #ff7b72 : #c42b1c;
+    out property <color> err-bg: dark ? #33201f : #fbe9e7;
+    out property <color> update-bg: dark ? #2a2318 : #faf0e1;
+    out property <color> close-hover: #c42b1c;
+
+    out property <string> font: "Segoe UI Variable Text";
+    out property <length> font-size: 12px;
+    out property <length> small-font-size: 11px;
+    out property <int> semibold: 600;
+
+    out property <length> title-height: 32px;
+    out property <length> caption-width: 46px;
+    out property <length> activity-width: 44px;
+    out property <length> activity-item-height: 40px;
+    out property <length> side-width: 220px;
+    out property <length> side-head-height: 30px;
+    out property <length> tab-height: 28px;
+    out property <length> tab-width: 180px;
+    out property <length> tool-width: 26px;
+    out property <length> tool-height: 24px;
+    out property <length> nav-height: 28px;
+    out property <length> header-height: 24px;
+    out property <length> status-height: 22px;
+    // Item area inset: rows start 8px in and 4px below the column headers.
+    out property <length> list-inset-x: 8px;
+    out property <length> list-inset-y: 4px;
+}

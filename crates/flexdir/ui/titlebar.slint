@@ -1,0 +1,179 @@
+import { Theme } from "theme.slint";
+import { Glyphs, Icon } from "icons.slint";
+
+component CaptionButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> closes;
+    callback clicked();
+
+    width: Theme.caption-width;
+    height: Theme.title-height;
+    background: !touch.has-hover ? transparent : root.closes ? Theme.close-hover : Theme.hover;
+    accessible-role: button;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Icon {
+        commands: root.glyph;
+        size: 10px;
+        stroke-width: 1px;
+        ink: !touch.has-hover ? Theme.text2 : root.closes ? white : Theme.text;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// One box of the split presets: the pane layout of an n-way split, drawn 16x11.
+component SplitPreset inherits Rectangle {
+    in property <int> panes;
+    in property <bool> current;
+
+    width: 30px;
+    height: 20px;
+    border-radius: 3px;
+    background: root.current ? Theme.editor : transparent;
+
+    Rectangle {
+        width: 16px;
+        height: 11px;
+        border-width: 1px;
+        border-radius: 1px;
+        border-color: root.current ? Theme.accent : Theme.text3;
+
+        if root.panes >= 2: Rectangle {
+            x: 7.5px;
+            width: 1px;
+            background: parent.border-color;
+        }
+        if root.panes == 3: Rectangle {
+            x: 8px;
+            y: 5px;
+            width: 8px;
+            height: 1px;
+            background: parent.border-color;
+        }
+        if root.panes == 4: Rectangle {
+            y: 5px;
+            height: 1px;
+            background: parent.border-color;
+        }
+    }
+}
+
+// Drawn by the app, in one row with the app bar. The empty middle moves the window.
+export component TitleBar inherits Rectangle {
+    in property <int> split: 1;
+    callback drag();
+    // 0 minimize, 1 maximize or restore, 2 close.
+    callback caption(int);
+
+    height: Theme.title-height;
+    background: Theme.title;
+
+    TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.drag();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            spacing: 8px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    commands: Glyphs.app;
+                    ink: Theme.accent;
+                }
+            }
+
+            Text {
+                text: "flex-dir";
+                color: Theme.text;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 8px;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 28px;
+                    height: 24px;
+                    Icon {
+                        commands: Glyphs.pin-add;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 1px;
+                    height: 16px;
+                    background: Theme.line2;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    border-radius: 5px;
+                    background: Theme.tabrow;
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+                        for n in [1, 2, 3, 4]: SplitPreset {
+                            panes: n;
+                            current: root.split == n;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        CaptionButton {
+            accessible-id: "caption-minimize";
+            glyph: Glyphs.minimize;
+            clicked => {
+                root.caption(0);
+            }
+        }
+
+        CaptionButton {
+            accessible-id: "caption-maximize";
+            glyph: Glyphs.maximize;
+            clicked => {
+                root.caption(1);
+            }
+        }
+
+        CaptionButton {
+            accessible-id: "caption-close";
+            glyph: Glyphs.close;
+            closes: true;
+            clicked => {
+                root.caption(2);
+            }
+        }
+    }
+}

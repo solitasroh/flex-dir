@@ -1,0 +1,3 @@
+# Element ids like `Main::items` reach the test backend and UI Automation only with this.
+[env]
+SLINT_EMIT_DEBUG_INFO = "1"

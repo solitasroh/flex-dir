@@ -1,0 +1,41 @@
+import { Theme } from "theme.slint";
+
+// The folder tree's place: the head row only, the body is still empty.
+export component SidePanel inherits Rectangle {
+    width: Theme.side-width;
+    background: Theme.side;
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: Theme.side-head-height;
+            padding-left: 14px;
+            padding-right: 6px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "폴더";
+                color: Theme.text2;
+                font-size: Theme.small-font-size;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: "모두 접기";
+                color: Theme.text2;
+                font-size: Theme.small-font-size;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
+}

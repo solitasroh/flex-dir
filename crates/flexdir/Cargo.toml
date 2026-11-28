@@ -7,6 +7,13 @@ publish = false
 [lib]
 path = "src/lib.rs"
 
+# Packaging renames the file to FlexDir.Host.exe: Cargo rejects a dot in a bin name.
+[[bin]]
+name = "flexdir"
+path = "src/main.rs"
+
+# The screen, its wiring and the runtime build without `windows`, so the windowless tests
+# need no executor. Only `exec`, `window` and `main` are Windows code.
 [dependencies]
 flexdir-core = { path = "../flexdir-core" }
 slint = { version = "=1.19.1", features = ["raw-window-handle-06"] }

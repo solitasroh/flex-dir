@@ -1,0 +1,168 @@
+//! The message pump. Owns `App`; `dispatch` is the only way in, `view::project` the only way
+//! out. Everything here runs on the UI thread.
+//!
+//! Re-entry: a UI action may block in a modal loop (menu, drag-out) and a message may arrive
+//! inside it. So `App` is never borrowed while effects or UI actions run, and a `dispatch`
+//! that finds one in progress only queues.
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+use flexdir_core::effect::Effect;
+use flexdir_core::item::{Culture, TimeZone, UtcTicks};
+use flexdir_core::location::Location;
+use flexdir_core::msg::{Life, Msg};
+use flexdir_core::state::App;
+use flexdir_core::update::{self, Env};
+use flexdir_core::view;
+
+use crate::bridge::Bridge;
+use crate::panics::guarded;
+
+/// One wake handles this much; the rest waits for the next turn of the event loop so input
+/// is not starved by a long run of replies.
+const BUDGET_MS: u64 = 8;
+
+#[derive(Clone, Copy)]
+pub struct Now {
+    pub utc: UtcTicks,
+    /// Monotonic.
+    pub mono_ms: u64,
+}
+
+/// What the core's `Env` needs from the machine. The core reads none of it itself.
+pub struct Machine {
+    pub culture: Culture,
+    pub tz: Box<dyn TimeZone>,
+    pub clock: Box<dyn Fn() -> Now>,
+    pub double_click_ms: u32,
+    pub drag_threshold: (f32, f32),
+    pub profile_folder: Option<Location>,
+    pub state_folder: Option<Location>,
+}
+
+pub struct Runtime {
+    app: RefCell<App>,
+    inbox: RefCell<VecDeque<Msg>>,
+    draining: Cell<bool>,
+    machine: Machine,
+    bridge: Rc<Bridge>,
+    submit: Box<dyn Fn(Effect)>,
+    next_wake: slint::Timer,
+    me: Weak<Runtime>,
+}
+
+impl Runtime {
+    pub fn new(
+        app: App,
+        machine: Machine,
+        bridge: Rc<Bridge>,
+        submit: impl Fn(Effect) + 'static,
+    ) -> Rc<Runtime> {
+        Rc::new_cyclic(|me| Runtime {
+            app: RefCell::new(app),
+            inbox: RefCell::new(VecDeque::new()),
+            draining: Cell::new(false),
+            machine,
+            bridge,
+            submit: Box::new(submit),
+            next_wake: slint::Timer::default(),
+            me: me.clone(),
+        })
+    }
+
+    pub fn dispatch(&self, msg: Msg) {
+        self.dispatch_all(Some(msg));
+    }
+
+    /// Everything queued is handled before the screen is synchronized, once.
+    pub fn dispatch_all(&self, msgs: impl IntoIterator<Item = Msg>) {
+        self.inbox.borrow_mut().extend(msgs);
+        self.drain();
+    }
+
+    fn drain(&self) {
+        if self.draining.replace(true) {
+            return;
+        }
+        let started = (self.machine.clock)().mono_ms;
+        loop {
+            let mut actions = Vec::new();
+            let mut handled_any = false;
+            let mut over_budget = false;
+            loop {
+                let now = (self.machine.clock)();
+                if handled_any && now.mono_ms.saturating_sub(started) >= BUDGET_MS {
+                    over_budget = !self.inbox.borrow().is_empty();
+                    break;
+                }
+                let Some(msg) = self.inbox.borrow_mut().pop_front() else {
+                    break;
+                };
+                handled_any = true;
+                for effect in self.step(msg, now) {
+                    match effect {
+                        Effect::Ui(action) => actions.push(action),
+                        other => (self.submit)(other),
+                    }
+                }
+            }
+            let projected = view::project(&self.app.borrow());
+            self.bridge.sync(&projected);
+            for action in actions {
+                self.bridge.run(action);
+            }
+            if self.inbox.borrow().is_empty() {
+                break;
+            }
+            if over_budget {
+                self.wake_later();
+                break;
+            }
+        }
+        self.draining.set(false);
+    }
+
+    fn wake_later(&self) {
+        let me = self.me.clone();
+        self.next_wake
+            .start(slint::TimerMode::SingleShot, Duration::ZERO, move || {
+                if let Some(rt) = me.upgrade() {
+                    rt.drain();
+                }
+            });
+    }
+
+    /// One reducer step. A panic inside it comes back as `Life::Panicked` for the core's
+    /// crash rule; the state the step half-changed is not rolled back.
+    fn step(&self, msg: Msg, now: Now) -> Vec<Effect> {
+        let reporting_panic = matches!(msg, Msg::Life(Life::Panicked { .. }));
+        let m = &self.machine;
+        let env = Env {
+            now: now.utc,
+            mono_ms: now.mono_ms,
+            tz: m.tz.as_ref(),
+            culture: &m.culture,
+            double_click_ms: m.double_click_ms,
+            drag_threshold: m.drag_threshold,
+            profile_folder: m.profile_folder.clone(),
+            state_folder: m.state_folder.clone(),
+            version: env!("CARGO_PKG_VERSION"),
+        };
+        match guarded(|| update::step(&mut self.app.borrow_mut(), msg, &env)) {
+            Ok(effects) => effects,
+            // A crash rule that itself panics must not feed itself.
+            Err(what) if reporting_panic => {
+                eprintln!("flex-dir: panic while handling a panic: {what}");
+                Vec::new()
+            }
+            Err(what) => {
+                self.inbox
+                    .borrow_mut()
+                    .push_back(Msg::Life(Life::Panicked { what }));
+                Vec::new()
+            }
+        }
+    }
+}
