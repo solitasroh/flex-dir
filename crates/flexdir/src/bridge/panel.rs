@@ -174,7 +174,10 @@ mod tests {
         assert_eq!(all, PANEL.to_vec());
         let quiet = origins(&projected(false));
         let said = |row: &&PanelRow| !matches!(row, PanelRow::Shown(_));
-        assert_eq!(quiet, PANEL.iter().filter(said).copied().collect::<Vec<_>>());
+        assert_eq!(
+            quiet,
+            PANEL.iter().filter(said).copied().collect::<Vec<_>>()
+        );
     }
 
     #[test]

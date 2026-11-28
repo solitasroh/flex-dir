@@ -81,11 +81,19 @@ fn a_pinned_tab_stands_first_as_an_icon_and_the_middle_button_closes_only_a_loos
             "여기서 분할"
         ]
     );
-    assert_eq!(s.tabs(0), ["flex-dir", "work"], "the pinned tab is drawn first");
+    assert_eq!(
+        s.tabs(0),
+        ["flex-dir", "work"],
+        "the pinned tab is drawn first"
+    );
     let chips = s.pane().tabs;
     let pinned = chips.row_data(0).expect("the pinned tab");
     assert!(pinned.pinned && pinned.width == 28.0 && pinned.x == 0.0);
-    assert_eq!(s.within(0, "tab-close").len(), 1, "a pinned tab has no cross");
+    assert_eq!(
+        s.within(0, "tab-close").len(),
+        1,
+        "a pinned tab has no cross"
+    );
 
     let pinned = Screen::middle_of(&s.within(0, "tab")[0]);
     s.mouse_down(pinned, MIDDLE);
@@ -121,8 +129,7 @@ fn the_plus_and_a_double_click_on_the_strips_empty_part_add_a_tab() {
 #[test]
 fn renaming_a_tab_from_its_menu_edits_the_title_in_place() {
     let s = work();
-    s.rt.bridge()
-        .set_menu_host(|_, _| Some(Command::RenameTab));
+    s.rt.bridge().set_menu_host(|_, _| Some(Command::RenameTab));
     s.right_click(&s.within(0, "tab")[0]);
     assert_eq!(s.ui.get_focus_zone(), FocusZone::TabTitle);
     assert_eq!(
@@ -152,7 +159,11 @@ fn the_split_presets_show_two_three_and_four_panes_and_shrinking_folds_them() {
     split(&s, 2);
     assert_eq!(s.shown_places(), [0, 1]);
     assert_eq!(s.label("status-split"), "2분할");
-    assert_eq!(s.tabs(1), ["work"], "the new pane opens the active pane's folder");
+    assert_eq!(
+        s.tabs(1),
+        ["work"],
+        "the new pane opens the active pane's folder"
+    );
     assert_eq!(s.all("splitter-columns").len(), 1);
     assert!(s.all("splitter-rows").is_empty());
 
@@ -245,7 +256,11 @@ fn dragging_a_column_edge_sets_that_column_from_where_the_drag_began() {
     s.mouse_move(right(grip, -500.0));
     assert_eq!(s.pane().columns.name, 48.0);
     s.mouse_up(right(grip, -500.0), LEFT);
-    assert_eq!(s.pane().columns.size, 90.0, "the columns after it keep their widths");
+    assert_eq!(
+        s.pane().columns.size,
+        90.0,
+        "the columns after it keep their widths"
+    );
 }
 
 #[test]
@@ -275,7 +290,11 @@ fn dragging_the_splitter_between_the_panes_moves_it_and_reports_the_ratio_at_the
     let line = Screen::middle_of(&s.by_id("splitter-columns"));
     s.mouse_down(line, LEFT);
     s.mouse_move(right(line, 30.0));
-    assert_eq!(s.ui.invoke_pane_width(0), before + 30.0, "it moves while dragged");
+    assert_eq!(
+        s.ui.invoke_pane_width(0),
+        before + 30.0,
+        "it moves while dragged"
+    );
     s.mouse_up(right(line, 30.0), LEFT);
     assert_eq!(s.ui.invoke_pane_width(0), before + 30.0);
     // Neither column gets narrower than 320.
@@ -302,7 +321,10 @@ fn a_tab_dragged_onto_the_other_panes_strip_moves_there() {
     assert_eq!(s.pane_at(0).dragged_tab, -1, "inside the drag distance");
     s.mouse_move(onto);
     assert_eq!(s.pane_at(0).dragged_tab, 0);
-    assert!(s.pane_at(1).drop_target, "the other strip is the target as a whole");
+    assert!(
+        s.pane_at(1).drop_target,
+        "the other strip is the target as a whole"
+    );
     assert!(!s.pane_at(1).insertion_shown);
     s.mouse_up(onto, LEFT);
     s.serve_opens(listing);

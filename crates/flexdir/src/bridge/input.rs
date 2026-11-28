@@ -458,8 +458,11 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
     });
 
     // Toolbar and tab strip.
-    on!(wire, bridge, on_tool, |b, place, index, x, y| b
-        .tool(place, index, (x, y)));
+    on!(wire, bridge, on_tool, |b, place, index, x, y| b.tool(
+        place,
+        index,
+        (x, y)
+    ));
     on!(wire, bridge, on_toolbar_width, |b, place, _width| b
         .tell_widths(place));
     on!(wire, bridge, on_tab_strip_width, |b, place, _width| b
@@ -565,19 +568,24 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
         .column_autofit(place, column));
 
     // Item area.
-    on!(wire, bridge, on_viewport, |b, place, x, y, width, height| {
-        let Some(place) = nth(place).filter(|&p| p < super::PLACES) else {
-            return;
-        };
-        let viewport = Viewport {
-            size: (width, height),
-            offset: (x, y),
-        };
-        if let Some((_, tab)) = b.pane_at(place) {
-            b.places[place].reported.set((x, y));
-            b.input(Some(Input::Viewport { tab, viewport }));
+    on!(
+        wire,
+        bridge,
+        on_viewport,
+        |b, place, x, y, width, height| {
+            let Some(place) = nth(place).filter(|&p| p < super::PLACES) else {
+                return;
+            };
+            let viewport = Viewport {
+                size: (width, height),
+                offset: (x, y),
+            };
+            if let Some((_, tab)) = b.pane_at(place) {
+                b.places[place].reported.set((x, y));
+                b.input(Some(Input::Viewport { tab, viewport }));
+            }
         }
-    });
+    );
     on!(
         wire,
         bridge,
@@ -605,14 +613,19 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
     });
 
     // Splitters.
-    on!(wire, bridge, on_splitter_drag_end, |b, axis, before, after| {
-        let axis = if axis == 0 { Axis::Columns } else { Axis::Rows };
-        b.input(Some(Input::SplitterDragEnd {
-            axis,
-            before,
-            after,
-        }));
-    });
+    on!(
+        wire,
+        bridge,
+        on_splitter_drag_end,
+        |b, axis, before, after| {
+            let axis = if axis == 0 { Axis::Columns } else { Axis::Rows };
+            b.input(Some(Input::SplitterDragEnd {
+                axis,
+                before,
+                after,
+            }));
+        }
+    );
     on!(wire, bridge, on_tree_width, |b, width| b
         .input(Some(Input::TreeWidth(width))));
 

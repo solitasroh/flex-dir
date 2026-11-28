@@ -56,7 +56,9 @@ component Tab inherits Rectangle {
 
     touch := TouchArea {
         pointer-event(e) => {
-            hint.dismiss();
+            if (e.kind == PointerEventKind.down) {
+                hint.dismiss();
+            }
             if (e.kind != PointerEventKind.move) {
                 Wire.tab-pointer(
                     root.pane, root.index,

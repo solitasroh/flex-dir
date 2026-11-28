@@ -167,10 +167,7 @@ impl Bridge {
             self.show_side(old, view);
             let mut lost_editor = None;
             for (place, slot) in self.places.iter().enumerate() {
-                let (before, pane) = (
-                    old.and_then(|o| o.panes.get(place)),
-                    view.panes.get(place),
-                );
+                let (before, pane) = (old.and_then(|o| o.panes.get(place)), view.panes.get(place));
                 if before != pane {
                     self.fill_models(slot, before, pane);
                 }
@@ -396,7 +393,11 @@ impl Bridge {
     fn pane_data(&self, place: usize, pane: &PaneView) -> ui::PaneData {
         let slot = &self.places[place];
         let area = &pane.area;
-        let editor = area.cells.iter().find(|c| c.renaming).zip(area.rename.as_ref());
+        let editor = area
+            .cells
+            .iter()
+            .find(|c| c.renaming)
+            .zip(area.rename.as_ref());
         let rename = editor.map_or_else(ui::RenameBox::default, |(cell, rename)| ui::RenameBox {
             open: true,
             x: cell.rect.x,
@@ -414,12 +415,14 @@ impl Bridge {
             w: r.w,
             h: r.h,
         });
-        let columns = pane.columns.map_or_else(ui::Columns::default, |c| ui::Columns {
-            name: c[0],
-            size: c[1],
-            kind: c[2],
-            modified: c[3],
-        });
+        let columns = pane
+            .columns
+            .map_or_else(ui::Columns::default, |c| ui::Columns {
+                name: c[0],
+                size: c[1],
+                kind: c[2],
+                modified: c[3],
+            });
         let (sort_column, sort_descending) = pane.sort_indicator.unwrap_or((u8::MAX, false));
         let drag = self.tab_drag.borrow();
         let drag = drag.as_ref().filter(|d| d.dragging);

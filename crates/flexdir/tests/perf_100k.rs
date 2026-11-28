@@ -229,7 +229,7 @@ fn open(bridge: &Bridge, ui: &Main, all: &[Arc<Entry>], group: Option<SortKey>) 
     assert!(projected.panes[0].area.cells.len() > 10);
     assert_eq!(ui.get_status_left(), "항목 100,000개");
     assert_eq!(
-        ui.get_content_height(),
+        ui.get_pane0().content_height,
         projected.panes[0].area.content_size.1
     );
     o.timed

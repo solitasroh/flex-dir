@@ -49,8 +49,18 @@ pub fn listing(path: &str) -> Vec<Arc<Entry>> {
                     &format!("2026-11-{day:02} 오후 11:59"),
                 ));
             }
-            rows.push(row("README.txt", "텍스트 문서", "2 KB", "2026-11-02 오전 10:05"));
-            rows.push(row("분석 메모.md", "MD 파일", "6 KB", "2026-11-26 오후 5:02"));
+            rows.push(row(
+                "README.txt",
+                "텍스트 문서",
+                "2 KB",
+                "2026-11-02 오전 10:05",
+            ));
+            rows.push(row(
+                "분석 메모.md",
+                "MD 파일",
+                "6 KB",
+                "2026-11-26 오후 5:02",
+            ));
             rows.push(row(
                 "측정 조건.xlsx",
                 "Microsoft Excel 워크시트",
@@ -72,7 +82,12 @@ pub fn listing(path: &str) -> Vec<Arc<Entry>> {
             ];
             for shot in 0..24 {
                 rows.push(row(
-                    &format!("scope_2026-11-{:02}_{:02}-{:02}.png", 20 + shot / 4, 9 + shot % 9, shot * 2),
+                    &format!(
+                        "scope_2026-11-{:02}_{:02}-{:02}.png",
+                        20 + shot / 4,
+                        9 + shot % 9,
+                        shot * 2
+                    ),
                     "PNG 파일",
                     &format!("{} KB", 180 + shot * 3),
                     "2026-11-24 오후 4:22",
@@ -92,9 +107,24 @@ pub fn listing(path: &str) -> Vec<Arc<Entry>> {
         "\\\\nas01\\공유\\펌웨어" => vec![
             row("archive", "파일 폴더", "", "2026-11-10 오후 2:00"),
             row("v2.3.1", "파일 폴더", "", "2026-11-11 오후 2:06"),
-            row("checksums.txt", "텍스트 문서", "1 KB", "2026-11-14 오후 2:24"),
-            row("flash-tool.zip", "압축(ZIP) 폴더", "14.6 MB", "2026-11-15 오후 2:30"),
-            row("fw_v2.4.0-rc1.bin", "BIN 파일", "1.8 MB", "2026-11-16 오후 2:36"),
+            row(
+                "checksums.txt",
+                "텍스트 문서",
+                "1 KB",
+                "2026-11-14 오후 2:24",
+            ),
+            row(
+                "flash-tool.zip",
+                "압축(ZIP) 폴더",
+                "14.6 MB",
+                "2026-11-15 오후 2:30",
+            ),
+            row(
+                "fw_v2.4.0-rc1.bin",
+                "BIN 파일",
+                "1.8 MB",
+                "2026-11-16 오후 2:36",
+            ),
         ],
         "C:\\work" => vec![
             row("sub", "파일 폴더", "", "2026-11-01 오전 9:00"),
@@ -208,13 +238,17 @@ impl Screen {
         let Job::TreeChildren { folder, .. } = job else {
             return None;
         };
-        let places = children.iter().map(|(label, at)| ((*label).to_string(), loc(at)));
+        let places = children
+            .iter()
+            .map(|(label, at)| ((*label).to_string(), loc(at)));
         self.reply(key, Reply::Places(places.collect()));
         Some(folder)
     }
 
     pub fn serve_favorites(&self, favorites: &[(&str, &str)]) {
-        let list = favorites.iter().map(|(label, at)| (loc(at), (*label).to_string()));
+        let list = favorites
+            .iter()
+            .map(|(label, at)| (loc(at), (*label).to_string()));
         let list: Vec<(Location, String)> = list.collect();
         if let Some((key, _)) = self.take_request(|_, job| matches!(job, Job::LoadFavorites)) {
             self.reply(key, Reply::Favorites(StoreRead::Ok(list)));
@@ -225,9 +259,8 @@ impl Screen {
     /// thumbnail; other files have none.
     pub fn serve_pictures(&self) {
         loop {
-            let asked = self.take_request(|_, job| {
-                matches!(job, Job::TypeIcon { .. } | Job::Thumbnail { .. })
-            });
+            let asked = self
+                .take_request(|_, job| matches!(job, Job::TypeIcon { .. } | Job::Thumbnail { .. }));
             match asked {
                 Some((key, Job::TypeIcon { ext, dir, px })) => {
                     let icon = type_icon(&ext.to_display(), dir, px);
@@ -235,7 +268,9 @@ impl Screen {
                 }
                 Some((key, Job::Thumbnail { at, px })) => {
                     let name = at.display().to_display();
-                    let image = name.ends_with(".png").then(|| swatch(px, (0x0f, 0x16, 0x20)));
+                    let image = name
+                        .ends_with(".png")
+                        .then(|| swatch(px, (0x0f, 0x16, 0x20)));
                     self.reply(key, Reply::Thumbnail { at, image });
                 }
                 _ => break,
@@ -290,7 +325,10 @@ pub fn desk() -> Screen {
         ..Settings::default()
     });
     s.serve_roots(&[("로컬 디스크 (C:)", "C:\\"), ("데이터 (D:)", "D:\\")]);
-    s.serve_favorites(&[("flex-dir", "C:\\dev\\flex-dir"), ("캡처", "D:\\측정\\캡처")]);
+    s.serve_favorites(&[
+        ("flex-dir", "C:\\dev\\flex-dir"),
+        ("캡처", "D:\\측정\\캡처"),
+    ]);
     s.serve_opens(listing);
     s.serve_pictures();
     s

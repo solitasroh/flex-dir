@@ -338,62 +338,68 @@ export component SettingsOverlay inherits Rectangle {
         // A click on the panel itself is not a click outside it.
         TouchArea { }
 
-        content := VerticalLayout {
-            alignment: start;
-            padding-left: 20px;
-            padding-right: 20px;
-            padding-bottom: 14px;
-            spacing: 6px;
+        // A window too low for the whole panel scrolls it with the wheel.
+        Flickable {
+            interactive: false;
+            content-height: content.preferred-height;
 
-            HorizontalLayout {
-                padding-top: 14px;
-                Text {
-                    horizontal-stretch: 1;
-                    accessible-id: "settings-title";
-                    text: root.chrome.settings-title;
-                    color: Theme.text;
-                    font-size: 14px;
-                    font-weight: Theme.semibold;
-                    vertical-alignment: center;
-                }
-
-                IconButton {
-                    accessible-id: "settings-close";
-                    width: 26px;
-                    height: 24px;
-                    glyph: Glyphs.close;
-                    name: root.chrome.settings-close-name;
-                    clicked => {
-                        Draft.flush();
-                        Wire.close-settings();
-                    }
-                }
-            }
-
-            for line in root.lines: VerticalLayout {
+            content := VerticalLayout {
+                alignment: start;
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-bottom: 14px;
                 spacing: 6px;
-                // An open list of choices is drawn over the lines below it.
-                z: line.first.kind == SettingKind.combo ? 1 : 0;
-
-                if line.ruled: Rectangle {
-                    height: 13px;
-                    Rectangle {
-                        y: 6px;
-                        height: 1px;
-                        background: Theme.line;
-                    }
-                }
 
                 HorizontalLayout {
-                    spacing: 8px;
-                    alignment: line.trailing ? end : stretch;
-
-                    SettingWidget {
-                        item: line.first;
+                    padding-top: 14px;
+                    Text {
+                        horizontal-stretch: 1;
+                        accessible-id: "settings-title";
+                        text: root.chrome.settings-title;
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: Theme.semibold;
+                        vertical-alignment: center;
                     }
 
-                    if line.second.kind != SettingKind.none: SettingWidget {
-                        item: line.second;
+                    IconButton {
+                        accessible-id: "settings-close";
+                        width: 26px;
+                        height: 24px;
+                        glyph: Glyphs.close;
+                        name: root.chrome.settings-close-name;
+                        clicked => {
+                            Draft.flush();
+                            Wire.close-settings();
+                        }
+                    }
+                }
+
+                for line in root.lines: VerticalLayout {
+                    spacing: 6px;
+                    // An open list of choices is drawn over the lines below it.
+                    z: line.first.kind == SettingKind.combo ? 1 : 0;
+
+                    if line.ruled: Rectangle {
+                        height: 13px;
+                        Rectangle {
+                            y: 6px;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: line.trailing ? end : stretch;
+
+                        SettingWidget {
+                            item: line.first;
+                        }
+
+                        if line.second.kind != SettingKind.none: SettingWidget {
+                            item: line.second;
+                        }
                     }
                 }
             }

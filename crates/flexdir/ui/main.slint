@@ -250,6 +250,9 @@ export component Main inherits Window {
     background: Theme.editor;
     default-font-family: Theme.font;
     default-font-size: Theme.font-size;
+    // With nothing else focused the window itself holds the keyboard, so its keys work
+    // before the first click.
+    forward-focus: keys;
 
     // The std widgets (scroll bar) follow the app's theme, not the OS one.
     init => {
@@ -259,7 +262,7 @@ export component Main inherits Window {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    FocusScope {
+    keys := FocusScope {
         focus-on-click: false;
 
         capture-key-pressed(e) => {

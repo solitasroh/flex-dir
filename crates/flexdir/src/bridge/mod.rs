@@ -225,7 +225,9 @@ impl Bridge {
             }
         }
         if !wanted.is_empty() {
-            let found = wanted.into_iter().filter_map(|key| Some((key, pixels(key)?)));
+            let found = wanted
+                .into_iter()
+                .filter_map(|key| Some((key, pixels(key)?)));
             *self.menu_images.borrow_mut() = found.collect();
         }
     }

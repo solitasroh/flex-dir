@@ -62,7 +62,11 @@ fn the_tree_icon_folds_the_panel_and_unfolds_it_and_the_favorites_icon_swaps_it(
     );
 
     s.click("activity-favorites");
-    assert_eq!(s.ui.get_side(), 0, "the icon of the panel that shows folds it");
+    assert_eq!(
+        s.ui.get_side(),
+        0,
+        "the icon of the panel that shows folds it"
+    );
 }
 
 #[test]
@@ -81,12 +85,21 @@ fn drives_fill_the_tree_a_node_opens_on_demand_and_a_click_opens_it_in_the_activ
     );
     assert_eq!(
         s.labels("tree-node"),
-        ["즐겨찾기", "로컬 디스크 (C:)", "데이터 (D:)", "백업", "측정"]
+        [
+            "즐겨찾기",
+            "로컬 디스크 (C:)",
+            "데이터 (D:)",
+            "백업",
+            "측정"
+        ]
     );
     let drive = labelled(&s, "tree-node", "데이터 (D:)");
     let child = labelled(&s, "tree-arrow", "측정");
     assert_eq!(
-        child.absolute_position().x - labelled(&s, "tree-arrow", "데이터 (D:)").absolute_position().x,
+        child.absolute_position().x
+            - labelled(&s, "tree-arrow", "데이터 (D:)")
+                .absolute_position()
+                .x,
         16.0,
         "a level is 16 in"
     );
@@ -161,7 +174,11 @@ fn dragging_the_side_panels_edge_resizes_it_within_its_range() {
     let edge = Screen::middle_of(&s.by_id("splitter-tree"));
     s.mouse_down(edge, LEFT);
     s.mouse_move(right(edge, 60.0));
-    assert_eq!(s.ui.invoke_pane_x(0), 44.0 + 223.0 + 60.0, "it follows the drag");
+    assert_eq!(
+        s.ui.invoke_pane_x(0),
+        44.0 + 223.0 + 60.0,
+        "it follows the drag"
+    );
     s.mouse_up(right(edge, 60.0), LEFT);
     assert_eq!(s.ui.get_side_width(), 280.0);
 
@@ -169,7 +186,11 @@ fn dragging_the_side_panels_edge_resizes_it_within_its_range() {
     s.mouse_down(edge, LEFT);
     s.mouse_move(right(edge, -260.0));
     s.mouse_up(right(edge, -260.0), LEFT);
-    assert_eq!(s.ui.get_side_width(), 120.0, "the core keeps it to 120 at the least");
+    assert_eq!(
+        s.ui.get_side_width(),
+        120.0,
+        "the core keeps it to 120 at the least"
+    );
 }
 
 #[test]
@@ -187,7 +208,10 @@ fn a_drop_anywhere_on_the_side_panel_is_a_new_favorite_and_one_on_a_tab_row_is_r
         bridge.drop_point((list.x, list.y)),
         DropPoint::Item { .. }
     ));
-    assert!(matches!(bridge.drop_point((20.0, 400.0)), DropPoint::Nowhere));
+    assert!(matches!(
+        bridge.drop_point((20.0, 400.0)),
+        DropPoint::Nowhere
+    ));
 
     s.click("activity-tree");
     assert!(matches!(
@@ -206,15 +230,18 @@ fn the_hidden_files_check_box_rereads_the_list_under_the_new_policy() {
     let s = work();
     open_settings(&s);
     let check = s.by_id("setting-check");
-    assert_eq!(check.accessible_label().as_deref(), Some("숨김·시스템 파일 보기"));
+    assert_eq!(
+        check.accessible_label().as_deref(),
+        Some("숨김·시스템 파일 보기")
+    );
     assert_eq!(check.accessible_checked(), Some(false));
 
     press(&check);
     assert_eq!(s.by_id("setting-check").accessible_checked(), Some(true));
     let asked = s.asked.borrow();
-    let saved = asked.iter().any(|e| {
-        matches!(e, Effect::Io(r) if matches!(&r.job, Job::SaveSettings(v) if v.show_hidden))
-    });
+    let saved = asked.iter().any(
+        |e| matches!(e, Effect::Io(r) if matches!(&r.job, Job::SaveSettings(v) if v.show_hidden)),
+    );
     assert!(saved, "the setting is saved at once");
     drop(asked);
     s.serve_opens(|path| {
@@ -247,7 +274,11 @@ fn a_custom_terminal_opens_its_two_boxes_and_a_failed_try_says_why() {
         }
         enabled
     };
-    assert_eq!(boxes(&s), [false, false, false], "start folder, exe, arguments");
+    assert_eq!(
+        boxes(&s),
+        [false, false, false],
+        "start folder, exe, arguments"
+    );
 
     press(&s.by_id("setting-combo"));
     let choices = s.labels("setting-option");
@@ -357,7 +388,11 @@ fn a_downloaded_update_shows_its_bar_and_later_takes_it_away() {
             > s.by_id("update-install").absolute_position().x,
         "`나중에` is the outermost"
     );
-    assert_eq!(s.ui.invoke_view_height(0), list - 30.0, "the list gives the bar room");
+    assert_eq!(
+        s.ui.invoke_view_height(0),
+        list - 30.0,
+        "the list gives the bar room"
+    );
 
     s.click("update-later");
     assert!(s.all("update-text").is_empty());
@@ -376,8 +411,13 @@ fn install_now_asks_for_the_update_to_be_applied() {
 #[test]
 fn a_types_icon_reaches_its_rows_once_the_core_has_it() {
     let s = work();
-    let with_icon = |s: &Screen| -> Vec<bool> { s.pane().cells.iter().map(|c| c.has_icon).collect() };
-    assert_eq!(with_icon(&s), [false, false, false], "the place is kept empty");
+    let with_icon =
+        |s: &Screen| -> Vec<bool> { s.pane().cells.iter().map(|c| c.has_icon).collect() };
+    assert_eq!(
+        with_icon(&s),
+        [false, false, false],
+        "the place is kept empty"
+    );
     let name_at = s.row("alpha.txt").absolute_position();
 
     s.serve_pictures();
@@ -409,8 +449,14 @@ fn the_known_folder_menu_carries_each_rows_picture_for_the_host_to_draw() {
     s.reply(
         asked,
         Reply::Places(vec![
-            ("바탕 화면".into(), flexdir_core::testing::loc("C:\\Users\\dev\\Desktop")),
-            ("다운로드".into(), flexdir_core::testing::loc("C:\\Users\\dev\\Downloads")),
+            (
+                "바탕 화면".into(),
+                flexdir_core::testing::loc("C:\\Users\\dev\\Desktop"),
+            ),
+            (
+                "다운로드".into(),
+                flexdir_core::testing::loc("C:\\Users\\dev\\Downloads"),
+            ),
         ]),
     );
     while let Some(Effect::Io(r)) = {
@@ -420,7 +466,10 @@ fn the_known_folder_menu_carries_each_rows_picture_for_the_host_to_draw() {
             .position(|e| matches!(e, Effect::Io(r) if matches!(r.job, Job::ItemIcon { .. })));
         at.map(|at| asked.remove(at))
     } {
-        s.reply(r.key, Reply::Image(Some(crate::scene::swatch(16, (1, 2, 3)))));
+        s.reply(
+            r.key,
+            Reply::Image(Some(crate::scene::swatch(16, (1, 2, 3)))),
+        );
     }
 
     let seen = Rc::new(RefCell::new(Vec::new()));
@@ -431,7 +480,8 @@ fn the_known_folder_menu_carries_each_rows_picture_for_the_host_to_draw() {
         for row in &menu.rows {
             if let MenuRowView::Item { label, image, .. } = row {
                 let picture = image.and_then(|key| bridge.menu_image(key));
-                rows.borrow_mut().push((label.clone(), picture.map(|p| (p.w, p.h))));
+                rows.borrow_mut()
+                    .push((label.clone(), picture.map(|p| (p.w, p.h))));
             }
         }
         Some(Command::OpenKnownFolder(1))

@@ -123,7 +123,11 @@ fn two_panes() -> Screen {
     let s = desk();
     s.click_row("meter-01_2026-11-14.csv", &[], crate::scene::LEFT);
     s.wait(1_000);
-    s.click_row("meter-01_2026-11-16.csv", &[Held::Shift], crate::scene::LEFT);
+    s.click_row(
+        "meter-01_2026-11-16.csv",
+        &[Held::Shift],
+        crate::scene::LEFT,
+    );
     s.all("split-preset")[1].mock_single_click(crate::scene::LEFT);
     tick();
     s.serve_opens(listing);
@@ -152,7 +156,10 @@ fn the_dark_two_way_split_shows_the_active_pane_alive_and_the_other_sunk() {
         "the active pane's active tab carries the accent line"
     );
     assert!(shot.count((left, top), (width, height), SELECTION_DARK) > 1000);
-    assert_eq!(shot.at(left + width - 40.0, top + height - 40.0), EDITOR_DARK);
+    assert_eq!(
+        shot.at(left + width - 40.0, top + height - 40.0),
+        EDITOR_DARK
+    );
 
     let ((right, top), (width, height)) = pane_rect(&s, 1);
     assert_eq!(
