@@ -1,7 +1,11 @@
 //! Tabs, splits and panes: what a key, a click or a drag on them does to the screen.
 use flexdir::ui::FocusZone;
 use flexdir_core::command::{Command, Vk};
+use flexdir_core::msg::{Msg, Target};
+use flexdir_core::persist::{GlobalViewState, PaneRecord, TabRecord, DEFAULT_COLUMNS};
+use flexdir_core::testing::loc;
 use flexdir_core::view::MenuRowView;
+use flexdir_core::viewmode::ViewMode;
 use slint::platform::{Key, PointerEventButton};
 use slint::{LogicalPosition, Model};
 
@@ -51,6 +55,85 @@ fn ctrl_t_adds_a_tab_a_click_switches_and_the_cross_closes() {
     s.within(0, "tab-close")[1].mock_single_click(LEFT);
     tick();
     assert_eq!(s.tabs(0), ["work"]);
+}
+
+/// How many cells stand in the first line of the item area.
+fn first_line(s: &Screen) -> usize {
+    let cells = s.cells();
+    let top = cells[0].absolute_position().y;
+    let line = cells.iter().filter(|c| c.absolute_position().y == top);
+    line.count()
+}
+
+fn remembered_tab(path: &str) -> TabRecord {
+    TabRecord {
+        folder: loc(path),
+        pinned: false,
+        title: None,
+    }
+}
+
+#[test]
+fn a_restored_background_tab_draws_its_rows_when_it_comes_in_front() {
+    let s = crate::screen::screen();
+    let tabs = vec![
+        remembered_tab("C:\\work"),
+        remembered_tab("C:\\dev\\flex-dir"),
+    ];
+    s.restore(GlobalViewState {
+        panes: Some(vec![PaneRecord {
+            tabs,
+            active: 0,
+            columns: DEFAULT_COLUMNS,
+        }]),
+        ..GlobalViewState::default()
+    });
+    s.serve_opens(listing);
+    assert_eq!(s.tabs(0), ["work", "flex-dir"]);
+    assert_eq!(s.rows(), ["sub", "alpha.txt", "beta.png"]);
+
+    s.within(0, "tab")[1].mock_single_click(LEFT);
+    tick();
+    s.release_watches();
+    s.serve_opens(listing);
+    assert_eq!(s.status(), "항목 7개");
+    assert_eq!(
+        s.rows().len(),
+        7,
+        "the tab that came in front draws its rows"
+    );
+}
+
+#[test]
+fn a_tab_that_was_behind_while_the_window_grew_fills_the_new_width() {
+    // Both tabs in the same view, so that the switch itself changes nothing the item area
+    // would report.
+    let large_icons = |s: &Screen| {
+        s.rt.dispatch(Msg::Command {
+            cmd: Command::ViewAs(ViewMode::LargeIcons),
+            target: Target::Active,
+        });
+        tick();
+        s.finish_work();
+    };
+    let s = work();
+    large_icons(&s);
+    new_tab_at(&s, "D:\\측정\\캡처");
+    large_icons(&s);
+    let narrow = first_line(&s);
+
+    s.within(0, "tab")[0].mock_single_click(LEFT);
+    tick();
+    s.serve_opens(listing);
+    s.resize(1500.0, 600.0);
+    s.within(0, "tab")[1].mock_single_click(LEFT);
+    tick();
+    s.serve_opens(listing);
+    assert!(
+        first_line(&s) > narrow,
+        "{} in a line at 1500 wide, {narrow} at 1000",
+        first_line(&s)
+    );
 }
 
 #[test]

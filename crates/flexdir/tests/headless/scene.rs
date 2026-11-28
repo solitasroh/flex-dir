@@ -2,9 +2,11 @@
 //! roots and the pictures the way a machine would, from a folder table of its own.
 use std::sync::Arc;
 
-use flexdir_core::effect::{CancelKey, Drive, Effect, Job, Reply, StoreRead};
+use flexdir_core::effect::{CancelKey, Drive, Effect, Job, Reply, Slot, StoreRead};
 use flexdir_core::item::{Entry, Flags, RowTexts};
 use flexdir_core::location::Location;
+use flexdir_core::msg::{Life, Msg};
+use flexdir_core::persist::GlobalViewState;
 use flexdir_core::settings::{Settings, Theme};
 use flexdir_core::state::Pixels;
 use flexdir_core::testing::loc;
@@ -213,6 +215,36 @@ impl Screen {
                 Job::Compute(job) => self.reply(key, job.run()),
                 _ => self.reply(key, Reply::End(Ok(()))),
             }
+        }
+    }
+
+    /// The first run's activation on a machine whose state file held `global`.
+    pub fn restore(&self, global: GlobalViewState) {
+        self.rt
+            .dispatch(Msg::Life(Life::Activate { args: Vec::new() }));
+        let (state, _) = self.take_job(|j| matches!(j, Job::LoadGlobal));
+        let (stored, _) = self.take_job(|j| matches!(j, Job::LoadSettings));
+        let (theme, _) = self.take_job(|j| matches!(j, Job::SystemTheme));
+        self.reply(state, Reply::Global(global));
+        self.reply(stored, Reply::Settings(StoreRead::Ok(Settings::default())));
+        self.reply(theme, Reply::Bool(false));
+    }
+
+    /// Every watch the core let go of has ended; the tab waiting for one opens.
+    pub fn release_watches(&self) {
+        let let_go = |e: &Effect| matches!(e, Effect::Cancel(k) if k.slot == Slot::Watch);
+        let ended: Vec<CancelKey> = {
+            let mut asked = self.asked.borrow_mut();
+            let (watches, rest) = asked.drain(..).partition(let_go);
+            *asked = rest;
+            let keys = watches.into_iter().filter_map(|e: Effect| match e {
+                Effect::Cancel(key) => Some(key),
+                _ => None,
+            });
+            keys.collect()
+        };
+        for key in ended {
+            self.reply(key, Reply::Released);
         }
     }
 
