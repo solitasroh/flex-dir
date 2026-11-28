@@ -465,25 +465,38 @@ mod os {
         }
 
         /// Logoff or restart: the last chance to save for someone who restarts with the
-        /// window up. The session is neither refused nor delayed beyond the write.
+        /// window up. The state as it is now is saved and waited for, whatever this thread
+        /// is in the middle of; the session is neither refused nor delayed beyond the write.
         pub fn session_ending(&self) {
-            self.save_point(Life::SessionEnding);
+            let Some(rt) = self.rt.upgrade() else {
+                return;
+            };
+            let placement = self.hwnd.get().and_then(|hwnd| self.placement_of(hwnd));
+            if let Some(placement) = placement {
+                rt.dispatch_now(placement);
+            }
+            rt.dispatch_now(Msg::Life(Life::SessionEnding));
             self.exec.wait_saved(SAVE_LIMIT);
         }
 
         fn report_placement(&self, hwnd: isize) {
-            let Some(placement) = native::placement(hwnd) else {
-                return;
-            };
+            if let Some(placement) = self.placement_of(hwnd) {
+                self.send(placement);
+            }
+        }
+
+        /// Where the window stands, as the message that tells the core.
+        fn placement_of(&self, hwnd: isize) -> Option<Msg> {
+            let placement = native::placement(hwnd)?;
             let (x, y, w, h) = placement_in_dips(placement.normal, system_dpi());
-            self.send(Msg::Input(Input::WindowPlacement {
+            Some(Msg::Input(Input::WindowPlacement {
                 x,
                 y,
                 w,
                 h,
                 maximized: placement.shown == Shown::Maximized,
                 minimized: placement.shown == Shown::Minimized,
-            }));
+            }))
         }
 
         fn place(&self, view: &AppView) {

@@ -3,7 +3,7 @@
 //!
 //! Re-entry: a UI action may block in a modal loop (menu, drag-out) and a message may arrive
 //! inside it. So `App` is never borrowed while effects or UI actions run, and a `dispatch`
-//! that finds one in progress only queues.
+//! that finds one in progress only queues. `dispatch_now` is the one way past that queue.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
@@ -50,6 +50,10 @@ pub struct Runtime {
     app: RefCell<App>,
     inbox: RefCell<VecDeque<Msg>>,
     draining: Cell<bool>,
+    /// UI actions of steps taken by `dispatch_now`, for the next synchronization.
+    late: RefCell<Vec<UiAction>>,
+    /// `App` changed since the screen was last given it.
+    stale: Cell<bool>,
     machine: Machine,
     bridge: Rc<Bridge>,
     submit: Box<dyn Fn(Effect)>,
@@ -70,6 +74,8 @@ impl Runtime {
             app: RefCell::new(app),
             inbox: RefCell::new(VecDeque::new()),
             draining: Cell::new(false),
+            late: RefCell::new(Vec::new()),
+            stale: Cell::new(false),
             machine,
             bridge,
             submit: Box::new(submit),
@@ -99,13 +105,32 @@ impl Runtime {
         self.drain();
     }
 
+    /// Handles `msg` before this returns: ahead of the mailbox, past a turn's budget, and
+    /// inside a turn already in progress. What it asks of the executor is submitted at once.
+    /// For the session's end, whose save must be under way when this returns (spec 06
+    /// §10.3); everything else keeps its place in the queue.
+    pub fn dispatch_now(&self, msg: Msg) {
+        // Neither the reducer nor the projection runs a message loop, so this never arrives
+        // while `App` is borrowed.
+        let now = (self.machine.clock)();
+        for effect in self.step(msg, now) {
+            match effect {
+                Effect::Ui(action) => self.late.borrow_mut().push(action),
+                other => (self.submit)(other),
+            }
+        }
+        self.stale.set(true);
+        self.drain();
+    }
+
     fn drain(&self) {
         if self.draining.replace(true) {
             return;
         }
         let started = (self.machine.clock)().mono_ms;
         loop {
-            let mut actions = Vec::new();
+            self.stale.set(false);
+            let mut actions = std::mem::take(&mut *self.late.borrow_mut());
             let mut handled_any = false;
             let mut over_budget = false;
             loop {
@@ -143,7 +168,7 @@ impl Runtime {
                     self.bridge.run(action);
                 }
             }
-            if self.inbox.borrow().is_empty() {
+            if self.inbox.borrow().is_empty() && !self.stale.get() {
                 break;
             }
             if over_budget {

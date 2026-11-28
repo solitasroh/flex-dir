@@ -64,14 +64,17 @@ struct Wired {
     rt: Rc<Runtime>,
     host: Rc<Host>,
     exec: Arc<Exec>,
+    /// How far the monotonic clock moves each time it is read.
+    step_ms: Rc<Cell<u64>>,
     _ui: Main,
 }
 
-/// `step_ms` is how far the monotonic clock moves each time it is read.
-fn wired(dir: &StateDir, step_ms: u64) -> Wired {
+fn wired(dir: &StateDir) -> Wired {
     i_slint_backend_testing::init_no_event_loop();
     let ui = Main::new().expect("the window builds");
     let ms = Cell::new(0u64);
+    let step_ms = Rc::new(Cell::new(0u64));
+    let step = step_ms.clone();
     let machine = Machine {
         culture: Culture {
             group_separator: ",".into(),
@@ -85,7 +88,7 @@ fn wired(dir: &StateDir, step_ms: u64) -> Wired {
         },
         tz: Box::new(Utc),
         clock: Box::new(move || {
-            ms.set(ms.get() + step_ms);
+            ms.set(ms.get() + step.get());
             Now {
                 utc: UtcTicks(639_028_224_000_000_000),
                 mono_ms: ms.get(),
@@ -104,6 +107,7 @@ fn wired(dir: &StateDir, step_ms: u64) -> Wired {
         rt,
         host,
         exec,
+        step_ms,
         _ui: ui,
     }
 }
@@ -127,7 +131,7 @@ fn idle() -> Msg {
 #[test]
 fn the_state_is_on_the_disk_when_the_session_ends_inside_a_menus_loop() {
     let dir = StateDir::new("menu");
-    let wired = wired(&dir, 0);
+    let wired = wired(&dir);
     wired.rt.dispatch(placed(10.0, 900.0));
 
     // The tray menu is up, a message loop of its own inside one turn of the runtime, when
@@ -158,12 +162,12 @@ fn the_state_is_on_the_disk_when_the_session_ends_inside_a_menus_loop() {
 #[test]
 fn the_state_is_on_the_disk_when_the_session_ends_with_messages_left_for_a_later_turn() {
     let dir = StateDir::new("budget");
-    // Every look at the clock uses up a turn's whole budget.
-    let wired = wired(&dir, 10);
-    let rest = std::iter::repeat_with(idle).take(8);
-    wired
-        .rt
-        .dispatch_all(std::iter::once(placed(30.0, 1_000.0)).chain(rest));
+    let wired = wired(&dir);
+    wired.rt.dispatch(placed(30.0, 1_000.0));
+    // From here every look at the clock uses up a turn's whole budget: one message is
+    // handled and the rest wait for a turn that never comes.
+    wired.step_ms.set(10);
+    wired.rt.dispatch_all(std::iter::repeat_with(idle).take(8));
 
     wired.host.session_ending();
 
