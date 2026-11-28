@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backoff;
+pub mod error;
 pub mod history;
 pub mod item;
 pub mod layout;
