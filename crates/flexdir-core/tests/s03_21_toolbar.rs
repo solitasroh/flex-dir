@@ -1,11 +1,12 @@
 //! Spec 03 §21 (known folders), §22 (external tool buttons), §24 (column widths), §2.8 and
 //! §25 (a running command is not taken again); 06 §12.4 (the first-item timing).
 use flexdir_core::command::{Command, MenuId};
-use flexdir_core::effect::{Failure, Job, LaunchOutcome, Reply, Slot};
+use flexdir_core::effect::{CancelKey, Failure, Job, LaunchOutcome, Reply, Slot};
 use flexdir_core::error::ErrorKind;
 use flexdir_core::msg::{Input, Life, Target};
 use flexdir_core::settings::{Settings, TerminalPreset};
 use flexdir_core::sort::SortKey;
+use flexdir_core::state::Pixels;
 use flexdir_core::testing::{file, loc, Harness};
 use flexdir_core::viewmode::ViewMode;
 
@@ -59,19 +60,38 @@ fn s03_21_known_folders() {
     ];
     h.reply(key, Reply::Places(places));
     assert_eq!(menu(&h), ["홈", "문서"]);
-    let fx = h.take_effects();
-    let icons: Vec<(String, u32)> = fx
-        .jobs()
-        .into_iter()
-        .filter_map(|(_, j)| match j {
-            Job::ItemIcon { at, px } => Some((at.name().to_display(), *px)),
+
+    // The icons are asked for one after another, and the menu gets them all at once.
+    let pictures = |h: &Harness| h.menu_pictures(MenuId::KnownFolders, Target::Active);
+    let icon_asked = |h: &mut Harness| -> Vec<(CancelKey, String, u32)> {
+        let asked = h.take_effects();
+        let icons = asked.jobs().into_iter().filter_map(|(key, j)| match j {
+            Job::ItemIcon { at, px } => Some((key, at.name().to_display(), *px)),
             _ => None,
-        })
-        .collect();
+        });
+        icons.collect()
+    };
+    let dot = Pixels {
+        w: 1,
+        h: 1,
+        rgba: std::sync::Arc::from([0u8, 0, 0, 255]),
+    };
+    let first = icon_asked(&mut h);
+    assert_eq!(first.len(), 1, "one at a time");
+    assert_eq!((first[0].1.as_str(), first[0].2), ("me", 32));
+    h.reply(first[0].0, Reply::Image(Some(dot.clone())));
     assert_eq!(
-        icons,
-        [("me".to_string(), 32), ("Documents".to_string(), 32)]
+        pictures(&h),
+        [false, false],
+        "not before the last one is in"
     );
+    let second = icon_asked(&mut h);
+    assert_eq!(second.len(), 1);
+    assert_eq!((second[0].1.as_str(), second[0].2), ("Documents", 32));
+    // A folder whose icon cannot be read keeps its row, without one.
+    h.reply(second[0].0, Reply::End(Err(Failure::Other("shell".into()))));
+    assert_eq!(pictures(&h), [true, false]);
+    assert!(icon_asked(&mut h).is_empty());
 
     h.command(Command::OpenKnownFolder(1), Target::Active);
     h.serve(vec![]);

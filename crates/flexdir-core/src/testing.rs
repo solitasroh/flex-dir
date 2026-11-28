@@ -418,6 +418,16 @@ impl Harness {
         out
     }
 
+    /// Whether each top-level row of an app menu has a picture, in order.
+    pub fn menu_pictures(&self, id: MenuId, target: Target) -> Vec<bool> {
+        let rows = view::menu(&self.app, id, target).rows.into_iter();
+        rows.filter_map(|row| match row {
+            MenuRowView::Item { image, .. } => Some(image.is_some()),
+            _ => None,
+        })
+        .collect()
+    }
+
     /// Whether `cmd` would run now for `target` (its grey-out rule and not already running).
     pub fn enabled(&self, cmd: Command, target: Target) -> bool {
         crate::command::enabled(&self.app, cmd, target)
