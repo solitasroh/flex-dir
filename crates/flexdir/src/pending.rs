@@ -73,6 +73,7 @@ pub(crate) fn core_runs(cmd: Command) -> bool {
         | Command::DismissUpdate
         | Command::DismissCrash
         | Command::OpenWindow
+        | Command::ShowPanel(_)
         | Command::Quit => false,
     }
 }

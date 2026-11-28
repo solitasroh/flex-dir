@@ -412,14 +412,26 @@ impl Screen {
 
     /// Runs the pure job the core handed to a worker, if it asked for one.
     pub fn settle(&self) {
-        if self.count(Slot::Compute) == 0 {
-            return;
+        // A sort or view command stays busy until its view-state save ends.
+        let saves: Vec<CancelKey> = self
+            .asked
+            .borrow()
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Io(r) if matches!(r.job, Job::SaveFolderView(..)) => Some(r.key),
+                _ => None,
+            })
+            .collect();
+        if self.count(Slot::Compute) > 0 {
+            let (key, job) = self.take(Slot::Compute);
+            let Job::Compute(job) = job else {
+                panic!("the compute slot carries a compute job");
+            };
+            self.reply(key, job.run());
         }
-        let (key, job) = self.take(Slot::Compute);
-        let Job::Compute(job) = job else {
-            panic!("the compute slot carries a compute job");
-        };
-        self.reply(key, job.run());
+        for key in saves {
+            self.reply(key, Reply::End(Ok(())));
+        }
     }
 }
 
