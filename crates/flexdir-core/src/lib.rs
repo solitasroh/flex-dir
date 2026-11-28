@@ -8,6 +8,7 @@
 //!   `view::project(&App) -> AppView`  -> Slint properties / small VecModels
 #![forbid(unsafe_code)]
 
+pub mod backoff;
 pub mod item;
 pub mod layout;
 pub mod location;
