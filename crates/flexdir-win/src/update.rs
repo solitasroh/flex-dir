@@ -22,7 +22,11 @@ const UNKNOWN_VERSION: &str = "알 수 없음";
 /// downloaded update waiting from an earlier run is applied here, restarting into it. An
 /// exe that is not installed passes straight through. No hook callbacks are registered.
 pub fn run_hooks(args: &[OsString]) {
-    // Lossy: std's `env::args`, Velopack's default, panics on an argument that is not UTF-16.
+    // `VelopackApp::build` reads `env::args` itself, which panics on an argument that is not
+    // valid UTF-16; such a launch (never a hook call) skips Velopack.
+    if std::env::args_os().any(|a| a.to_str().is_none()) {
+        return;
+    }
     let args = args
         .iter()
         .map(|a| a.to_string_lossy().into_owned())

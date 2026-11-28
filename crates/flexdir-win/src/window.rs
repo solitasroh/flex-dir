@@ -38,11 +38,14 @@ use flexdir_core::layout::{fit_onscreen, ScreenRect};
 
 use crate::Failure;
 
-/// The title bar as the hit test sees it, in physical pixels from the window's top-left.
+/// The title bar as the hit test sees it, in physical pixels from the client area's
+/// top-left: where the UI draws. A maximized borderless window's client area is inset
+/// from its window rectangle, so the window rectangle is not that origin.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Chrome {
     /// The caption band's height below the top resize border: 32, plus the top overflow
     /// when maximized (`flexdir_core::layout::maximized_frame`), scaled to physical pixels.
+    /// A maximized window has no resize border, so its band starts at the top.
     pub caption_height: i32,
     pub max_button: Option<ScreenRect>,
     /// Buttons and other controls on the title bar: they stay client so they can be pressed.
@@ -524,12 +527,16 @@ unsafe extern "system" fn subclass(
     let on_max_button = wparam.0 == HTMAXBUTTON as usize;
     match msg {
         WM_NCHITTEST => {
-            if let Some(rect) = window_rect(hwnd) {
+            if let Some((client, _)) = frame_metrics(hwnd.0 as isize) {
                 let (x, y) = point_of(lparam);
+                let border = match shown(hwnd) {
+                    Shown::Maximized => (0, 0),
+                    Shown::Normal | Shown::Minimized => resize_border(hwnd.0 as isize),
+                };
                 let hit = hit_test(
-                    (x - rect.x, y - rect.y),
-                    (rect.w, rect.h),
-                    resize_border(hwnd.0 as isize),
+                    (x - client.x, y - client.y),
+                    (client.w, client.h),
+                    border,
                     &state.chrome(),
                 );
                 return LRESULT(hit.code());

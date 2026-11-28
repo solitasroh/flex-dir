@@ -2,8 +2,8 @@
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WNDCLASSW, WS_CAPTION, WS_POPUP, WS_THICKFRAME,
 };
 
 unsafe extern "system" fn plain(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -11,11 +11,21 @@ unsafe extern "system" fn plain(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// A hidden top-level popup window at `(x, y, w, h)` on the calling thread's desktop.
+/// A hidden top-level window at `(x, y, w, h)` on the calling thread's desktop.
 pub struct Window(pub isize);
 
 impl Window {
+    /// Borderless: the client area is the whole window.
     pub fn new(x: i32, y: i32, w: i32, h: i32) -> Window {
+        Window::styled(WS_POPUP, x, y, w, h)
+    }
+
+    /// With a caption and a sizing frame: the client area is inset from the window.
+    pub fn framed(x: i32, y: i32, w: i32, h: i32) -> Window {
+        Window::styled(WS_CAPTION | WS_THICKFRAME, x, y, w, h)
+    }
+
+    fn styled(style: WINDOW_STYLE, x: i32, y: i32, w: i32, h: i32) -> Window {
         let class = WNDCLASSW {
             lpfnWndProc: Some(plain),
             lpszClassName: w!("flexdir-win-test-window"),
@@ -28,7 +38,7 @@ impl Window {
                 WINDOW_EX_STYLE(0),
                 w!("flexdir-win-test-window"),
                 w!("flexdir-win-test"),
-                WS_POPUP,
+                style,
                 x,
                 y,
                 w,

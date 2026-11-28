@@ -306,6 +306,39 @@ fn s05_window_subclass_answers_hit_tests_and_takes_the_maximize_click() {
 }
 
 #[test]
+fn s05_window_hit_test_is_measured_from_the_client_area() {
+    let desk = Desktop::new("hittest-inset");
+    let (codes, inset) = desk.on(LIMIT, || {
+        let w = hidden_window::Window::framed(100, 200, 1100, 800);
+        let _seen = hooked(&w, 32);
+        let (client, _) = window::frame_metrics(w.0).expect("metrics");
+        let window = rect_of(&w);
+        let at = |x: i32, y: i32| {
+            let (x, y) = (client.x + x, client.y + y);
+            (((y as u16 as u32) << 16) | x as u16 as u32) as isize
+        };
+        let codes = [
+            send(&w, WM_NCHITTEST, 0, at(930, 20)),
+            send(&w, WM_NCHITTEST, 0, at(500, 20)),
+            send(&w, WM_NCHITTEST, 0, at(60, 20)),
+        ];
+        (codes, (client.x - window.x, client.y - window.y))
+    });
+    assert!(
+        inset.0 > 0 && inset.1 > 0,
+        "the client area is inset: {inset:?}"
+    );
+    assert_eq!(
+        codes,
+        [
+            Hit::MaxButton.code(),
+            Hit::Caption.code(),
+            Hit::Client.code()
+        ]
+    );
+}
+
+#[test]
 fn s06_07_present_shows_without_restoring_a_minimized_window() {
     let desk = Desktop::new("present");
     let (shown, still_minimized) = desk.on(LIMIT, || {
