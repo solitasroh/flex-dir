@@ -92,9 +92,11 @@ component Tab inherits Rectangle {
         overflow: elide;
     }
 
-    if !root.chip.pinned && root.chip.editing: NameEditor {
-        x: 30px;
-        width: max(40px, root.width - 34px);
+    // A pinned tab keeps its icon-only width while its title is edited: the editor takes
+    // what is left beside the icon.
+    if root.chip.editing: NameEditor {
+        x: root.chip.pinned ? 22px : 30px;
+        width: root.chip.pinned ? max(0px, root.width - 22px) : max(40px, root.width - 34px);
         id: "tab-title";
         text: root.chip.title;
         commit(text) => {

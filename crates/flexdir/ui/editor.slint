@@ -16,7 +16,7 @@ export component NameEditor inherits Rectangle {
 
     TextInput {
         x: 4px;
-        width: parent.width - 8px;
+        width: max(0px, parent.width - 8px);
         accessible-id: root.id;
         text: root.text;
         color: Theme.text;
