@@ -120,6 +120,22 @@ impl Updater {
         }
     }
 
+    /// Starts Velopack's updater and returns: it waits (up to a minute) for this process to
+    /// end, then applies the package and starts the new version. The caller ends the app the
+    /// way it always ends, so nothing is skipped on the way out.
+    pub fn apply_after_exit(&self, version: &str) -> Result<(), Failure> {
+        let manager = self.installed_manager()?;
+        let pending = self.pending(version)?;
+        manager
+            .wait_exit_then_apply_updates(
+                &pending.TargetFullRelease,
+                false,
+                true,
+                Vec::<String>::new(),
+            )
+            .map_err(|e| Failure::Other(e.to_string()))
+    }
+
     fn manager(&self) -> Option<&UpdateManager> {
         self.manager
             .get_or_init(|| {
