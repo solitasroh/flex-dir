@@ -552,6 +552,11 @@ fn s06_6_4_the_saved_placement_is_applied_at_restore() {
         ["place", "show"],
         "placed before it shows, so it does not jump"
     );
+    assert_eq!(
+        h.view().placement,
+        Some(window.clone()),
+        "what the screen applies"
+    );
     assert_eq!(h.saved().window, Some(window));
 
     let mut h = Harness::restored(None, Settings::default());

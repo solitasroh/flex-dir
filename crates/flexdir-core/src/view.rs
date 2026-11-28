@@ -11,6 +11,7 @@ use crate::item::Entry;
 use crate::layout::{self, Cell, TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use crate::msg::Target;
 use crate::persist::json::Value;
+use crate::persist::WindowPlacement;
 use crate::settings::{self, is_dark, PanelRow, Shown, Widget, PANEL};
 use crate::sort::SortKey;
 use crate::state::{
@@ -28,6 +29,8 @@ pub struct AppView {
     pub title_bar: Vec<ButtonView>,
     /// Whether the window is maximized: the caption button then restores.
     pub maximized: bool,
+    /// Where the window belongs; `UiAction::ApplyPlacement` asks the screen to put it there.
+    pub placement: Option<WindowPlacement>,
     /// The activity bar: one button per side panel, the showing one checked.
     pub activity: Vec<ButtonView>,
     /// The side panel that is open; `None` when it is folded away.
@@ -276,6 +279,7 @@ pub fn project(app: &App) -> AppView {
         dark: is_dark(app.settings.value.theme, app.settings.os_dark),
         title_bar: title_bar(app),
         maximized: app.window.placement.as_ref().is_some_and(|p| p.maximized),
+        placement: app.window.placement.clone(),
         activity: activity_bar(app),
         side,
         tree: TreeView {
