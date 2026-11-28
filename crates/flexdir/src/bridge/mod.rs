@@ -176,7 +176,8 @@ impl Bridge {
         self.virtual_key.set(Some(vk));
     }
 
-    /// The system's drag distances, which a pressed tab moves past before it is dragged.
+    /// The drag distances a pressed tab moves past before it is dragged, in the logical
+    /// units the screen reports positions in (`Env::drag_threshold`), not device pixels.
     pub fn set_drag_threshold(&self, threshold: (f32, f32)) {
         self.drag_threshold.set(threshold);
     }

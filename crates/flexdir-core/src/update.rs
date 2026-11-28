@@ -33,6 +33,9 @@ pub struct Env<'a> {
     pub tz: &'a dyn TimeZone,
     pub culture: &'a Culture,
     pub double_click_ms: u32,
+    /// How far a press moves before it is a drag, in the logical units pointer positions
+    /// arrive in, not device pixels: `input::logical_drag_threshold` makes it from the
+    /// system's distances.
     pub drag_threshold: (f32, f32),
     pub profile_folder: Option<Location>,
     pub state_folder: Option<Location>,

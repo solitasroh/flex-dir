@@ -408,8 +408,16 @@ fn entry_of(content: &Content, slot: usize) -> Option<usize> {
     }
 }
 
+/// The system's drag distances (`SM_CXDRAG`, `SM_CYDRAG`) are device pixels; pointer
+/// positions are logical. This is the distance in the positions' unit, as `Env` and the
+/// bridge take it: divided by the display scale (spec 05 선택 사각형).
+pub fn logical_drag_threshold(pixels: (i32, i32), scale: f32) -> (f32, f32) {
+    (pixels.0 as f32 / scale, pixels.1 as f32 / scale)
+}
+
 /// Spec 05 드래그앤드롭: the press point is left once the move exceeds the system drag
 /// distance on either axis; exactly the distance is not yet a drag. The marquee uses it too.
+/// `threshold` is in the unit of the two points.
 pub fn past_drag_threshold(from: Point, to: Point, threshold: (f32, f32)) -> bool {
     (to.x - from.x).abs() > threshold.0 || (to.y - from.y).abs() > threshold.1
 }
