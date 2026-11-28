@@ -14,3 +14,4 @@ pub mod policy;
 pub mod sort;
 pub mod tabstrip;
 pub mod text;
+pub mod viewmode;
