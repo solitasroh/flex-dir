@@ -18,7 +18,7 @@ use crate::selection::Selection;
 use crate::settings::{terminal_choice, Settings, TerminalChoice};
 use crate::sort::SortKey;
 use crate::text::{Name, WStr};
-use crate::viewmode::{GroupHeader, Point, Rect, Slot, Viewport};
+use crate::viewmode::{GroupHeader, Point, Rect, Slot, ViewMode, Viewport};
 
 /// Never reused within a process. Tickets carry these; a reply for a closed tab finds nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -389,6 +389,7 @@ impl Tab {
                 gen: 0,
                 px: 0,
                 visible: Vec::new(),
+                drawn_from: None,
                 thumbs: HashMap::new(),
             },
             chrome: Chrome {
@@ -604,6 +605,9 @@ pub struct Visuals {
     pub(crate) px: u32,
     /// The rows drawn when the current generation started.
     pub(crate) visible: Vec<ThumbKey>,
+    /// What those rows were worked out from: list revision, viewport, view mode and slot
+    /// count. While it stands the rows are the same and are not worked out again.
+    pub(crate) drawn_from: Option<(u64, Viewport, ViewMode, Option<usize>)>,
     pub(crate) thumbs: HashMap<ThumbKey, ThumbState>,
 }
 
