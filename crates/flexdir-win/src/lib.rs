@@ -8,6 +8,7 @@
 
 pub mod cancel;
 pub mod files;
+pub mod source;
 pub mod sta;
 
 pub use cancel::Cancel;
@@ -65,6 +66,16 @@ pub(crate) fn code_of(e: &windows::core::Error) -> u32 {
     win32_code(e.code().0)
 }
 
+/// A kernel handle closed when dropped; never leaves the function that opened it.
+pub(crate) struct Handle(pub(crate) windows::Win32::Foundation::HANDLE);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from a successful open and is closed exactly once.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
 pub(crate) fn io_failure(e: &std::io::Error, at: &Location) -> Failure {
     match e.raw_os_error() {
         Some(code) => located(at, code as u32),
@@ -75,6 +86,25 @@ pub(crate) fn io_failure(e: &std::io::Error, at: &Location) -> Failure {
 /// NUL-terminated display path for a `PCWSTR` argument.
 pub(crate) fn os_path(at: &Location) -> Vec<u16> {
     let mut v = at.display().units().to_vec();
+    v.push(0);
+    v
+}
+
+/// Display path for kernel32 file calls, in the `\\?\` form from `MAX_PATH` on as .NET's
+/// file API adds it. The shell never gets this form (spec 02 §0.1); kernel32 needs it past
+/// 260 units, where the display form fails as "path not found".
+pub(crate) fn file_path(at: &Location) -> Vec<u16> {
+    const MAX_PATH: usize = 260;
+    let shown = at.display();
+    let units = shown.units();
+    if units.len() < MAX_PATH {
+        return os_path(at);
+    }
+    let mut v: Vec<u16> = if at.is_network() {
+        r"\\?\UNC".encode_utf16().chain(units[1..].iter().copied()).collect()
+    } else {
+        r"\\?\".encode_utf16().chain(units.iter().copied()).collect()
+    };
     v.push(0);
     v
 }
