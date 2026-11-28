@@ -45,23 +45,11 @@ fn selected_in_screen_order(tab: &Tab) -> Vec<Location> {
         .collect()
 }
 
-/// Every selected name under the rows' folder: listed ones in screen order, then the rest.
+/// Spec 03 §16: every selected name under the rows' folder, also one no longer listed, in
+/// the selection's own order.
 fn all_selected(tab: &Tab) -> Vec<Location> {
-    let listed = tab
-        .content
-        .entries
-        .iter()
-        .filter(|e| tab.inter.selection.contains(&e.name))
-        .map(|e| &e.name);
-    let unlisted = tab
-        .inter
-        .selection
-        .names()
-        .filter(|n| !tab.content.entries.iter().any(|e| e.name == **n));
-    listed
-        .chain(unlisted)
-        .filter_map(|n| tab.content.path(n))
-        .collect()
+    let names = tab.inter.selection.names();
+    names.filter_map(|n| tab.content.path(n)).collect()
 }
 
 /// Ctrl+C / Ctrl+X: the clipboard gets the items as copy or cut. Nothing selected by the time
