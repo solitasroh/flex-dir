@@ -6,7 +6,9 @@
 //! parser does not know the extended prefix (spec 02 §0.1).
 #![cfg(windows)]
 
+pub mod activate;
 pub mod cancel;
+mod com;
 pub mod files;
 pub mod locale;
 pub mod source;
