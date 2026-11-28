@@ -126,7 +126,7 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
 
     let seen = desk.on(WHOLE, move || -> Result<Seen, String> {
         let window = wait_for(STEP, || Window::of(pid, "flex-dir")).ok_or("no window")?;
-        let uia = wait_for(STEP, || Uia::of(window)).ok_or("no automation root")?;
+        let uia = wait_for(STEP, || live_root(window)).ok_or("no automation root")?;
         let listed = |uia: &Uia| uia.names("status-left") == ["항목 3개"];
         wait_for(STEP, || listed(&uia).then_some(()))
             .ok_or_else(|| format!("status stayed {:?}", uia.names("status-left")))?;
@@ -226,12 +226,19 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
     );
 }
 
+/// An automation root that sees the screen. One taken in the moment between the window's
+/// creation and the screen's own provider standing behind it stays blind for good, so a
+/// root counts only once it shows the tab strip.
+fn live_root(window: Window) -> Option<Uia> {
+    Uia::of(window).filter(|uia| !uia.names("tab").is_empty())
+}
+
 /// The window of `pid` once one of its tabs is named `folder`.
 fn showing(desk: &Desktop, pid: u32, folder: &str) -> Result<Window, String> {
     let folder = folder.to_string();
     desk.on(WHOLE, move || {
         let window = wait_for(STEP, || Window::of(pid, "flex-dir")).ok_or("no window")?;
-        let uia = wait_for(STEP, || Uia::of(window)).ok_or("no automation root")?;
+        let uia = wait_for(STEP, || live_root(window)).ok_or("no automation root")?;
         let there = || uia.names("tab").contains(&folder);
         wait_for(STEP, || there().then_some(window)).ok_or_else(|| {
             let (tabs, status) = (uia.names("tab"), uia.names("status-left"));
@@ -473,7 +480,7 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
     let app = apart.launch(&desk, &[]);
     let window = showing(&desk, app.pid, &second_name).expect("the active tab's folder opens");
     let seen = desk.on(WHOLE, move || {
-        let uia = Uia::of(window)?;
+        let uia = live_root(window)?;
         // The settings say dark whatever the OS says.
         let dark = || window.colour_from_corner(60, 120) == Some(EDITOR_DARK);
         let painted_dark = wait_for(STEP, || dark().then_some(())).is_some();
