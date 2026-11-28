@@ -2,7 +2,8 @@
 //!
 //! A subclass answers `WM_NCHITTEST` for the self-drawn title bar (resize edges, the caption
 //! band, `HTMAXBUTTON` for Windows 11 snap layouts) and reports theme changes, virtual keys,
-//! the session end and placement changes to the caller's callbacks, which run on the window's
+//! the mouse's back and forward buttons, the session end and placement changes to the
+//! caller's callbacks, which run on the window's
 //! own (UI) thread. The rules (point to hit code, key message to chord, the maximize toggle,
 //! workspace to screen) are pure functions. Window handles cross as `isize`.
 use std::cell::{Cell, RefCell};
@@ -30,7 +31,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNOACTIVATE, WA_INACTIVE, WINDOWPLACEMENT, WINDOWPOS, WM_ACTIVATE, WM_ENDSESSION,
     WM_KEYDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
     WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
-    WM_SYSKEYDOWN, WM_WINDOWPOSCHANGED, WS_EX_TOOLWINDOW,
+    WM_SYSKEYDOWN, WM_WINDOWPOSCHANGED, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WS_EX_TOOLWINDOW, XBUTTON1, XBUTTON2,
 };
 
 use flexdir_core::command::{Chord, Mods, Vk};
@@ -208,6 +210,12 @@ pub enum Event {
     MaxButtonHover(bool),
     /// The maximize button was clicked; the OS does nothing on its own (see `toggle_maximized`).
     MaxButtonClick,
+    /// A mouse back (`XBUTTON1`) or forward (`XBUTTON2`) button went down at a point of the
+    /// client area, in physical pixels. The press and its release are not passed on.
+    NavButton {
+        at: (i32, i32),
+        forward: bool,
+    },
 }
 
 pub struct Hooks {
@@ -506,7 +514,7 @@ impl State {
     }
 }
 
-/// Signed screen coordinates packed in lParam.
+/// Signed coordinates packed in lParam.
 fn point_of(lparam: LPARAM) -> (i32, i32) {
     (
         (lparam.0 & 0xFFFF) as u16 as i16 as i32,
@@ -550,6 +558,16 @@ unsafe extern "system" fn subclass(
         WM_NCLBUTTONUP if on_max_button => {
             state.emit(Event::MaxButtonClick);
             return LRESULT(0);
+        }
+        WM_XBUTTONDOWN | WM_XBUTTONDBLCLK | WM_XBUTTONUP => {
+            let button = ((wparam.0 >> 16) & 0xFFFF) as u16;
+            if msg != WM_XBUTTONUP && (button == XBUTTON1 || button == XBUTTON2) {
+                state.emit(Event::NavButton {
+                    at: point_of(lparam),
+                    forward: button == XBUTTON2,
+                });
+            }
+            return LRESULT(1);
         }
         WM_SETTINGCHANGE => {
             let name = || {

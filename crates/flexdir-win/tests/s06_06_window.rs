@@ -20,6 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, HTMAXBUTTON, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER,
     SW_SHOWMINNOACTIVE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_KEYDOWN, WM_NCHITTEST,
     WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_SYSKEYDOWN,
+    WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 use desktop::Desktop;
@@ -303,6 +304,45 @@ fn s05_window_subclass_answers_hit_tests_and_takes_the_maximize_click() {
     );
     assert_eq!(swallowed, (0, 0));
     assert!(events.contains(&Event::MaxButtonClick), "{events:?}");
+}
+
+/// `WM_XBUTTONDOWN`'s wParam: which extra button, in the high word.
+const XBUTTON1: usize = 1 << 16;
+const XBUTTON2: usize = 2 << 16;
+
+#[test]
+fn s05_window_subclass_takes_the_mouse_back_and_forward_buttons() {
+    let desk = Desktop::new("xbuttons");
+    let (events, answers) = desk.on(LIMIT, || {
+        let w = hidden_window::Window::new(100, 200, 1000, 700);
+        let seen = hooked(&w, 32);
+        // Client coordinates, unlike the hit test's.
+        let at = |x: i32, y: i32| (((y as u16 as u32) << 16) | x as u16 as u32) as isize;
+        let answers = [
+            send(&w, WM_XBUTTONDOWN, XBUTTON1, at(300, 250)),
+            send(&w, WM_XBUTTONUP, XBUTTON1, at(300, 250)),
+            send(&w, WM_XBUTTONDOWN, XBUTTON2, at(-4, 20)),
+            send(&w, WM_XBUTTONUP, XBUTTON2, at(-4, 20)),
+        ];
+        let events = seen.borrow().clone();
+        (events, answers)
+    });
+    // TRUE: the press and its release end here, so nothing behind the subclass sees a
+    // button of which it would make a second step back.
+    assert_eq!(answers, [1, 1, 1, 1]);
+    assert_eq!(
+        events,
+        [
+            Event::NavButton {
+                at: (300, 250),
+                forward: false
+            },
+            Event::NavButton {
+                at: (-4, 20),
+                forward: true
+            },
+        ]
+    );
 }
 
 #[test]
