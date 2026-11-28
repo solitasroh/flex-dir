@@ -1,6 +1,10 @@
 //! What the built `flexdir.exe` carries by itself (spec 06 §1): no dependency on the VC++
 //! runtime, the workspace's version, the product icon, the DPI manifest, and no console.
+//! And that packaging gives the package that same version.
 #![cfg(windows)]
+
+use std::path::Path;
+use std::process::Command;
 
 use windows::core::HSTRING;
 use windows::Win32::UI::Shell::ExtractIconExW;
@@ -120,4 +124,50 @@ fn the_product_icon_and_the_dpi_manifest_are_in_the_executable() {
 fn a_release_build_opens_no_console() {
     let wanted = if cfg!(debug_assertions) { CONSOLE } else { GUI };
     assert_eq!(Image::read().subsystem(), wanted);
+}
+
+/// What `tools/pack.ps1` says and how it ends when asked what it would do. Nothing is built
+/// or packed.
+fn pack_dry_run(extra: &[&str]) -> (bool, String) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pack.ps1");
+    let run = Command::new("pwsh")
+        .args(["-NoProfile", "-File"])
+        .arg(script)
+        .arg("-WhatIf")
+        .args(extra)
+        .output()
+        .expect("PowerShell 7 runs the packaging script");
+    let said = [run.stdout, run.stderr].concat();
+    (
+        run.status.success(),
+        String::from_utf8_lossy(&said).into_owned(),
+    )
+}
+
+/// The version installs in the field already run: a package no newer than this updates none
+/// of them (spec 06 §16).
+const IN_THE_FIELD: [u32; 3] = [0, 9, 4];
+
+#[test]
+fn packaging_takes_the_workspace_version_and_warns_when_it_updates_nobody() {
+    let version = env!("CARGO_PKG_VERSION");
+    let (ok, said) = pack_dry_run(&[]);
+    assert!(ok, "{said}");
+    assert!(said.contains(&format!("flex-dir {version}")), "{said}");
+
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let numbers: Vec<u32> = core.split('.').filter_map(|n| n.parse().ok()).collect();
+    let updates_nobody = numbers.as_slice() <= IN_THE_FIELD.as_slice();
+    assert_eq!(
+        said.contains("갱신되지 않는다"),
+        updates_nobody,
+        "{version}: {said}"
+    );
+}
+
+#[test]
+fn packaging_takes_no_version_of_its_own() {
+    let (ok, said) = pack_dry_run(&["-Version", "9.9.9"]);
+    assert!(!ok, "{said}");
+    assert!(!said.contains("flex-dir 9.9.9"), "{said}");
 }
