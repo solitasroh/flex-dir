@@ -193,6 +193,23 @@ fn dragging_the_side_panels_edge_resizes_it_within_its_range() {
     );
 }
 
+/// Spec 05 분할 배치: the pane area is never narrower than its two columns at their least
+/// (320 + 6 + 320); the side panel's edge stops there.
+#[test]
+fn the_side_panels_edge_stops_where_the_panes_would_get_too_narrow() {
+    let s = desk();
+    s.resize(1000.0, 600.0);
+    // A pane is drawn 3px into the cell of the splitter beside it.
+    let least = 646.0 + 3.0;
+    let edge = Screen::middle_of(&s.by_id("splitter-tree"));
+    s.mouse_down(edge, LEFT);
+    s.mouse_move(right(edge, 200.0));
+    assert_eq!(s.ui.invoke_pane_width(0), least, "while it is dragged");
+    s.mouse_up(right(edge, 200.0), LEFT);
+    assert_eq!(s.ui.invoke_pane_width(0), least);
+    assert_eq!(s.ui.get_side_width(), 1000.0 - 44.0 - 6.0 - 646.0);
+}
+
 #[test]
 fn a_drop_anywhere_on_the_side_panel_is_a_new_favorite_and_one_on_a_tab_row_is_refused() {
     let s = desk();
