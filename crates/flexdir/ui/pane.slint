@@ -9,6 +9,8 @@ component Tools inherits HorizontalLayout {
     // The item's place in the projected toolbar, then where its menu would open.
     callback clicked(int, length, length);
 
+    horizontal-stretch: 0;
+
     alignment: start;
 
     for item in root.items: VerticalLayout {

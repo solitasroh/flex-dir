@@ -402,6 +402,28 @@ fn tool_ids(s: &Screen) -> Vec<String> {
 }
 
 #[test]
+fn the_tools_end_the_tab_row_and_the_address_follows_the_moving_buttons() {
+    let s = letters();
+    let right_edge = |id: &str| {
+        let e = s.by_id(id);
+        e.absolute_position().x + e.size().width
+    };
+    let window = s.ui.window().size().width as f32;
+    assert!(
+        window - right_edge("tool-group") < 12.0,
+        "the last tool is {} from the right edge",
+        window - right_edge("tool-group")
+    );
+    let crumb = s.by_id("crumb").absolute_position().x;
+    assert!(
+        crumb - right_edge("tool-known") < 12.0,
+        "the first breadcrumb is {} from the known-folder button",
+        crumb - right_edge("tool-known")
+    );
+    assert!(right_edge("nav-refresh") <= s.by_id("tool-known").absolute_position().x);
+}
+
+#[test]
 fn a_narrowing_pane_folds_the_toolbar_in_the_spec_order() {
     let s = screen();
     s.open("C:\\work", files("f", 3));
