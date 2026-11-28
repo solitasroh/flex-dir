@@ -511,7 +511,7 @@ fn the_known_folder_menu_carries_each_rows_picture_for_the_host_to_draw() {
         asked,
         Reply::Places(vec![
             (
-                "바탕 화면".into(),
+                "바탕화면".into(),
                 flexdir_core::testing::loc("C:\\Users\\dev\\Desktop"),
             ),
             (
@@ -551,7 +551,7 @@ fn the_known_folder_menu_carries_each_rows_picture_for_the_host_to_draw() {
     assert_eq!(
         *seen.borrow(),
         [
-            ("바탕 화면".to_string(), Some((16, 16))),
+            ("바탕화면".to_string(), Some((16, 16))),
             ("다운로드".to_string(), Some((16, 16)))
         ]
     );

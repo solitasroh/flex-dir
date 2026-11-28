@@ -79,7 +79,7 @@ pub fn paste_of_cut_into_its_own_folder_runs() -> bool {
     true
 }
 
-/// B-11 (spec 05 uncertain 6): whether Esc in the address box puts the current path back. It
+/// B-11 (spec 05 3-3): whether Esc in the address box puts the current path back. It
 /// does not: the box writes every keystroke through, so the typed text stays and the next
 /// `Ctrl+L` shows it again.
 pub fn address_escape_restores_path() -> bool {

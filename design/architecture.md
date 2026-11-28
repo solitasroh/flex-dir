@@ -809,7 +809,7 @@ Key/Button/Menu ──> Command ──> commands::run ──> update/<area>.rs �
 | 03 불확실 19 · 같은 폴더 다시 읽기가 주소 입력을 닫음 | `begin_open` 의 초기화 목록(위와 같은 자리) |
 | **예외** 05 불확실 1 · 스크롤바 누름이 빈 곳 클릭으로 읽힘 | 구조상 스크롤바 누름은 항목 영역 입력(`Input::Pointer`)으로 오지 않는다(주석의 결정, `Input::Pointer` 문서 주석). 뷰포트 밖 점은 `update::input::hit` 이 `Outside` 로 버린다. 현재 코드 동작을 원하면 그 갈래 하나 |
 | 05 불확실 2 · 이름 편집 중 `Ctrl+L`·`Alt+D`·창 단축키가 샘 | `policy::name_editor_lets_shortcuts_through` (`command::route_from` 이 부른다) |
-| 05 불확실 6 · 주소 편집 Esc 가 친 글자를 되돌리지 않음 | `policy::address_escape_restores_path` (`update::input::end_address_edit`) |
+| 05 본문 3-3 · 주소 편집 Esc 가 친 글자를 되돌리지 않음 | `policy::address_escape_restores_path` (`update::input::end_address_edit`) |
 | 05 불확실 8·10 · 설정 화면에서 Esc·창 단축키·Tab | `KEYMAP` 의 `Zone::Settings`·`Zone::Address` 행들 |
 | 05 불확실 4 · 탭 줄 휠의 정수 나눗셈 | `tabstrip::wheel` |
 | **예외** 05 불확실 13 · 트리를 접은 채 페인 스플리터를 끌면 트리 폭 120 | 구조상 생기지 않는다(트리 폭은 트리 스플리터 끝에서만 `Input::TreeWidth` 로 온다). 재현을 원하면 `update::workspace::splitter_end` 한 줄 |

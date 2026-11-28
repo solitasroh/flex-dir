@@ -245,7 +245,8 @@ UI 스레드에서, 낡지 않았을 때만: (`PaneViewModel.cs:2417-2450`)
 
 ### 4.5 감시가 죽었을 때
 
-- 감시를 걸 수 없거나 감시 중 예외가 나면 조용히 끝낸다. 목록은 유효하므로 그대로 두고 상태를 `Error` 로 올리지 않는다. 회복은 새로 고침이다. (`PaneViewModel.cs:2830-2839`, `PaneWatcherTests.cs:410-426`)
+- 감시기가 알리는 오류(알림 버퍼가 넘쳤거나, 네트워크가 끊기거나 폴더가 지워져 감시가 끊김)는 오버플로 한 건으로 바뀌어 온다. 그래서 4.4 의 전체 다시 읽기로 이어지고, 폴더가 사라졌으면 그 다시 읽기가 NotFound 로 실패해 상위로 올라간다(2.6). (`src/FlexDir.Shell/Watching/FileSystemFolderWatcher.cs:85-88`)
+- 감시를 걸 수 없거나 페인의 감시 루프 안에서 예외가 나면 조용히 끝낸다. 목록은 유효하므로 그대로 두고 상태를 `Error` 로 올리지 않는다. 회복은 새로 고침이다. (`PaneViewModel.cs:2830-2839`, `PaneWatcherTests.cs:410-426`)
 
 ### 4.6 탭이 비활성·접힘일 때의 일시정지와 재개
 
@@ -799,7 +800,7 @@ UI 스레드에서, 낡지 않았을 때만: (`PaneViewModel.cs:2417-2450`)
 
 ## 21. 알려진 폴더 메뉴
 
-툴바 오른쪽 끝의 메뉴(홈 · 바탕 화면 · 문서 · 다운로드 · 사진). (`PaneViewModel.cs:2502-2594`)
+툴바 오른쪽 끝의 메뉴(홈 · 바탕화면 · 문서 · 다운로드 · 사진). (`PaneViewModel.cs:2502-2594`, 라벨 `src/FlexDir.Shell/Locations/KnownFolderList.cs:45-51`)
 
 - 첫 **성공한** 열기 뒤에 기다리지 않고 한 번만 묻는다. 페인(=탭) 인스턴스마다 한 번이다. 다시 열어도 묻지 않는다. (`tests/FlexDir.App.Tests/ViewModels/PaneKnownFoldersTests.cs:146-162`)
 - 위치가 없는 폴더(이 기계에 없는 것)는 뺀다. 순서는 받은 순서 그대로(라벨로 정렬하지 않는다). (`PaneViewModel.cs:875-890`, `PaneKnownFoldersTests.cs:39-107`)
