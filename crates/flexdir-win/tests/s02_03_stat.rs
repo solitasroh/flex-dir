@@ -182,7 +182,7 @@ fn verbatim(p: &Path) -> PathBuf {
 
 #[test]
 fn s02_3_2_a_trailing_dot_name_reads_its_trimmed_twin_as_dotnet_does() {
-    // Measured: .NET `Path.GetFullPath` trims the dot before `File.GetAttributes` asks.
+    // Measured with pwsh (.NET 10) on the same two files: `FileInfo("…\a.").Length` is 1.
     let dir = TempDir::new("stat-dot");
     std::fs::write(verbatim(&dir.path().join("a")), b"1").unwrap();
     std::fs::write(verbatim(&dir.path().join("a.")), b"22").unwrap();
