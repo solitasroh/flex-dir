@@ -369,6 +369,8 @@ fn saves_in(fx: &flexdir_core::testing::Effects) -> usize {
 }
 
 /// §9.3: `상태 폴더 열기` closes the panel and opens the state folder in the active tab.
+/// With no state folder known nothing happens at all: the panel stays
+/// (`SettingsViewModel.cs:653-662`).
 #[test]
 fn s04_9_3_open_the_state_folder() {
     let mut h = started(Settings::default());
@@ -382,7 +384,7 @@ fn s04_9_3_open_the_state_folder() {
     let mut h = Harness::new();
     h.command(Command::OpenSettings, Target::Active);
     h.command(Command::OpenStateFolder, Target::Active);
-    assert!(h.view().settings.is_none());
+    assert!(h.view().settings.is_some(), "the panel stays open");
     assert!(
         h.take_effects().is_empty(),
         "no state folder known: nothing opens"
