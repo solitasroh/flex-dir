@@ -12,6 +12,7 @@ pub mod clipboard;
 mod com;
 pub mod files;
 pub mod locale;
+pub mod shell_info;
 pub mod source;
 pub mod sta;
 pub mod stat;
