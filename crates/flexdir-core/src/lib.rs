@@ -14,6 +14,7 @@ pub mod history;
 pub mod item;
 pub mod layout;
 pub mod location;
+pub mod persist;
 pub mod policy;
 pub mod selection;
 pub mod sort;

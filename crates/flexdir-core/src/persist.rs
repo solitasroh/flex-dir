@@ -1,0 +1,7 @@
+//! Byte codecs for the files in %APPDATA%\flex-dir. Pure: bytes in, domain out, and back.
+//! File IO (atomic .tmp replace, .bak move, append) is the executor's; rules are here.
+//! Spec 02 §19, 06 §11.5/§12.1, 01 §13.
+//!
+//! Goal for writing: the C# app (rollback) can read what we write. Byte-identical output is
+//! kept where cheap (golden tests), not pursued for its own sake.
+pub mod json;
