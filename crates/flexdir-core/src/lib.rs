@@ -24,6 +24,8 @@ pub mod settings;
 pub mod sort;
 pub mod state;
 pub mod tabstrip;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod text;
 pub mod update;
 pub mod view;

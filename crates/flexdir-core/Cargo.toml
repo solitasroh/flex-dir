@@ -6,3 +6,11 @@ publish = false
 
 # Never slint or windows: that is what keeps every rule testable on any OS.
 [dependencies]
+
+[features]
+# The scenario harness (`testing::Harness`), for this crate's tests and other crates'.
+testing = []
+
+# Turns the feature on for this crate's own integration tests.
+[dev-dependencies]
+flexdir-core = { path = ".", features = ["testing"] }
