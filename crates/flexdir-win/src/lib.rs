@@ -8,6 +8,7 @@
 
 pub mod activate;
 pub mod cancel;
+pub mod clipboard;
 mod com;
 pub mod files;
 pub mod locale;
