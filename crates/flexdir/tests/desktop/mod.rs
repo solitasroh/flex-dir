@@ -34,7 +34,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-    PostMessageW, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
+    IsZoomed, PostMessageW, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
 };
 
 /// GENERIC_ALL: the test creates windows' owner process there and reads them.
@@ -274,6 +274,11 @@ impl Window {
         // SAFETY: a posted message with no pointers.
         unsafe { PostMessageW(Some(self.hwnd()), msg, WPARAM(0), LPARAM(lparam)) }
             .expect("post a message");
+    }
+
+    pub fn is_maximized(self) -> bool {
+        // SAFETY: takes a handle value only.
+        unsafe { IsZoomed(self.hwnd()) }.as_bool()
     }
 
     pub fn exists(self) -> bool {

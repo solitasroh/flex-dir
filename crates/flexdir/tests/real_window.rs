@@ -337,7 +337,7 @@ fn later_runs_reach_the_resident_one_which_ends_only_when_told_and_comes_back_as
 }
 
 /// A `view-state.json` in the shape the C# app writes it, legacy members included.
-fn csharp_view_state(first: &str, second: &str, third: &str) -> String {
+fn csharp_view_state(first: &str, second: &str, third: &str, maximized: bool) -> String {
     let escaped = |path: &str| path.replace('\\', "\\\\");
     format!(
         r#"{{
@@ -348,7 +348,7 @@ fn csharp_view_state(first: &str, second: &str, third: &str) -> String {
       "y": 80,
       "width": 1280,
       "height": 800,
-      "maximized": false
+      "maximized": {}
     }},
     "leftFolder": null,
     "rightFolder": null,
@@ -401,10 +401,56 @@ fn csharp_view_state(first: &str, second: &str, third: &str) -> String {
   }},
   "folders": null
 }}"#,
+        maximized,
         escaped(first),
         escaped(second),
         escaped(third)
     )
+}
+
+#[test]
+fn a_maximized_window_comes_back_maximized_and_keeps_the_spot_it_restores_to() {
+    let apart = Apart::new("maximized");
+    let (first, _) = folder_with_a_file(&apart, "one");
+    let (second, second_name) = folder_with_a_file(&apart, "two");
+    let (third, _) = folder_with_a_file(&apart, "three");
+    std::fs::create_dir_all(&apart.state).expect("create the state folder");
+    std::fs::write(
+        apart.state.join("view-state.json"),
+        csharp_view_state(&first, &second, &third, true),
+    )
+    .expect("write the state");
+
+    let desk = Desktop::new("maximized");
+    let app = apart.launch(&desk, &[]);
+    let window = showing(&desk, app.pid, &second_name).expect("the window comes up");
+    let maximized = move || window.is_maximized().then_some(());
+    assert!(
+        desk.on(WHOLE, move || wait_for(STEP, maximized).is_some()),
+        "the window is maximized once it is up"
+    );
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
+
+    // The spot it would restore to, not the monitor it filled.
+    let kept = ViewStateDoc::parse(
+        &std::fs::read(apart.state.join("view-state.json")).expect("the state is still there"),
+    )
+    .global();
+    let wanted = WindowPlacement {
+        x: 100.0,
+        y: 80.0,
+        w: 1280.0,
+        h: 800.0,
+        maximized: true,
+    };
+    let spot = kept.window.expect("the placement is remembered");
+    assert!(spot.maximized);
+    let dpi = system_dpi();
+    assert_eq!(
+        placement_in_pixels(&spot, dpi),
+        placement_in_pixels(&wanted, dpi)
+    );
 }
 
 #[test]
@@ -416,7 +462,7 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
     std::fs::create_dir_all(&apart.state).expect("create the state folder");
     std::fs::write(
         apart.state.join("view-state.json"),
-        csharp_view_state(&first, &second, &third),
+        csharp_view_state(&first, &second, &third, false),
     )
     .expect("write the state");
     let settings = Path::new(env!("CARGO_MANIFEST_DIR"))
