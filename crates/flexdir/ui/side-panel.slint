@@ -166,6 +166,7 @@ component PanelHead inherits Rectangle {
 
     Text {
         x: 14px;
+        accessible-id: "panel-title";
         text: root.title;
         color: Theme.text2;
         font-size: Theme.small-font-size;
@@ -176,7 +177,8 @@ component PanelHead inherits Rectangle {
     @children
 }
 
-// The panel the activity bar picked: the folder tree, or the favorites on their own.
+// The panel the activity bar picked: the folder tree, or the favorites on their own. One
+// body draws either, so no row of the panel that is not showing exists.
 export component SidePanel inherits Rectangle {
     // 1 folder tree, 2 favorites.
     in property <int> side;
@@ -185,27 +187,22 @@ export component SidePanel inherits Rectangle {
     in property <[TreeRow]> favorites;
     in property <int> favorites-selected: -1;
     in property <Chrome> chrome;
-    out property <bool> has-focus: (root.side == 1 && tree-body.has-focus) || (root.side == 2 && favorites-body.has-focus);
+    out property <bool> has-focus: body.has-focus;
+
+    property <bool> starred: root.side == 2;
 
     public function take-focus() {
-        if (root.side == 2) {
-            favorites-body.take-focus();
-        } else {
-            tree-body.take-focus();
-        }
+        body.take-focus();
     }
 
     background: Theme.side;
     clip: true;
 
-    // Both bodies stay alive so the panel that is not showing keeps its scroll position.
     VerticalLayout {
-        visible: root.side != 2;
-
         PanelHead {
-            title: "폴더";
+            title: root.starred ? root.chrome.favorites-tip : "폴더";
 
-            collapse := Rectangle {
+            if !root.starred: collapse := Rectangle {
                 x: parent.width - self.width - 6px;
                 width: collapse-text.preferred-width + 12px;
                 height: 20px;
@@ -242,26 +239,11 @@ export component SidePanel inherits Rectangle {
             }
         }
 
-        tree-body := TreeBody {
+        body := TreeBody {
             vertical-stretch: 1;
-            rows: root.tree;
-            panel: 0;
-            selected: root.tree-selected;
-        }
-    }
-
-    VerticalLayout {
-        visible: root.side == 2;
-
-        PanelHead {
-            title: root.chrome.favorites-tip;
-        }
-
-        favorites-body := TreeBody {
-            vertical-stretch: 1;
-            rows: root.favorites;
-            panel: 1;
-            selected: root.favorites-selected;
+            rows: root.starred ? root.favorites : root.tree;
+            panel: root.starred ? 1 : 0;
+            selected: root.starred ? root.favorites-selected : root.tree-selected;
         }
     }
 }

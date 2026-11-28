@@ -205,7 +205,7 @@ export component Main inherits Window {
     property <length> col-grab;
     property <length> col-room: max(0px, panes.width - Theme.splitter);
     property <length> col-least: min(Theme.pane-min-width, root.col-room / 2);
-    property <length> left: clamp(root.col-dragging ? root.col-drag : root.col-room * root.col-ratio, root.col-least, root.col-room - root.col-least);
+    property <length> left: round(clamp(root.col-dragging ? root.col-drag : root.col-room * root.col-ratio, root.col-least, root.col-room - root.col-least) / 1px) * 1px;
     // Where the two columns meet, each 3px into the splitter's cell.
     property <length> cx: root.left + Theme.splitter / 2;
 
@@ -214,7 +214,7 @@ export component Main inherits Window {
     property <length> row-grab;
     property <length> row-room: max(0px, panes.height - Theme.splitter);
     property <length> row-least: min(Theme.pane-min-height, root.row-room / 2);
-    property <length> top: clamp(root.row-dragging ? root.row-drag : root.row-room * root.row-ratio, root.row-least, root.row-room - root.row-least);
+    property <length> top: round(clamp(root.row-dragging ? root.row-drag : root.row-room * root.row-ratio, root.row-least, root.row-room - root.row-least) / 1px) * 1px;
     property <length> cy: root.top + Theme.splitter / 2;
 
     // The side panel's width while its splitter is dragged; it has no least width.

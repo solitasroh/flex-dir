@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Glyphs, Icon, IconButton, TextButton } from "icons.slint";
 import { Chrome, SettingItem, SettingKind, SettingLine } from "types.slint";
-import { Focus, Wire } from "wire.slint";
+import { Draft, Focus, Wire } from "wire.slint";
 
 component Radio inherits Rectangle {
     in property <string> label;
@@ -111,6 +111,7 @@ component SettingWidget inherits Rectangle {
             on: root.item.selected == i;
             enabled: root.item.enabled;
             picked => {
+                Draft.flush();
                 Wire.setting-pick(root.item.row, i);
             }
         }
@@ -123,6 +124,7 @@ component SettingWidget inherits Rectangle {
         accessible-checkable: true;
         accessible-checked: root.item.checked;
         accessible-action-default => {
+            Draft.flush();
             Wire.setting-check(root.item.row, !root.item.checked);
         }
 
@@ -151,6 +153,7 @@ component SettingWidget inherits Rectangle {
 
         TouchArea {
             clicked => {
+                Draft.flush();
                 Wire.setting-check(root.item.row, !root.item.checked);
             }
         }
@@ -176,13 +179,23 @@ component SettingWidget inherits Rectangle {
             vertical-alignment: center;
             single-line: true;
 
+            // What the core holds for the box; it changes without a keystroke too.
+            property <string> held: root.item.text;
+
+            changed held => {
+                self.text = self.held;
+            }
+            edited => {
+                Draft.key = root.item.key;
+                Draft.text = self.text;
+            }
             // The value is taken when the box loses focus, not per keystroke.
             changed has-focus => {
                 if (self.has-focus) {
                     Focus.settings-texts += 1;
                 } else {
                     Focus.settings-texts -= 1;
-                    Wire.setting-text(root.item.row, self.text);
+                    Draft.flush();
                 }
             }
         }
@@ -255,6 +268,7 @@ component SettingWidget inherits Rectangle {
             accessible-label: label;
             accessible-action-default => {
                 root.list-open = false;
+                Draft.flush();
                 Wire.setting-pick(root.item.row, i);
             }
 
@@ -268,6 +282,7 @@ component SettingWidget inherits Rectangle {
             option-touch := TouchArea {
                 clicked => {
                     root.list-open = false;
+                    Draft.flush();
                     Wire.setting-pick(root.item.row, i);
                 }
             }
@@ -281,6 +296,7 @@ component SettingWidget inherits Rectangle {
         text: root.item.kind == SettingKind.button ? root.item.text : "";
         enabled: root.item.enabled;
         clicked => {
+            Draft.flush();
             Wire.setting-button(root.item.row);
         }
     }
@@ -297,10 +313,12 @@ export component SettingsOverlay inherits Rectangle {
     init => {
         // A box that held focus when the panel last went away never counted itself out.
         Focus.settings-texts = 0;
+        Draft.key = "";
     }
 
     TouchArea {
         clicked => {
+            Draft.flush();
             Wire.close-settings();
         }
     }
@@ -346,6 +364,7 @@ export component SettingsOverlay inherits Rectangle {
                     glyph: Glyphs.close;
                     name: root.chrome.settings-close-name;
                     clicked => {
+                        Draft.flush();
                         Wire.close-settings();
                     }
                 }

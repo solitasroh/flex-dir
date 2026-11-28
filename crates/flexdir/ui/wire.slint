@@ -73,12 +73,29 @@ export global Wire {
     // Settings panel: the n-th projected row.
     callback setting-check(int, bool);
     callback setting-pick(int, int);
-    callback setting-text(int, string);
+    // A text box, by its setting's name: rows may come and go while it is typed in.
+    callback setting-text(string, string);
     callback setting-button(int);
     callback close-settings();
 
     // Notice bars: 0 install now, 1 later, 2 dismiss the crash notice.
     callback notice(int);
+}
+
+// What was typed into a text box of the settings panel and not handed over yet. A box gives
+// its text up when it loses focus, but a press on a button beside it moves no focus, so
+// every control of the panel hands the text over before it acts.
+export global Draft {
+    // The setting the text is for; empty when nothing waits.
+    in-out property <string> key;
+    in-out property <string> text;
+
+    public function flush() {
+        if (self.key != "") {
+            Wire.setting-text(self.key, self.text);
+            self.key = "";
+        }
+    }
 }
 
 // Text boxes of the settings panel that hold keyboard focus. The panel is drawn from a model,

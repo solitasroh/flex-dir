@@ -1,1 +1,366 @@
-//! Placeholder.
+//! Tabs, splits and panes: what a key, a click or a drag on them does to the screen.
+use flexdir::ui::FocusZone;
+use flexdir_core::command::{Command, Vk};
+use flexdir_core::view::MenuRowView;
+use slint::platform::{Key, PointerEventButton};
+use slint::{LogicalPosition, Model};
+
+use crate::scene::{listing, work, LEFT};
+use crate::screen::{tick, Held, Screen};
+
+const MIDDLE: PointerEventButton = PointerEventButton::Middle;
+
+fn new_tab_at(s: &Screen, path: &str) {
+    s.press(&[Held::Ctrl], Vk::letter(b'T'), "t");
+    s.serve_opens(listing);
+    s.submit_address(path);
+    s.serve_opens(listing);
+}
+
+fn split(s: &Screen, panes: usize) {
+    s.all("split-preset")[panes - 1].mock_single_click(LEFT);
+    tick();
+    s.serve_opens(listing);
+}
+
+fn right(of: LogicalPosition, by: f32) -> LogicalPosition {
+    LogicalPosition::new(of.x + by, of.y)
+}
+
+#[test]
+fn ctrl_t_adds_a_tab_a_click_switches_and_the_cross_closes() {
+    let s = work();
+    assert_eq!(s.tabs(0), ["work"]);
+    assert!(s.all("tab-close").is_empty(), "a lone tab cannot be closed");
+
+    new_tab_at(&s, "C:\\dev\\flex-dir");
+    assert_eq!(s.tabs(0), ["work", "flex-dir"]);
+    assert_eq!(s.rows()[0], "crates");
+    assert_eq!(s.status(), "항목 7개");
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
+
+    s.within(0, "tab")[0].mock_single_click(LEFT);
+    tick();
+    s.serve_opens(listing);
+    assert_eq!(s.rows(), ["sub", "alpha.txt", "beta.png"]);
+    let chips = s.pane().tabs;
+    let active: Vec<bool> = chips.iter().map(|t| t.active).collect();
+    assert_eq!(active, [true, false]);
+
+    assert_eq!(s.within(0, "tab-close").len(), 2);
+    s.within(0, "tab-close")[1].mock_single_click(LEFT);
+    tick();
+    assert_eq!(s.tabs(0), ["work"]);
+}
+
+#[test]
+fn a_pinned_tab_stands_first_as_an_icon_and_the_middle_button_closes_only_a_loose_one() {
+    let s = work();
+    new_tab_at(&s, "C:\\dev\\flex-dir");
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let rows = seen.clone();
+    s.rt.bridge().set_menu_host(move |menu, _| {
+        let labels = menu.rows.iter().filter_map(|row| match row {
+            MenuRowView::Item { label, .. } => Some(label.clone()),
+            _ => None,
+        });
+        *rows.borrow_mut() = labels.collect();
+        Some(Command::TogglePin)
+    });
+    s.right_click(&s.within(0, "tab")[1]);
+    assert_eq!(
+        *seen.borrow(),
+        [
+            "닫기",
+            "다른 탭 모두 닫기",
+            "오른쪽 탭 닫기",
+            "복제",
+            "탭 고정",
+            "이름 바꾸기",
+            "다른 페인으로 보내기",
+            "여기서 분할"
+        ]
+    );
+    assert_eq!(s.tabs(0), ["flex-dir", "work"], "the pinned tab is drawn first");
+    let chips = s.pane().tabs;
+    let pinned = chips.row_data(0).expect("the pinned tab");
+    assert!(pinned.pinned && pinned.width == 28.0 && pinned.x == 0.0);
+    assert_eq!(s.within(0, "tab-close").len(), 1, "a pinned tab has no cross");
+
+    let pinned = Screen::middle_of(&s.within(0, "tab")[0]);
+    s.mouse_down(pinned, MIDDLE);
+    s.mouse_up(pinned, MIDDLE);
+    assert_eq!(s.tabs(0).len(), 2, "a pinned tab does not close");
+
+    new_tab_at(&s, "D:\\측정\\캡처");
+    assert_eq!(s.tabs(0), ["flex-dir", "work", "캡처"]);
+    let loose = Screen::middle_of(&s.within(0, "tab")[1]);
+    s.mouse_down(loose, MIDDLE);
+    s.mouse_up(loose, MIDDLE);
+    assert_eq!(s.tabs(0), ["flex-dir", "캡처"]);
+}
+
+#[test]
+fn the_plus_and_a_double_click_on_the_strips_empty_part_add_a_tab() {
+    let s = work();
+    s.click_in(0, "new-tab");
+    s.serve_opens(listing);
+    assert_eq!(s.tabs(0), ["work", "work"]);
+
+    let strip = s.one_in(0, "tab-strip");
+    let (at, size) = (strip.absolute_position(), strip.size());
+    let empty = LogicalPosition::new(at.x + size.width - 10.0, at.y + size.height / 2.0);
+    for _ in 0..2 {
+        s.mouse_down(empty, LEFT);
+        s.mouse_up(empty, LEFT);
+    }
+    s.serve_opens(listing);
+    assert_eq!(s.tabs(0).len(), 3);
+}
+
+#[test]
+fn renaming_a_tab_from_its_menu_edits_the_title_in_place() {
+    let s = work();
+    s.rt.bridge()
+        .set_menu_host(|_, _| Some(Command::RenameTab));
+    s.right_click(&s.within(0, "tab")[0]);
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::TabTitle);
+    assert_eq!(
+        s.by_id("tab-title").accessible_value().as_deref(),
+        Some("work")
+    );
+
+    s.type_text("mine");
+    s.press(&[], Vk::RETURN, Key::Return);
+    assert_eq!(s.tabs(0), ["mine"]);
+    assert!(s.all("tab-title").is_empty());
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
+
+    s.right_click(&s.within(0, "tab")[0]);
+    s.type_text("dropped");
+    s.press(&[], Vk::ESCAPE, Key::Escape);
+    assert_eq!(s.tabs(0), ["mine"], "Esc leaves the title as it was");
+    assert!(s.all("tab-title").is_empty());
+}
+
+#[test]
+fn the_split_presets_show_two_three_and_four_panes_and_shrinking_folds_them() {
+    let s = work();
+    assert_eq!(s.shown_places(), [0]);
+    assert_eq!(s.label("status-split"), "1분할");
+
+    split(&s, 2);
+    assert_eq!(s.shown_places(), [0, 1]);
+    assert_eq!(s.label("status-split"), "2분할");
+    assert_eq!(s.tabs(1), ["work"], "the new pane opens the active pane's folder");
+    assert_eq!(s.all("splitter-columns").len(), 1);
+    assert!(s.all("splitter-rows").is_empty());
+
+    split(&s, 3);
+    assert_eq!(s.shown_places(), [0, 1, 2]);
+    let rows = s.by_id("splitter-rows");
+    let right_pane = s.ui.invoke_pane_x(1);
+    assert!(
+        rows.absolute_position().x >= right_pane - 1.0,
+        "in a 3-way split the line between the rows is the right column's alone"
+    );
+
+    split(&s, 4);
+    assert_eq!(s.shown_places(), [0, 1, 2, 3]);
+    assert!(s.by_id("splitter-rows").absolute_position().x < right_pane);
+    let checked: Vec<bool> = s
+        .all("split-preset")
+        .iter()
+        .map(|p| p.accessible_checked() == Some(true))
+        .collect();
+    assert_eq!(checked, [false, false, false, true]);
+
+    split(&s, 1);
+    assert_eq!(s.shown_places(), [0]);
+    assert_eq!(s.label("status-split"), "1분할");
+    assert!(s.all("splitter-columns").is_empty());
+
+    // The folded panes kept their tabs: they come back without opening anew.
+    s.all("split-preset")[1].mock_single_click(LEFT);
+    tick();
+    assert_eq!(s.tabs(1), ["work"]);
+}
+
+#[test]
+fn a_click_in_the_other_pane_makes_it_active_and_the_status_bar_speaks_for_it() {
+    let s = work();
+    split(&s, 2);
+    assert_eq!(s.place(), 0);
+    assert!(s.pane_at(0).active && !s.pane_at(1).active);
+    assert_eq!(s.status(), "항목 3개");
+
+    s.click_in(1, "tab");
+    assert_eq!(s.place(), 1);
+    assert!(!s.pane_at(0).active && s.pane_at(1).active);
+    s.submit_address("C:\\dev\\flex-dir");
+    s.serve_opens(listing);
+    assert_eq!(s.status(), "항목 7개");
+    assert_eq!(s.tabs(0), ["work"]);
+    assert_eq!(s.tabs(1), ["flex-dir"]);
+
+    // A row of the left pane: selecting it and making its pane active are one act.
+    let alpha = s
+        .within(0, "row")
+        .into_iter()
+        .find(|r| r.accessible_label().as_deref() == Some("alpha.txt"))
+        .expect("the left pane still lists its folder");
+    alpha.mock_single_click(LEFT);
+    tick();
+    assert_eq!(s.place(), 0);
+    assert_eq!(s.status(), "3개 중 1개 선택 · 1 KB");
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
+    assert_eq!(s.ui.get_focus_pane(), 0);
+}
+
+#[test]
+fn f6_goes_to_the_other_pane() {
+    let s = work();
+    split(&s, 2);
+    s.click_row("alpha.txt", &[], LEFT);
+    assert_eq!(s.place(), 0);
+
+    s.press(&[], Vk::f(6), Key::F6);
+    assert_eq!(s.place(), 1);
+    s.press(&[], Vk::TAB, Key::Tab);
+    assert_eq!(s.place(), 0);
+}
+
+#[test]
+fn dragging_a_column_edge_sets_that_column_from_where_the_drag_began() {
+    let s = work();
+    assert_eq!(s.pane().columns.name, 320.0);
+    let grip = Screen::middle_of(&s.within(0, "column-grip")[0]);
+    s.mouse_down(grip, LEFT);
+    s.mouse_move(right(grip, 25.0));
+    assert_eq!(s.pane().columns.name, 345.0);
+    // Not a sum of steps: the grip moved with the edge, the width still counts from the start.
+    s.mouse_move(right(grip, 40.0));
+    assert_eq!(s.pane().columns.name, 360.0);
+    // The drag asks for 32 at the least; the pane's own range for a column starts at 48.
+    s.mouse_move(right(grip, -500.0));
+    assert_eq!(s.pane().columns.name, 48.0);
+    s.mouse_up(right(grip, -500.0), LEFT);
+    assert_eq!(s.pane().columns.size, 90.0, "the columns after it keep their widths");
+}
+
+#[test]
+fn a_double_click_on_a_column_edge_fits_the_column_to_what_is_on_screen() {
+    let s = work();
+    let twice = |at: LogicalPosition| {
+        for _ in 0..2 {
+            s.mouse_down(at, LEFT);
+            s.mouse_up(at, LEFT);
+        }
+    };
+    twice(Screen::middle_of(&s.within(0, "column-grip")[0]));
+    let fitted = s.pane().columns.name;
+    assert!(
+        (60.0..200.0).contains(&fitted),
+        "the name column fits its three short names: {fitted}"
+    );
+    twice(Screen::middle_of(&s.within(0, "column-grip")[1]));
+    assert!(s.pane().columns.size < 90.0);
+}
+
+#[test]
+fn dragging_the_splitter_between_the_panes_moves_it_and_reports_the_ratio_at_the_end() {
+    let s = work();
+    split(&s, 2);
+    let before = s.ui.invoke_pane_width(0);
+    let line = Screen::middle_of(&s.by_id("splitter-columns"));
+    s.mouse_down(line, LEFT);
+    s.mouse_move(right(line, 30.0));
+    assert_eq!(s.ui.invoke_pane_width(0), before + 30.0, "it moves while dragged");
+    s.mouse_up(right(line, 30.0), LEFT);
+    assert_eq!(s.ui.invoke_pane_width(0), before + 30.0);
+    // Neither column gets narrower than 320.
+    s.mouse_down(right(line, 30.0), LEFT);
+    s.mouse_move(right(line, 400.0));
+    assert_eq!(s.ui.invoke_pane_width(1), 323.0);
+    s.mouse_up(right(line, 400.0), LEFT);
+    assert!(s.ui.get_col_ratio() > 0.5);
+    assert_eq!(s.ui.get_row_ratio(), 0.5, "the other axis is left alone");
+}
+
+#[test]
+fn a_tab_dragged_onto_the_other_panes_strip_moves_there() {
+    let s = work();
+    new_tab_at(&s, "C:\\dev\\flex-dir");
+    split(&s, 2);
+    assert_eq!(s.tabs(0), ["work", "flex-dir"]);
+    assert_eq!(s.tabs(1), ["flex-dir"]);
+
+    let from = Screen::middle_of(&s.within(0, "tab")[0]);
+    let onto = Screen::middle_of(&s.one_in(1, "tab-strip"));
+    s.mouse_down(from, LEFT);
+    s.mouse_move(right(from, 2.0));
+    assert_eq!(s.pane_at(0).dragged_tab, -1, "inside the drag distance");
+    s.mouse_move(onto);
+    assert_eq!(s.pane_at(0).dragged_tab, 0);
+    assert!(s.pane_at(1).drop_target, "the other strip is the target as a whole");
+    assert!(!s.pane_at(1).insertion_shown);
+    s.mouse_up(onto, LEFT);
+    s.serve_opens(listing);
+
+    assert_eq!(s.tabs(0), ["flex-dir"]);
+    assert_eq!(s.tabs(1), ["flex-dir", "work"]);
+    assert!(!s.pane_at(1).drop_target && s.pane_at(0).dragged_tab == -1);
+}
+
+#[test]
+fn a_tab_dragged_along_its_own_strip_shows_the_insertion_line_and_lands_in_the_gap() {
+    let s = work();
+    new_tab_at(&s, "C:\\dev\\flex-dir");
+    new_tab_at(&s, "D:\\측정\\캡처");
+    assert_eq!(s.tabs(0), ["work", "flex-dir", "캡처"]);
+
+    let tabs = s.within(0, "tab");
+    let first = Screen::middle_of(&tabs[0]);
+    let last = &tabs[2];
+    let past = LogicalPosition::new(
+        last.absolute_position().x + last.size().width - 4.0,
+        first.y,
+    );
+    s.mouse_down(first, LEFT);
+    s.mouse_move(past);
+    let strip = s.pane_at(0);
+    assert!(strip.insertion_shown && !strip.drop_target);
+    let end = last.absolute_position().x + last.size().width - tabs[0].absolute_position().x;
+    assert!(
+        (strip.insertion_x - end).abs() < 0.01,
+        "the line stands after the last tab: {} for {end}",
+        strip.insertion_x
+    );
+    s.mouse_up(past, LEFT);
+    s.serve_opens(listing);
+
+    assert_eq!(s.tabs(0), ["flex-dir", "캡처", "work"]);
+    assert!(!s.pane_at(0).insertion_shown);
+}
+
+#[test]
+fn the_wheel_over_a_crowded_strip_scrolls_the_tabs_sideways() {
+    let s = work();
+    for _ in 0..9 {
+        s.press(&[Held::Ctrl], Vk::letter(b'T'), "t");
+        s.serve_opens(listing);
+    }
+    let first = |s: &Screen| s.pane().tabs.row_data(0).expect("the first tab").x;
+    let revealed = first(&s);
+    assert!(revealed < 0.0, "the newest tab was brought into view");
+
+    // One notch up, in the scroll view's pixels: towards the first tab.
+    s.one_in(0, "tab-strip").scroll(0.0, 60.0);
+    tick();
+    assert_eq!(first(&s), (revealed + 120.0).min(0.0));
+    for _ in 0..10 {
+        s.one_in(0, "tab-strip").scroll(0.0, 60.0);
+        tick();
+    }
+    assert_eq!(first(&s), 0.0);
+}

@@ -157,6 +157,8 @@ export enum SettingKind {
 // change sends back.
 export struct SettingItem {
     row: int,
+    // A text box's setting, by the name the core knows it by.
+    key: string,
     kind: SettingKind,
     // Heading, check box label, button label, note, or the text box's text.
     text: string,

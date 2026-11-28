@@ -663,11 +663,10 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
     });
     on!(wire, bridge, on_setting_pick, |b, row, choice| b
         .setting_pick(row, choice));
-    on!(wire, bridge, on_setting_text, |b, row, text| {
-        if let Some(SettingRowView::Text { key, .. }) = b.setting_row(row) {
-            let text = text.into();
-            b.input(Some(Input::SettingText { key, text }));
-        }
+    on!(wire, bridge, on_setting_text, |b, named, text| {
+        let key = settings::setting(named.as_str()).map(|spec| spec.json_key);
+        let text = text.into();
+        b.input(key.map(|key| Input::SettingText { key, text }));
     });
     on!(wire, bridge, on_setting_button, |b, row| {
         if let Some(SettingRowView::Button { cmd, .. }) = b.setting_row(row) {

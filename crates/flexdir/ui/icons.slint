@@ -55,24 +55,33 @@ export component Hint {
     in property <length> at-x;
     in property <length> at-y;
 
+    // The owner was pressed: nothing shows again until the pointer has left it.
+    property <bool> quiet;
+
     width: 0px;
     height: 0px;
 
-    public function dismiss() {
+    function clear() {
         if (Tip.text == root.text) {
             Tip.text = "";
         }
     }
 
+    public function dismiss() {
+        root.quiet = true;
+        root.clear();
+    }
+
     changed hover => {
         if (!root.hover) {
-            root.dismiss();
+            root.quiet = false;
+            root.clear();
         }
     }
 
     Timer {
         interval: 500ms;
-        running: root.hover && root.text != "" && Tip.text != root.text;
+        running: root.hover && !root.quiet && root.text != "" && Tip.text != root.text;
         triggered => {
             Tip.x = root.at-x;
             Tip.y = root.at-y;

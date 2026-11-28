@@ -125,9 +125,7 @@ fn tree_icon(glyph: char) -> i32 {
     }
 }
 
-/// `editable` is whether the panel these rows belong to is the one showing: the editor of a
-/// panel that is not would take the focus and lose it at once.
-fn tree_rows(rows: &[TreeRowView], editable: bool) -> Vec<ui::TreeRow> {
+fn tree_rows(rows: &[TreeRowView]) -> Vec<ui::TreeRow> {
     let row = |r: &TreeRowView| ui::TreeRow {
         depth: i32::from(r.depth),
         label: r.label.as_str().into(),
@@ -137,7 +135,7 @@ fn tree_rows(rows: &[TreeRowView], editable: bool) -> Vec<ui::TreeRow> {
         expandable: r.expandable,
         expanded: r.expanded,
         selected: r.selected,
-        editing: editable && r.editing.is_some(),
+        editing: r.editing.is_some(),
         edit_text: r.editing.as_deref().unwrap_or_default().into(),
     };
     rows.iter().map(row).collect()
@@ -271,13 +269,11 @@ impl Bridge {
         if width > 0.0 && old.map(|o| o.side_columns.0) != Some(width) {
             ui.set_side_width(width);
         }
-        let rows = (view.side, &view.tree.rows, &view.favorites);
-        if old.map(|o| (o.side, &o.tree.rows, &o.favorites)) != Some(rows) {
-            let tree = view.side == Some(SidePanel::Tree);
-            put(&self.tree, tree_rows(&view.tree.rows, tree));
+        let rows = (&view.tree.rows, &view.favorites);
+        if old.map(|o| (&o.tree.rows, &o.favorites)) != Some(rows) {
+            put(&self.tree, tree_rows(&view.tree.rows));
             ui.set_tree_selected(selected(&view.tree.rows));
-            let favorites = view.side == Some(SidePanel::Favorites);
-            put(&self.favorites, tree_rows(&view.favorites, favorites));
+            put(&self.favorites, tree_rows(&view.favorites));
             ui.set_favorite_selected(selected(&view.favorites));
         }
     }

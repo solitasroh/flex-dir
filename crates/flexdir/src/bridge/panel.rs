@@ -76,12 +76,13 @@ fn item(index: usize, row: &SettingRowView, from: PanelRow) -> ui::SettingItem {
             item.checked = *checked;
         }
         SettingRowView::Text {
+            key,
             text,
             enabled,
             error,
-            ..
         } => {
             item.kind = ui::SettingKind::Text;
+            item.key = (*key).into();
             item.text = text.as_str().into();
             item.enabled = *enabled;
             item.error = error.as_deref().unwrap_or_default().into();

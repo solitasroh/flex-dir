@@ -5,6 +5,7 @@ mod chrome;
 mod elements;
 mod input;
 mod panes;
+mod scene;
 mod screen;
 mod shots;
 #[cfg(windows)]
