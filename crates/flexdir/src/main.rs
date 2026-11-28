@@ -198,7 +198,7 @@ mod app {
 
     /// The tray icon: a double click opens the window, the right button shows the core's
     /// tray menu. The icon stays up until the process has finished ending.
-    fn tray(host: &Host, rt: &Rc<Runtime>) -> Rc<RefCell<Option<Tray>>> {
+    fn tray_icon(host: &Host, rt: &Rc<Runtime>) -> Rc<RefCell<Option<Tray>>> {
         let weak = Rc::downgrade(rt);
         let made = Tray::create(ICON, move |event| {
             let Some(rt) = weak.upgrade() else {
@@ -268,7 +268,7 @@ mod app {
         let lifetime = Cancel::new();
         let serving = serve(primary, &lifetime);
         quit_when_signalled(&lifetime);
-        let tray = tray(&host, &rt);
+        let tray = tray_icon(&host, &rt);
         if let Some(elapsed) = since_process_start() {
             exec.record_perf(PerfPoint::ColdStart, elapsed);
         }

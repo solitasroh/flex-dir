@@ -437,7 +437,10 @@ mod os {
                     let found = host.ui.upgrade().and_then(|ui| handle(ui.window()));
                     if let Some(hwnd) = found {
                         host.look.stop();
-                        host.attach(hwnd);
+                        // Found again after a hide, the same window is attached already.
+                        if host.hwnd.get() != Some(hwnd) {
+                            host.attach(hwnd);
+                        }
                         host.came_up(hwnd, true, asked);
                     }
                 });
