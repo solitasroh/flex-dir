@@ -3,16 +3,28 @@
 //! `SHGetFileInfo`, `IFileOperation`, `IContextMenu`, `ShellExecuteEx` and `IShellLink` need
 //! an STA; std threads are not one until they say so. The worker count is behavior (four
 //! thumbnails at once, one file operation per pane), so callers pick it, not this module.
+//!
+//! An apartment's thread owes its objects a message loop for as long as they live, and
+//! they outlive the job that made them: files the shell's `copy` verb put on the clipboard
+//! are rendered when someone pastes, by a message sent to a window of this thread, and a
+//! call from another apartment arrives the same way. So a worker waiting for its next job
+//! runs its thread's messages meanwhile, as a .NET STA thread does in a blocking wait.
 use std::num::NonZeroUsize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Threading::{CreateSemaphoreW, ReleaseSemaphore, INFINITE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, MsgWaitForMultipleObjectsEx, PeekMessageW, TranslateMessage, MSG,
+    MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
+};
 
-use crate::{Cancel, Failure, Halt};
+use crate::{Cancel, Failure, Halt, Handle};
 
 const NOT_STA: &str = "shell 워커가 STA 로 초기화되지 않았다. SHGetFileInfo·IFileOperation·IContextMenu 는 STA 를 요구한다.";
 
@@ -28,7 +40,60 @@ type Job = Box<dyn FnOnce(bool) + Send>;
 
 pub struct StaPool {
     queue: Mutex<Option<Sender<Job>>>,
+    ready: Arc<Ready>,
     workers: Mutex<Vec<Worker>>,
+}
+
+/// A semaphore that counts what there is to wake for: one per queued job and, once the
+/// queue has closed, one per worker. The channel's own wait would not do: a worker waits
+/// for this together with its thread's messages.
+struct Ready(Handle);
+
+// SAFETY: a semaphore handle may be waited on and released from any thread.
+unsafe impl Send for Ready {}
+// SAFETY: as above.
+unsafe impl Sync for Ready {}
+
+impl Ready {
+    fn new() -> Ready {
+        // SAFETY: no name and no security attributes; the handle closes with `Handle`.
+        let semaphore = unsafe { CreateSemaphoreW(None, 0, i32::MAX, None) };
+        Ready(Handle(semaphore.expect("create the STA queue's semaphore")))
+    }
+
+    fn add(&self, count: usize) {
+        if count > 0 {
+            // SAFETY: our own open handle.
+            let _ = unsafe { ReleaseSemaphore(self.0 .0, count as i32, None) };
+        }
+    }
+
+    /// Takes one count, running the calling thread's messages until there is one.
+    fn take(&self) {
+        const MESSAGES: u32 = WAIT_OBJECT_0.0 + 1;
+        loop {
+            // SAFETY: one open handle; the call takes nothing else of ours.
+            let woke = unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    Some(&[self.0 .0]),
+                    INFINITE,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                )
+            };
+            if woke.0 != MESSAGES {
+                return;
+            }
+            let mut msg = MSG::default();
+            // SAFETY: a local message structure; the messages are this thread's own.
+            unsafe {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+    }
 }
 
 struct Worker {
@@ -54,19 +119,21 @@ impl StaPool {
         assert!(!tag.trim().is_empty(), "an STA pool needs a tag");
         let (queue, jobs) = mpsc::channel::<Job>();
         let jobs = Arc::new(Mutex::new(jobs));
+        let ready = Arc::new(Ready::new());
         let workers = (0..threads.get())
             .map(|i| {
-                let jobs = jobs.clone();
+                let (jobs, ready) = (jobs.clone(), ready.clone());
                 let (signal, done) = mpsc::channel();
                 let handle = std::thread::Builder::new()
                     .name(format!("flex-dir shell {tag} {i}"))
-                    .spawn(move || drain(&jobs, signal))
+                    .spawn(move || drain(&jobs, &ready, signal))
                     .expect("spawn an STA worker");
                 Worker { handle, done }
             })
             .collect();
         StaPool {
             queue: Mutex::new(Some(queue)),
+            ready,
             workers: Mutex::new(workers),
         }
     }
@@ -89,11 +156,13 @@ impl StaPool {
             };
             let _ = reply.send(outcome);
         });
-        lock(&self.queue)
+        let queue = lock(&self.queue);
+        queue
             .as_ref()
             .ok_or(Closed)?
             .send(job)
             .map_err(|_| Closed)?;
+        self.ready.add(1);
         Ok(Ticket { answer, cancel })
     }
 
@@ -102,6 +171,8 @@ impl StaPool {
     pub fn shutdown(&self) {
         drop(lock(&self.queue).take());
         let workers = std::mem::take(&mut *lock(&self.workers));
+        // Each worker wakes once more, finds the queue closed and empty, and ends.
+        self.ready.add(workers.len());
         for w in workers {
             if let Err(RecvTimeoutError::Disconnected) = w.done.recv_timeout(JOIN) {
                 let _ = w.handle.join();
@@ -133,14 +204,16 @@ impl<T> Ticket<T> {
     }
 }
 
-fn drain(jobs: &Mutex<Receiver<Job>>, _done: Sender<()>) {
+fn drain(jobs: &Mutex<Receiver<Job>>, ready: &Ready, _done: Sender<()>) {
     // SAFETY: first COM call on a thread this module owns, balanced below.
     let sta = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     loop {
-        let job = lock(jobs).recv();
-        match job {
+        ready.take();
+        let next = lock(jobs).try_recv();
+        match next {
             Ok(job) => job(sta),
-            Err(_) => break,
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => break,
         }
     }
     if sta {
