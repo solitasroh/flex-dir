@@ -147,6 +147,12 @@ pub struct Viewport {
     pub offset: (f32, f32),
 }
 
+/// Whether a reported item-area size may replace the viewport. A hidden pane reports 0×0;
+/// taking it would collapse the per-line count and clear the visible window.
+pub fn viewport_usable((w, h): (f32, f32)) -> bool {
+    w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0
+}
+
 /// Derived per (mode, viewport, slots): how many cells per line and the content size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grid {
@@ -483,12 +489,7 @@ pub fn reveal(g: &Grid, viewport: &Viewport, i: usize) -> (f32, f32) {
 }
 
 /// Offset after the list changed under the viewport (merge path, spec 03 §5): the current
-/// offset, clamped to the new content. `g` is the grid after the change.
-///
-/// C# keeps scroll by sending item notifications instead of a reset, and WPF item scrolling
-/// keeps the offset as an item index; pitches do not change with the list, so that is the same
-/// pixel offset here (grouped Details drifts by the header height difference per header that
-/// appears above). `_ops` is what a rule that follows the first visible entry would read.
+/// offset, clamped to the content of `g`, the grid after the change. This rule reads no `_ops`.
 pub fn anchor_after(_ops: &[ListOp], g: &Grid, viewport: &Viewport) -> (f32, f32) {
     g.clamp(viewport, viewport.offset)
 }

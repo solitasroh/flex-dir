@@ -1,8 +1,8 @@
 //! Spec 03 §9.1: keyboard focus destinations, over navigable items (collapsed groups left out
 //! by the caller). Items are a00, a01, … in name order, so index i is a0i.
 //!
-//! The Shift and Ctrl rows (range selection, focus only) are selection rules in
-//! `update::input`, not destinations: not here.
+//! The Shift and Ctrl rows move focus like a plain key; only their destination is here. What
+//! they do to the selection (range from the anchor, or nothing) is `update::input`.
 use flexdir_core::viewmode::{grid, step, Move, ViewMode, Viewport};
 
 use Move::{Down, End, Home, Left, PageDown, PageUp, Right, Up};
@@ -36,6 +36,10 @@ const CASES: &[Row] = &[
     (Tiles, (700.0, 400.0), 25, Some(0), &[PageDown, PageUp], &[18, 0]),
     (LargeIcons, (496.0, 300.0), 25, Some(0), &[PageDown, PageUp], &[8, 0]),
     (Details, (400.0, 240.0), 8, Some(0), &[PageDown], &[7]),
+    // Shift+↓ ↓, Shift+↓ in three tile columns, Ctrl+↓: destinations only
+    (Details, (400.0, 240.0), 8, Some(0), &[Down, Down], &[1, 2]),
+    (Tiles, (700.0, 400.0), 8, Some(0), &[Down], &[3]),
+    (Details, (400.0, 240.0), 8, Some(0), &[Down], &[1]),
     // derived from the §9.1 formula table
     (Details, (400.0, 240.0), 8, Some(0), &[Up], &[0]),
     (Details, (400.0, 240.0), 8, Some(7), &[Down], &[7]),

@@ -4,7 +4,8 @@
 //! Click hits use the item without its margin: the C# item `Border` is the hit-testable
 //! element (MainWindow.xaml:968-1025), so a click in a margin is an empty-space click.
 use flexdir_core::viewmode::{
-    cell_rect, grid, hit_test, visible_window, Point, Rect, ViewMode, Viewport, GROUP_HEADER_HEIGHT,
+    cell_rect, grid, hit_test, viewport_usable, visible_window, Point, Rect, ViewMode, Viewport,
+    GROUP_HEADER_HEIGHT,
 };
 
 use ViewMode::{Details, LargeIcons, List, Tiles};
@@ -17,6 +18,25 @@ fn vp(w: f32, h: f32, y: f32) -> Viewport {
 }
 const fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect { x, y, w, h }
+}
+
+/// (reported item-area size, may replace the viewport). ViewportSyncTests.cs:21-38.
+#[rustfmt::skip]
+const USABLE: &[((f32, f32), bool)] = &[
+    ((1000.0, 600.0), true),
+    ((0.5, 0.5), true),
+    ((0.0, 600.0), false),
+    ((1000.0, 0.0), false),
+    ((-1.0, 600.0), false),
+    ((f32::NAN, 600.0), false),
+    ((1000.0, f32::INFINITY), false),
+];
+
+#[test]
+fn s05_10_only_a_usable_size_is_taken() {
+    for &(size, expected) in USABLE {
+        assert_eq!(viewport_usable(size), expected, "size {size:?}");
+    }
 }
 
 const TILE: f32 = 700.0 / 3.0;
