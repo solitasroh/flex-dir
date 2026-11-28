@@ -198,26 +198,243 @@ pub trait TimeZone {
 
 /// Culture data the .NET formatters used: separators and short date/time patterns.
 /// Read once from the OS by the platform crate (open question: ICU vs NLS values).
+/// Digit groups are always three wide; month and day names are not carried.
 #[derive(Clone, Debug)]
 pub struct Culture {
     pub group_separator: String,
     pub decimal_separator: String,
+    /// What `/` in a date pattern stands for.
+    pub date_separator: String,
+    /// What `:` in a time pattern stands for.
+    pub time_separator: String,
     pub short_date: String,
     pub short_time: String,
     pub am: String,
     pub pm: String,
 }
 
+const TICKS_PER_SECOND: i64 = 10_000_000;
+const TICKS_PER_DAY: i64 = 86_400 * TICKS_PER_SECOND;
+/// 0001-01-01 (tick 0) counted from 1970-01-01.
+const DAYS_BEFORE_UNIX: i64 = 719_162;
+
+/// UTC ticks moved into the zone's wall clock, as .NET `TimeZoneInfo.ConvertTime` does.
+fn local_ticks(t: UtcTicks, tz: &dyn TimeZone) -> i64 {
+    t.0 + i64::from(tz.offset_minutes_at(t)) * 60 * TICKS_PER_SECOND
+}
+
+/// Proleptic Gregorian date of a day number (day 0 = 0001-01-01).
+fn civil(day: i64) -> (i64, u32, u32) {
+    let z = day - DAYS_BEFORE_UNIX + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
 pub mod format {
-    use super::{Culture, TimeZone, UtcTicks};
-    pub fn size(_bytes: i64, _is_dir: bool, _c: &Culture) -> String {
-        todo!("1024-based, KB ceiling, MB/GB 1 decimal away-from-zero (spec 01 §8.1)")
+    use super::{civil, local_ticks, Culture, TimeZone, UtcTicks, TICKS_PER_DAY, TICKS_PER_SECOND};
+
+    const KB: i64 = 1024;
+    const MB: i64 = KB * 1024;
+    const GB: i64 = MB * 1024;
+
+    /// .NET `N0` with three-wide groups.
+    fn grouped(n: u64, c: &Culture) -> String {
+        let digits = n.to_string();
+        let mut out = String::new();
+        for (i, ch) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                out.push_str(&c.group_separator);
+            }
+            out.push(ch);
+        }
+        out
     }
-    pub fn modified(_t: Option<UtcTicks>, _tz: &dyn TimeZone, _c: &Culture) -> String {
-        todo!("short date + ' ' + short time, empty when unknown (spec 01 §8.2)")
+
+    /// 1024-based like Explorer. Below 1 MiB the KB count rounds up, so a 1-byte file is not
+    /// `0 KB` like an empty one. MB/GB round to one decimal, half away from zero, in exact
+    /// integers; the unit is picked before rounding, hence `1,024.0 MB`. Folders are blank.
+    /// A negative size is a broken computation upstream and panics.
+    pub fn size(bytes: i64, is_dir: bool, c: &Culture) -> String {
+        if is_dir {
+            return String::new();
+        }
+        assert!(bytes >= 0, "negative size {bytes}");
+        if bytes < MB {
+            return format!("{} KB", grouped(((bytes + KB - 1) / KB) as u64, c));
+        }
+        let (unit, suffix) = if bytes < GB { (MB, "MB") } else { (GB, "GB") };
+        let unit = i128::from(unit);
+        let tenths = (i128::from(bytes) * 20 + unit) / (2 * unit);
+        format!(
+            "{}{}{} {suffix}",
+            grouped((tenths / 10) as u64, c),
+            c.decimal_separator,
+            tenths % 10
+        )
     }
-    pub fn count(_n: u64, _c: &Culture) -> String {
-        todo!("N0")
+
+    /// Short date, one space, short time; never .NET's `g` (seconds and designators would
+    /// not fit the column). Unknown is blank, not `0001-01-01`.
+    pub fn modified(t: Option<UtcTicks>, tz: &dyn TimeZone, c: &Culture) -> String {
+        let Some(t) = t else {
+            return String::new();
+        };
+        let at = WallClock::new(local_ticks(t, tz));
+        let mut out = String::new();
+        render(&c.short_date, &at, c, &mut out);
+        out.push(' ');
+        render(&c.short_time, &at, c, &mut out);
+        out
+    }
+
+    pub fn count(n: u64, c: &Culture) -> String {
+        grouped(n, c)
+    }
+
+    /// The one status-line separator (U+00B7 with spaces, spec 01 §0.2).
+    const DOT: &str = " \u{00B7} ";
+
+    pub const EMPTY_FOLDER: &str = "빈 폴더";
+
+    /// Zero is `항목 0개` too; choosing `EMPTY_FOLDER` is the caller's call.
+    pub fn items(n: u64, c: &Culture) -> String {
+        format!("항목 {}개", grouped(n, c))
+    }
+
+    /// Nothing selected reads as the item count. Sizes go through `size`, so the bar never
+    /// mixes 1024-based and SI units.
+    pub fn selection(total: u64, selected: u64, selected_bytes: i64, c: &Culture) -> String {
+        if selected == 0 {
+            return items(total, c);
+        }
+        format!(
+            "{}개 중 {}개 선택{DOT}{}",
+            grouped(total, c),
+            grouped(selected, c),
+            size(selected_bytes, false, c)
+        )
+    }
+
+    /// Differs from `items` so a partial count does not read as final (U+2026).
+    pub fn reading(so_far: u64, c: &Culture) -> String {
+        format!("항목 {}개 읽는 중\u{2026}", grouped(so_far, c))
+    }
+
+    pub fn free_space(bytes: i64, c: &Culture) -> String {
+        format!("여유 공간 {}", size(bytes, false, c))
+    }
+
+    struct WallClock {
+        year: i64,
+        month: u32,
+        day: u32,
+        hour: u32,
+        minute: u32,
+        second: u32,
+    }
+
+    impl WallClock {
+        fn new(ticks: i64) -> WallClock {
+            let (year, month, day) = civil(ticks.div_euclid(TICKS_PER_DAY));
+            let secs = ticks.rem_euclid(TICKS_PER_DAY) / TICKS_PER_SECOND;
+            WallClock {
+                year,
+                month,
+                day,
+                hour: (secs / 3600) as u32,
+                minute: (secs / 60 % 60) as u32,
+                second: (secs % 60) as u32,
+            }
+        }
+    }
+
+    fn digits(out: &mut String, value: i64, width: usize) {
+        out.push_str(&format!("{value:0width$}"));
+    }
+
+    /// The .NET custom date/time specifiers short patterns use. Name tokens (`MMM`, `ddd`),
+    /// fractions, era and offset have no culture data here and are copied as written.
+    fn render(pattern: &str, at: &WallClock, c: &Culture, out: &mut String) {
+        let p: Vec<char> = pattern.chars().collect();
+        let mut i = 0;
+        while i < p.len() {
+            let ch = p[i];
+            let run = p[i..].iter().take_while(|&&x| x == ch).count();
+            i += match ch {
+                'd' | 'M' | 'y' | 'h' | 'H' | 'm' | 's' | 't' => {
+                    field(ch, run, at, c, out);
+                    run
+                }
+                '/' => {
+                    out.push_str(&c.date_separator);
+                    1
+                }
+                ':' => {
+                    out.push_str(&c.time_separator);
+                    1
+                }
+                '\'' | '"' => quoted(&p[i + 1..], ch, out) + 1,
+                '%' => match p.get(i + 1) {
+                    Some(&next) => {
+                        render(&next.to_string(), at, c, out);
+                        2
+                    }
+                    None => 1,
+                },
+                '\\' => {
+                    if let Some(&next) = p.get(i + 1) {
+                        out.push(next);
+                    }
+                    2
+                }
+                _ => {
+                    out.push(ch);
+                    1
+                }
+            };
+        }
+    }
+
+    /// Copies up to the closing quote (a backslash escapes); returns the units consumed.
+    fn quoted(rest: &[char], quote: char, out: &mut String) -> usize {
+        let mut i = 0;
+        while i < rest.len() && rest[i] != quote {
+            if rest[i] == '\\' && i + 1 < rest.len() {
+                i += 1;
+            }
+            out.push(rest[i]);
+            i += 1;
+        }
+        (i + 1).min(rest.len())
+    }
+
+    fn field(ch: char, run: usize, at: &WallClock, c: &Culture, out: &mut String) {
+        let two = run.min(2);
+        match ch {
+            'd' | 'M' if run > 2 => out.extend(std::iter::repeat_n(ch, run)),
+            'd' => digits(out, at.day.into(), two),
+            'M' => digits(out, at.month.into(), two),
+            'y' if run <= 2 => digits(out, at.year.rem_euclid(100), run),
+            'y' => digits(out, at.year, run),
+            'h' => digits(out, ((at.hour + 11) % 12 + 1).into(), two),
+            'H' => digits(out, at.hour.into(), two),
+            'm' => digits(out, at.minute.into(), two),
+            's' => digits(out, at.second.into(), two),
+            _ => {
+                let designator = if at.hour < 12 { &c.am } else { &c.pm };
+                if run == 1 {
+                    out.extend(designator.chars().next());
+                } else {
+                    out.push_str(designator);
+                }
+            }
+        }
     }
 }
 
