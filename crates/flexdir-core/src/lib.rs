@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod item;
+pub mod layout;
 pub mod location;
 pub mod policy;
 pub mod sort;
