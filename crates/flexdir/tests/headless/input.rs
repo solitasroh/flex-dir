@@ -622,6 +622,63 @@ fn a_group_header_click_folds_its_group() {
     assert_eq!(s.all("group").len(), 2, "its header stays");
 }
 
+#[test]
+fn a_button_shows_its_tooltip_after_the_pointer_rests_on_it() {
+    let s = letters();
+    let button = s.by_id("nav-up");
+    let (at, size) = (button.absolute_position(), button.size());
+    let over = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    s.mouse_move(over);
+    assert!(s.all("tooltip").is_empty(), "not at once");
+    for _ in 0..40 {
+        tick();
+    }
+    assert_eq!(s.label("tooltip"), "상위 폴더 (Alt+↑)");
+
+    s.mouse_move(s.in_items(300.0, 300.0));
+    assert!(s.all("tooltip").is_empty());
+}
+
+#[test]
+fn the_mouse_back_button_over_the_list_goes_back() {
+    let s = screen();
+    s.open("C:\\a", vec![dir("b")]);
+    s.open("C:\\a\\b", vec![file("in-b.txt", 1)]);
+    let at = s.in_items(300.0, 300.0);
+    s.mouse_down(at, PointerEventButton::Back);
+    s.mouse_up(at, PointerEventButton::Back);
+    s.serve(vec![dir("b")]);
+    assert_eq!(s.label("tab"), "a");
+}
+
+#[test]
+fn dragging_a_selected_row_past_the_threshold_hands_its_path_to_the_os_drag() {
+    let s = letters();
+    let dragged = Rc::new(RefCell::new(Vec::new()));
+    let seen = dragged.clone();
+    s.rt.bridge().set_drag_host(move |paths| {
+        let shown = paths.iter().map(|p| display(p.display().units()));
+        seen.borrow_mut().push(shown.collect::<Vec<_>>());
+    });
+    s.click_row("beta.txt", &[], LEFT);
+    s.wait(1_000);
+
+    let row = s.row("beta.txt");
+    let (at, size) = (row.absolute_position(), row.size());
+    let from = slint::LogicalPosition::new(at.x + 40.0, at.y + size.height / 2.0);
+    s.mouse_down(from, LEFT);
+    s.mouse_move(slint::LogicalPosition::new(from.x + 3.0, from.y));
+    assert!(dragged.borrow().is_empty(), "inside the drag distance");
+    s.mouse_move(slint::LogicalPosition::new(from.x + 12.0, from.y));
+    assert_eq!(*dragged.borrow(), [names(&["C:\\work\\beta.txt"])]);
+
+    // The OS loop ate the release; the next plain click still works as one.
+    s.wait(1_000);
+    s.click_row("gamma.txt", &[], LEFT);
+    assert_eq!(s.selected(), ["gamma.txt"]);
+    assert_eq!(dragged.borrow().len(), 1);
+}
+
 /// The colour the window paints at a point of the item area's viewport.
 fn painted(s: &Screen, x: f32, y: f32) -> (u8, u8, u8) {
     let at = s.in_items(x, y);

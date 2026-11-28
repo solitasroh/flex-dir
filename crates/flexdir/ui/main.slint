@@ -206,6 +206,9 @@ export component Main inherits Window {
         background: Theme.side;
 
         tip := Text {
+            accessible-id: "tooltip";
+            accessible-role: text;
+            accessible-label: Tip.text;
             text: Tip.text;
             color: Theme.text;
             vertical-alignment: center;
