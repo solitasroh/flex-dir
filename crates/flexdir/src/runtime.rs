@@ -9,16 +9,20 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use flexdir_core::effect::Effect;
+use flexdir_core::effect::{Effect, UiAction};
 use flexdir_core::item::{Culture, TimeZone, UtcTicks};
 use flexdir_core::location::Location;
 use flexdir_core::msg::{Life, Msg};
 use flexdir_core::state::App;
 use flexdir_core::update::{self, Env};
-use flexdir_core::view;
+use flexdir_core::view::{self, AppView};
 
 use crate::bridge::Bridge;
-use crate::panics::guarded;
+use crate::panics::{self, located};
+
+/// Takes a UI action before the screen does, with the projection the screen was just given;
+/// what it hands back goes on to the screen.
+type Host = Rc<dyn Fn(UiAction, &AppView) -> Option<UiAction>>;
 
 /// One wake handles this much; the rest waits for the next turn of the event loop so input
 /// is not starved by a long run of replies.
@@ -49,6 +53,7 @@ pub struct Runtime {
     machine: Machine,
     bridge: Rc<Bridge>,
     submit: Box<dyn Fn(Effect)>,
+    host: RefCell<Option<Host>>,
     next_wake: slint::Timer,
     me: Weak<Runtime>,
 }
@@ -60,6 +65,7 @@ impl Runtime {
         bridge: Rc<Bridge>,
         submit: impl Fn(Effect) + 'static,
     ) -> Rc<Runtime> {
+        panics::remember_where();
         Rc::new_cyclic(|me| Runtime {
             app: RefCell::new(app),
             inbox: RefCell::new(VecDeque::new()),
@@ -67,6 +73,7 @@ impl Runtime {
             machine,
             bridge,
             submit: Box::new(submit),
+            host: RefCell::new(None),
             next_wake: slint::Timer::default(),
             me: me.clone(),
         })
@@ -74,6 +81,12 @@ impl Runtime {
 
     pub fn bridge(&self) -> &Rc<Bridge> {
         &self.bridge
+    }
+
+    /// The OS window's side of the UI actions: showing, hiding and placing the window, the
+    /// tray menu, the fatal exit. The screen itself knows none of them.
+    pub fn set_host(&self, host: impl Fn(UiAction, &AppView) -> Option<UiAction> + 'static) {
+        *self.host.borrow_mut() = Some(Rc::new(host));
     }
 
     pub fn dispatch(&self, msg: Msg) {
@@ -114,8 +127,15 @@ impl Runtime {
             }
             let projected = view::project(&self.app.borrow());
             self.bridge.sync(&projected);
+            let host = self.host.borrow().clone();
             for action in actions {
-                self.bridge.run(action);
+                let left = match &host {
+                    Some(host) => host(action, &projected),
+                    None => Some(action),
+                };
+                if let Some(action) = left {
+                    self.bridge.run(action);
+                }
             }
             if self.inbox.borrow().is_empty() {
                 break;
@@ -154,7 +174,7 @@ impl Runtime {
             state_folder: m.state_folder.clone(),
             version: env!("CARGO_PKG_VERSION"),
         };
-        match guarded(|| update::step(&mut self.app.borrow_mut(), msg, &env)) {
+        match located(|| update::step(&mut self.app.borrow_mut(), msg, &env)) {
             Ok(effects) => effects,
             // A crash rule that itself panics must not feed itself.
             Err(what) if reporting_panic => {
