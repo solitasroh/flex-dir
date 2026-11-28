@@ -24,6 +24,14 @@ pub(crate) fn object_of(v: &Value) -> Result<Option<&[Member]>, Malformed> {
     }
 }
 
+pub(crate) fn array_of(v: &Value) -> Result<Option<&[Value]>, Malformed> {
+    match v {
+        Value::Array(a) => Ok(Some(a)),
+        Value::Null => Ok(None),
+        _ => Err(Malformed),
+    }
+}
+
 /// A .NET string cannot come from an escaped unpaired surrogate: STJ fails the read.
 pub(crate) fn text_of(v: &Value) -> Result<Option<&[u16]>, Malformed> {
     match v {

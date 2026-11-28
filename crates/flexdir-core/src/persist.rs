@@ -7,8 +7,10 @@
 pub(crate) mod fields;
 pub mod json;
 
+mod favorites;
 mod settings;
 
+pub use favorites::{decode_favorites, encode_favorites};
 pub use settings::{decode_settings, encode_settings};
 
 #[derive(Clone, Debug, PartialEq)]
