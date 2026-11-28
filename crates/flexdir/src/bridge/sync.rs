@@ -6,6 +6,7 @@ use std::rc::Rc;
 use flexdir_core::command::{self, BarItem, Command, MenuId, TOOLBAR};
 use flexdir_core::layout::{TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use flexdir_core::msg::{Input, Msg};
+use flexdir_core::policy;
 use flexdir_core::state::SidePanel;
 use flexdir_core::update::settings::update_bar_text;
 use flexdir_core::view::{
@@ -281,12 +282,13 @@ impl Bridge {
         }
     }
 
-    /// An editor that closed leaves the keyboard nowhere: the list or the tree it sat in
-    /// takes it, unless focus already went somewhere on its own.
+    /// An editor that closed leaves the keyboard nowhere: the tree a favorite's label sat in
+    /// takes it, unless focus already went somewhere on its own. Whether a tab's title
+    /// editor gives it to the list is the core's decision.
     fn return_focus(&self, was: (bool, bool), now: (bool, bool)) {
         let ui = &self.ui;
         let free = || ui.get_focus_zone() == ui::FocusZone::Other;
-        if was.0 && !now.0 && free() {
+        if was.0 && !now.0 && free() && policy::closed_tab_title_editor_focuses_list() {
             if let Some(place) = self.active_place() {
                 ui.invoke_focus_list(place as i32);
             }

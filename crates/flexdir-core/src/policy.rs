@@ -121,6 +121,13 @@ pub fn pane_splitter_drag_measures_hidden_tree() -> bool {
     true
 }
 
+/// Spec 05 uncertain 7, 04 uncertain 14: whether the keyboard goes to the list when a tab's
+/// title editor closes. It does not: the editor sits in no list or tree, so there is nothing
+/// to hand the focus back to, and the keyboard is left with the window.
+pub fn closed_tab_title_editor_focuses_list() -> bool {
+    false
+}
+
 /// B-12 (spec 04 §8.4): whether pressing the tree node that is already selected sends the
 /// active pane there again. It does not: only a newly selected node navigates.
 pub fn reselecting_tree_node_navigates() -> bool {
