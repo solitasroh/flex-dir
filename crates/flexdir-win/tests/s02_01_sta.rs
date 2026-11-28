@@ -12,8 +12,14 @@ use std::time::{Duration, Instant};
 use flexdir_win::sta::{Closed, StaPool};
 use flexdir_win::{Cancel, Failure, Halt};
 use limit::within;
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CoGetApartmentType, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, SendMessageTimeoutW, HWND_MESSAGE, SMTO_NORMAL,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_NULL,
 };
 
 const SHORT: Duration = Duration::from_secs(10);
@@ -145,6 +151,66 @@ fn s02_1_a_running_job_cancelled_resolves_cancelled_at_once() {
         token.cancel();
         assert_eq!(t.wait(), Err(Halt::Cancelled));
         release.send(()).unwrap();
+    });
+}
+
+/// What a worker that put files on the clipboard owes afterwards: OLE renders them on
+/// request, and the request is a message sent to a window of that thread. So is a call into
+/// the apartment from another one.
+#[test]
+fn s02_1_an_idle_worker_answers_messages_sent_to_its_windows() {
+    within(SHORT, || {
+        let p = pool(1, "idle");
+        let made = p.run(Cancel::new(), || {
+            // SAFETY: a message-only window of a system class, made on the worker.
+            let window = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    PCWSTR::null(),
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    None,
+                    None,
+                )
+            };
+            window.map(|w| w.0 as isize)
+        });
+        let window = made
+            .unwrap()
+            .wait()
+            .unwrap()
+            .expect("a window on the worker");
+
+        // The worker is waiting for its next job now.
+        let mut result = 0usize;
+        // SAFETY: a message with no pointers; the result is a local.
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                HWND(window as *mut _),
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_NORMAL,
+                3_000,
+                Some(&mut result),
+            )
+        };
+
+        let closing = p.run(Cancel::new(), move || {
+            // SAFETY: the window is destroyed on the thread that made it.
+            unsafe { DestroyWindow(HWND(window as *mut _)) }.is_ok()
+        });
+        assert_eq!(closing.unwrap().wait(), Ok(true));
+        assert_ne!(
+            answered.0, 0,
+            "a message sent to the idle worker's window timed out"
+        );
     });
 }
 
