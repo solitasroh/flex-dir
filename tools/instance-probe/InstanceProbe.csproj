@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs the C# app's own SingleInstanceGate (linked, not copied) against the Rust
+       crates/flexdir-win instance module. Built against .NET 10, the SDK on this machine. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/FlexDir.Host/SingleInstance/SingleInstanceGate.cs" LinkBase="Host" />
+  </ItemGroup>
+
+</Project>
