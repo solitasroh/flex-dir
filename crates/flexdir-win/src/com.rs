@@ -1,7 +1,8 @@
 //! COM plumbing shared by the shell modules.
 use windows::Win32::System::Com::{
-    CoGetApartmentType, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA,
+    CoGetApartmentType, CoTaskMemFree, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA,
 };
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 
 use crate::Failure;
 
@@ -19,5 +20,17 @@ pub(crate) fn require_sta() -> Result<(), Failure> {
         Ok(())
     } else {
         Err(Failure::Other(NOT_STA.to_string()))
+    }
+}
+
+/// A shell-allocated item ID list, freed with `CoTaskMemFree` when dropped.
+pub(crate) struct Pidl(pub(crate) *mut ITEMIDLIST);
+
+impl Drop for Pidl {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the shell allocated it with the COM task allocator; freed exactly once.
+            unsafe { CoTaskMemFree(Some(self.0 as *const _)) };
+        }
     }
 }
