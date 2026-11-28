@@ -1221,6 +1221,7 @@ version = "0.9.4"
 dependencies = [
  "flexdir-core",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
