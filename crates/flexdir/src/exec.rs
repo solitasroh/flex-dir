@@ -115,8 +115,8 @@ impl Pools {
             StaPool::new(NonZeroUsize::new(threads).unwrap_or(NonZeroUsize::MIN), tag)
         };
         Pools {
-            type_names: pool(1, "type names"),
-            pictures: pool(4, "pictures"),
+            type_names: pool(1, "type-names"),
+            pictures: pool(4, "thumbnails"),
             file_ops: pool(2, "file operations"),
             clipboard: pool(1, "clipboard"),
             activation: pool(2, "activation"),
@@ -409,12 +409,7 @@ impl Exec {
                 }
                 Reply::End(Ok(()))
             }),
-            Job::ErrorRecord(entry) => self.store(key, move |dir| {
-                if let Some(dir) = dir {
-                    logs::error(dir, &entry);
-                }
-                Reply::End(Ok(()))
-            }),
+            Job::ErrorRecord(entry) => self.record_error(key, &entry),
             Job::UpdateCheck => self.launch(key, Cancelled::Nothing, {
                 let shared = self.shared.clone();
                 move |cancel, _| {
@@ -499,6 +494,20 @@ impl Exec {
             self.shared
                 .post_reply(key, failed("저장 작업자가 없습니다".into()));
         }
+    }
+
+    /// An `error.log` entry is on the disk before this returns, on the calling thread and
+    /// not through the queue: the process that survived a panic may not live to write it
+    /// later (spec 06 §11.2). Every entry is written from the UI thread, so none overlap.
+    fn record_error(&self, key: CancelKey, entry: &str) {
+        let Some((id, _)) = self.shared.register(key, true) else {
+            return;
+        };
+        if let Some(dir) = &self.shared.state_folder {
+            logs::error(dir, entry);
+        }
+        self.shared.forget(id);
+        self.shared.post_reply(key, Reply::End(Ok(())));
     }
 
     fn timer(&self, id: TimerId, after: Duration) {
@@ -821,6 +830,37 @@ mod tests {
         h.reply(key, body);
         assert!(h.view().status.error);
         assert!(!h.status().contains("읽는 중"), "{}", h.status());
+        assert!(exec.shutdown(LIMIT));
+    }
+
+    /// Spec 02 §0.2: the names a debugger shows.
+    #[test]
+    fn the_shells_apartments_have_the_names_of_the_spec() {
+        let (exec, _, _) = exec();
+        let sta = &exec.shared.sta;
+        #[rustfmt::skip]
+        let table = [
+            (&sta.type_names,     "flex-dir shell type-names ",      1),
+            (&sta.pictures,       "flex-dir shell thumbnails ",      4),
+            (&sta.file_ops,       "flex-dir shell file operations ", 2),
+            (&sta.clipboard,      "flex-dir shell clipboard ",       1),
+            (&sta.activation,     "flex-dir shell activation ",      2),
+            (&sta.menus,          "flex-dir shell context menu ",    1),
+            (&sta.network_places, "flex-dir shell network places ",  1),
+        ];
+        for (pool, prefix, size) in table {
+            let named = pool.run(flexdir_win::Cancel::new(), || {
+                std::thread::current().name().map(str::to_owned)
+            });
+            let name = named.expect("open").wait().expect("ran").expect("named");
+            let index = name
+                .strip_prefix(prefix)
+                .and_then(|i| i.parse::<usize>().ok());
+            assert!(
+                index.is_some_and(|i| i < size),
+                "{name} is not {prefix}0..{size}"
+            );
+        }
         assert!(exec.shutdown(LIMIT));
     }
 

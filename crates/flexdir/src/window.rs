@@ -39,7 +39,7 @@ mod os {
 
     /// How often the native window is looked for until it exists.
     const LOOK_AGAIN: Duration = Duration::from_millis(10);
-    /// How long the session's end and the fatal exit wait for the state files.
+    /// How long the session's end waits for the state files.
     const SAVE_LIMIT: Duration = Duration::from_secs(5);
     /// The exit code of a process the crash rule gave up on.
     const FATAL_EXIT: i32 = 3;
@@ -524,11 +524,9 @@ mod os {
             }
         }
 
-        /// The crash rule gave up. The entries asked for before this one are let onto the
-        /// disk first, so the file stays in order; then this one, synchronously, because
-        /// nothing after the exit would write it.
+        /// The crash rule gave up. Its entry is written here, synchronously, because nothing
+        /// after the exit would write it.
         fn fatal(&self, entry: &str) {
-            self.exec.wait_saved(SAVE_LIMIT);
             if let Some(dir) = &self.state_folder {
                 logs::error(dir, entry);
             }

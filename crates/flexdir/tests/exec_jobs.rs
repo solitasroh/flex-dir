@@ -505,6 +505,24 @@ fn a_day_gets_one_usage_line_however_often_it_is_recorded() {
     assert_eq!(&last[..10], today);
 }
 
+/// Spec 06 §11.2: a survived panic's entry is written before its handler returns, because
+/// the process may not live to write it later.
+#[test]
+fn an_error_entry_is_on_the_disk_when_the_request_returns() {
+    let state = TempDir::new("error-now");
+    let rig = rig(Some(&state.0));
+    // The state files' queue is busy for a while.
+    let line = "2026-08-05T09:00:00+09:00\tFirstItem\t1\t150\tok\r\n";
+    for _ in 0..400 {
+        rig.submit(Slot::Store, Job::PerfRecord(line.into()));
+    }
+    let entry = "2026-08-11T14:23:11+09:00\trecovered\tboom\r\n\r\n";
+    rig.submit(Slot::Store, Job::ErrorRecord(entry.into()));
+    let at_return = std::fs::read_to_string(state.0.join("error.log")).unwrap_or_default();
+    assert_eq!(at_return, entry);
+    rig.close();
+}
+
 #[test]
 fn log_entries_are_appended_as_given_and_in_the_order_asked() {
     let state = TempDir::new("logs");
