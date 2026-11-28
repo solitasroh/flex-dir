@@ -222,11 +222,14 @@ export component Main inherits Window {
     property <length> top: round(clamp(root.row-dragging ? root.row-drag : root.row-room * root.row-ratio, root.row-least, root.row-room - root.row-least) / 1px) * 1px;
     property <length> cy: root.top + Theme.splitter / 2;
 
-    // The side panel's width while its splitter is dragged; it has no least width.
+    // The side panel's width while its splitter is dragged. It has no least width of its
+    // own, and stops where the pane area would fall under its two columns' least.
     property <bool> side-dragging;
     property <length> side-drag;
     property <length> side-grab;
-    property <length> side-now: root.side == 0 ? 0px : root.side-dragging ? clamp(root.side-drag, 0px, max(0px, body.width - Theme.activity-width - Theme.splitter)) : root.side-width;
+    property <length> panes-least: 2 * Theme.pane-min-width + Theme.splitter;
+    property <length> side-most: max(0px, body.width - Theme.activity-width - Theme.splitter - root.panes-least);
+    property <length> side-now: root.side == 0 ? 0px : root.side-dragging ? clamp(root.side-drag, 0px, root.side-most) : root.side-width;
     // Where the side panel and the panes meet.
     property <length> bx: root.side == 0 ? 0px : root.side-now + Theme.splitter / 2;
 
