@@ -36,8 +36,9 @@ fn s05_05_a_drag_starts_beyond_the_threshold() {
 /// device pixels divided by the display scale.
 #[test]
 fn s05_05_the_system_distance_becomes_logical_units() {
+    type Row = ((i32, i32), f32, (f32, f32));
     #[rustfmt::skip]
-    const CASES: &[((i32, i32), f32, (f32, f32))] = &[
+    const CASES: &[Row] = &[
         ((4, 4), 1.0,  (4.0, 4.0)),
         ((4, 4), 1.25, (3.2, 3.2)),
         ((6, 6), 1.5,  (4.0, 4.0)),

@@ -261,11 +261,19 @@ fn opening_another_folder_mid_listing_shows_only_the_second() {
     let big = TempDir::with_files("first", "a", 3000);
     let small = TempDir::with_files("second", "b", 5);
     let mut rig = Rig::new(None);
+    // The small folder first, so that `뒤로` can open it again while the big one is being
+    // listed: an address is not taken while the open it started still runs.
+    rig.open(&small.text());
+    rig.pump_until("the small folder completes", |r| r.status() == "항목 5개");
+    rig.batches.clear();
     rig.open(&big.text());
     rig.pump_until("the first batch of the big folder", |r| {
         !r.batches.is_empty()
     });
-    rig.open(&small.text());
+    rig.send(Msg::Command {
+        cmd: Command::GoBack,
+        target: Target::Active,
+    });
     rig.pump_until("the second folder completes", |r| r.status() == "항목 5개");
     rig.pump_for(Duration::from_millis(300));
 
@@ -278,7 +286,7 @@ fn opening_another_folder_mid_listing_shows_only_the_second() {
     let from_first: usize = rig
         .batches
         .iter()
-        .filter(|(gen, _)| *gen == 1)
+        .filter(|(gen, _)| *gen == 2)
         .map(|(_, n)| n)
         .sum();
     assert!(
