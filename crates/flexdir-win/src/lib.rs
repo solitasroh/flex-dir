@@ -7,6 +7,7 @@
 #![cfg(windows)]
 
 pub mod cancel;
+pub mod files;
 
 pub use cancel::Cancel;
 
