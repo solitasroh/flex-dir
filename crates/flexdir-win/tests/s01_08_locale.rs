@@ -110,6 +110,21 @@ fn s01_8_zone_offsets_match_dotnet() {
     }
 }
 
+/// A file's time has parts of a millisecond; the offset is that of its whole second.
+#[test]
+fn s01_8_zone_offset_does_not_depend_on_the_part_of_a_second() {
+    for &s in INSTANTS {
+        let whole = unix_to_ticks(s);
+        for part in [1, 9_999, 10_000, 1_234_567, 9_999_999] {
+            assert_eq!(
+                LocalZone.offset_minutes_at(UtcTicks(whole.0 + part)),
+                LocalZone.offset_minutes_at(whole),
+                "{s} and {part} ticks"
+            );
+        }
+    }
+}
+
 #[test]
 fn s01_8_modified_column_matches_dotnet() {
     let c = culture();

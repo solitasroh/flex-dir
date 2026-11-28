@@ -125,11 +125,14 @@ pub struct LocalZone;
 
 const FROM_0001_TO_1601: i64 = 504_911_232_000_000_000;
 const TICKS_PER_MINUTE: i64 = 600_000_000;
+const TICKS_PER_MILLISECOND: i64 = 10_000;
 
 impl TimeZone for LocalZone {
     /// Instants before 1601 (outside `FILETIME`) take the 1601 offset.
     fn offset_minutes_at(&self, utc: UtcTicks) -> i32 {
-        let ft = (utc.0 - FROM_0001_TO_1601).max(0);
+        // Whole milliseconds, which is all `SYSTEMTIME` holds: the part it would drop must
+        // not come out of the difference below as a minute less.
+        let ft = (utc.0 - FROM_0001_TO_1601).max(0) / TICKS_PER_MILLISECOND * TICKS_PER_MILLISECOND;
         let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
         let (mut u, mut l) = (SYSTEMTIME::default(), SYSTEMTIME::default());
         let mut local = FILETIME::default();
