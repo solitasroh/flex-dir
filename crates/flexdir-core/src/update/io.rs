@@ -1,28 +1,103 @@
 //! Routes a reply to its owner. This is the one place where stale results are dropped:
 //! a reply whose tab is gone finds nothing, and one from an older generation goes no further
 //! (spec 03 §2.8). Cancellation only saves work; correctness rests on this check.
-use crate::effect::{CancelKey, IoReply, Owner, Reply, Slot};
-use crate::state::{App, Tab, TabId};
-use crate::update::{files, lifecycle, listing, nav, tools, tree, visuals, watch, Env, Out};
+use crate::command::Command;
+use crate::effect::{CancelKey, Effect, IoReply, IoRequest, Job, Owner, Reply, Slot};
+use crate::state::{App, FollowUp, Pending, Scope, Tab, TabId};
+use crate::update::{
+    files, lifecycle, listing, nav, settings, tools, tree, visuals, watch, Env, Out,
+};
+
+/// A request whose reply owes something: a command it keeps disabled until then, a next
+/// step. It gets a key of its own, so its reply finds what it owes.
+pub(crate) fn ask(
+    app: &mut App,
+    owner: Owner,
+    slot: Slot,
+    busy: Option<(Scope, Command)>,
+    then: FollowUp,
+    job: Job,
+    out: &mut Out,
+) -> CancelKey {
+    let key = CancelKey {
+        owner,
+        slot,
+        gen: app.next_op,
+    };
+    app.next_op += 1;
+    if let Some(running) = busy {
+        app.busy.insert(running);
+    }
+    app.inflight.insert(key, Pending { busy, then });
+    out.push(Effect::Io(IoRequest { key, job }));
+    key
+}
+
+/// A job nobody waits for (a log line, a save whose failure only costs the next start).
+pub(crate) fn tell(job: Job, out: &mut Out) {
+    let key = CancelKey {
+        owner: Owner::Workspace,
+        slot: Slot::Store,
+        gen: 0,
+    };
+    out.push(Effect::Io(IoRequest { key, job }));
+}
 
 pub fn route(app: &mut App, reply: IoReply, env: &Env, out: &mut Out) {
     let IoReply { key, body } = reply;
-    match (key.owner, body) {
-        // Not for its owner: whichever tab waits for this watch to end opens now.
-        (_, Reply::Released) => released(app, key, out),
-        // Owed to the app as well as the tab: the command they keep disabled.
-        (Owner::Tab(_), body) if matches!(key.slot, Slot::FileOp | Slot::ShellMenu) => {
-            files::on_reply(app, key, body, env, out)
+    // Not for its owner: whichever tab waits for this watch to end opens now.
+    if matches!(body, Reply::Released) {
+        return released(app, key, out);
+    }
+    if let Some(pending) = app.inflight.remove(&key) {
+        if let Some(running) = pending.busy {
+            app.busy.remove(&running);
         }
-        (Owner::Tab(id), body) => {
+        return answered(app, key, body, pending, env, out);
+    }
+    match key.owner {
+        Owner::Tab(id) => {
             if let Some((tab, show_hidden)) = tab_mut(app, id) {
                 if !stale(tab, key) {
                     tab_reply(tab, show_hidden, key, body, env, out);
                 }
             }
         }
-        (Owner::Node(_), body) => tree::on_reply(app, key, body, env, out),
-        (Owner::Workspace, body) => lifecycle::on_reply(app, key, body, env, out),
+        Owner::Node(_) => tree::on_reply(app, key, body, out),
+        Owner::Workspace => lifecycle::on_reply(app, key, body, env, out),
+    }
+}
+
+/// The reply of a request made with `ask`. The command it kept disabled is already released,
+/// so a next step that asks again holds it again.
+fn answered(
+    app: &mut App,
+    key: CancelKey,
+    body: Reply,
+    pending: Pending,
+    env: &Env,
+    out: &mut Out,
+) {
+    let busy = pending.busy;
+    match pending.then {
+        then @ (FollowUp::None | FollowUp::PasteInto(_) | FollowUp::Pin(_)) => {
+            files::on_reply(app, key, body, then, busy, env, out)
+        }
+        FollowUp::Silent => {}
+        FollowUp::Saved(state) => lifecycle::on_saved(app, state, body),
+        FollowUp::Favorites(asked) => tree::on_folders(app, asked, body, busy, out),
+        FollowUp::Icon(icon) => visuals::on_icon(app, icon, body),
+        FollowUp::Launched { tab, tool } => tools::on_launched(app, tab, &tool, body),
+        FollowUp::TerminalFound { label, args } => {
+            settings::on_terminal_found(app, label, args, body, busy, env, out)
+        }
+        FollowUp::TerminalTried { label } => settings::on_terminal_tried(app, &label, body),
+        FollowUp::UpdateChecked { manual } => {
+            settings::on_update_checked(app, manual, body, busy, out)
+        }
+        FollowUp::UpdateDownloaded { version, manual } => {
+            settings::on_update_downloaded(app, version, manual, body)
+        }
     }
 }
 
@@ -69,7 +144,7 @@ fn tab_reply(
         }
         // A failed read is not an error of the folder: the default view.
         (Slot::ViewState, _) => nav::on_view_state(tab, show_hidden, None, env, out),
-        (Slot::Enumerate, Reply::Batch(batch)) => nav::on_batch(tab, batch, env),
+        (Slot::Enumerate, Reply::Batch(batch)) => nav::on_batch(tab, batch, env, out),
         (Slot::Enumerate, Reply::End(result)) => nav::on_end(tab, show_hidden, result, env, out),
         (Slot::Watch, Reply::Changes(changes)) => {
             watch::on_changes(tab, show_hidden, changes, env, out)
@@ -96,16 +171,21 @@ fn tab_reply(
         (Slot::FreeSpace, Reply::FreeSpace(space)) => {
             nav::on_free_space(&mut tab.nav, space, env.culture)
         }
-        (Slot::KnownFolders, body) => nav::on_known_folders(tab, body),
-        (Slot::Visuals, body) => visuals::on_reply(tab, key, body, env, out),
-        (Slot::Tools, body) => tools::on_reply(tab, body, env, out),
+        (Slot::KnownFolders, body) => nav::on_known_folders(tab, key, body, out),
+        (Slot::Visuals, body) => visuals::on_reply(tab, body),
+        (Slot::Tools, body) => tools::on_reply(tab, body),
         // A view-state save answers `End`; a failed save only means defaults next time.
         // Anything else is a reply its slot's contract does not have.
         _ => {}
     }
 }
 
+/// A watch really ended. The tab waiting for it opens, and a command that let it go (a tab
+/// closed or sent away) is taken again.
 fn released(app: &mut App, watch: CancelKey, out: &mut Out) {
+    if let Some(running) = app.inflight.remove(&watch).and_then(|p| p.busy) {
+        app.busy.remove(&running);
+    }
     let waiting = app
         .ws
         .panes

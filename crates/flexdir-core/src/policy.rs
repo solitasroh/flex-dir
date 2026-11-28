@@ -85,3 +85,50 @@ pub fn paste_of_cut_into_its_own_folder_runs() -> bool {
 pub fn address_escape_restores_path() -> bool {
     false
 }
+
+/// Spec 03 §2.8, 04 §13 and uncertain 7 (read from the command library's default, never set
+/// in the C# code): whether a command that returns a result is refused while its previous
+/// run is still going. It is; the run ends with the last reply of the job it asked for, or
+/// with the open it started.
+pub fn running_command_is_not_taken_again() -> bool {
+    true
+}
+
+/// B-2 (spec 04 uncertain 2): whether the tree's roots are read again after the start, when
+/// the window shows. They are not: a drive plugged in or out reaches the tree at the next
+/// start.
+pub fn window_show_rereads_tree_roots() -> bool {
+    false
+}
+
+/// B-7 (spec 04 uncertain 4): which nodes a hidden-policy reread opens. Every node whose
+/// children were read, also one the user folded since (or `모두 접기` folded).
+pub fn hidden_reread_opens_every_read_node() -> bool {
+    true
+}
+
+/// B-8 (spec 04 uncertain 9): whether `Ctrl+Tab`, "right of the active tab" and "the left
+/// neighbour" go by list order. They do, so with a tab pinned in the middle of the list the
+/// keys jump back and forth on screen, where pinned tabs are drawn first.
+pub fn tab_keys_follow_list_order() -> bool {
+    true
+}
+
+/// B-10 (spec 05 uncertain 13): whether ending a drag of a splitter between panes while the
+/// tree is hidden stores the tree's measured width, which is 0 then and so becomes the
+/// minimum when the tree shows again. It does.
+pub fn pane_splitter_drag_measures_hidden_tree() -> bool {
+    true
+}
+
+/// B-12 (spec 04 §8.4): whether pressing the tree node that is already selected sends the
+/// active pane there again. It does not: only a newly selected node navigates.
+pub fn reselecting_tree_node_navigates() -> bool {
+    false
+}
+
+/// B-13 (spec 06 uncertain 1): whether an activation brings a minimized window back to the
+/// state it had. It does not: the window is shown and activated, nothing more.
+pub fn activation_restores_minimized_window() -> bool {
+    false
+}

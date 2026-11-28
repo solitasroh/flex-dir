@@ -7,6 +7,8 @@ use flexdir_core::effect::{Failure, Job, Reply, Slot};
 use flexdir_core::error::ErrorKind;
 use flexdir_core::item::FolderChange::{self, Added, Changed, Overflow, Removed};
 use flexdir_core::msg::{Input, Target};
+use flexdir_core::persist::{GlobalViewState, PaneRecord, TabRecord, DEFAULT_COLUMNS};
+use flexdir_core::settings::Settings;
 use flexdir_core::sort::SortKey;
 use flexdir_core::testing::{file, loc, Effects, Harness};
 use flexdir_core::text::WStr;
@@ -436,20 +438,23 @@ fn s03_4_6_pause_lets_go_of_the_watch_and_resume_rereads() {
     let fx = h.take_effects();
     assert!(fx.cancels(tab, Slot::Watch));
     assert!(!fx.cancels(tab, Slot::Enumerate));
-    assert_eq!(h.pause(), None, "a second pause finds nothing to let go");
-    assert!(h.take_effects().is_empty());
+    assert_eq!(
+        fx.jobs().len(),
+        1,
+        "the tab in front only looks for its tools"
+    );
 
     h.reply(watch, Reply::Changes(vec![added("x")]));
     assert!(h.take_effects().is_empty(), "a paused tab takes no changes");
+
+    h.resume();
+    assert!(
+        h.take_effects().jobs().is_empty(),
+        "the reread waits for the watch to end"
+    );
     assert_eq!(h.names(), ["a", "b"]);
     assert_eq!(h.selected(), ["a"]);
     assert_eq!(h.focused().as_deref(), Some("a"));
-
-    h.resume_after(Some(released));
-    assert!(
-        h.take_effects().is_empty(),
-        "the reread waits for the watch to end"
-    );
     h.reply(released, Reply::Released);
     let fx = h.take_effects();
     assert!(matches!(fx.job(tab, Slot::Watch), Job::Watch(l) if *l == loc("C:\\w")));
@@ -466,21 +471,48 @@ fn s03_4_6_pause_lets_go_of_the_watch_and_resume_rereads() {
     );
 }
 
-/// §4.6: a tab that never opened pauses without effect, and its pending folder is opened,
-/// with history, the first time it comes on screen.
+/// §4.6: a tab that never opened pauses without effect, and a restored background tab's
+/// folder is opened, with history, the first time the tab comes on screen.
 #[test]
 fn s03_4_6_a_pending_tab_opens_on_first_activation() {
     let mut h = Harness::new();
-    let tab = h.active_tab();
     h.take_effects();
     assert_eq!(h.pause(), None);
-    h.set_pending(loc("C:\\later"));
-    assert!(
-        h.take_effects().is_empty(),
+
+    let tabs = vec![
+        TabRecord {
+            folder: loc("C:\\shown"),
+            pinned: false,
+            title: None,
+        },
+        TabRecord {
+            folder: loc("C:\\later"),
+            pinned: false,
+            title: None,
+        },
+    ];
+    let saved = GlobalViewState {
+        panes: Some(vec![PaneRecord {
+            tabs,
+            active: 0,
+            columns: DEFAULT_COLUMNS,
+        }]),
+        ..GlobalViewState::default()
+    };
+    let mut h = Harness::restored(Some(saved), Settings::default());
+    h.serve(vec![]);
+    let tab = h.view().panes[0].tabs[1].id;
+    let fx = h.take_effects();
+    assert_eq!(
+        fx.count(tab, Slot::ViewState),
+        0,
         "a pending folder is not listed"
     );
 
-    h.resume_after(None);
+    h.command(Command::ActivateTab, Target::Tab(tab));
+    let shown = h.view().panes[0].tabs[0].id;
+    let let_go = h.take_effects().released(shown);
+    h.reply(let_go.expect("the shown tab's watch"), Reply::Released);
     let fx = h.take_effects();
     assert!(
         matches!(fx.job(tab, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\later"))

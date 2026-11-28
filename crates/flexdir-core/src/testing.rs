@@ -6,17 +6,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::command::{Chord, Command, Extend, Mods, Vk, Zone};
+use crate::command::{Chord, Command, Extend, MenuId, Mods, Vk, Zone};
+use crate::effect::StoreRead;
 use crate::effect::{CancelKey, ComputeJob, Effect, IoReply, Job, Owner, Reply, Slot, UiAction};
 use crate::item::{format, Culture, Entry, Flags, FolderChange, RowTexts, TimeZone, UtcTicks};
 use crate::location::Location;
-use crate::msg::{Button, Input, Msg, PointerEv, Target, TimerId};
-use crate::persist::FolderView;
+use crate::msg::{Button, Input, Life, Msg, PointerEv, Target, TimerId};
+use crate::persist::{FolderView, GlobalViewState};
 use crate::settings::Settings;
-use crate::state::{App, Tab, TabId};
+use crate::state::{App, OpenPhase, PaneId, TabId};
 use crate::text::{Name, WStr};
-use crate::update::{self, io, nav, watch, Env, Out};
-use crate::view::{self, AppView, CellKind, CellView, ItemAreaView};
+use crate::update::{self, Env};
+use crate::view::{self, AppView, CellKind, CellView, ItemAreaView, MenuRowView};
 use crate::viewmode::{Move, Point, Rect, ViewMode, Viewport};
 
 struct Utc;
@@ -121,6 +122,47 @@ impl Effects {
             _ => None,
         })
     }
+    /// Every request, whoever owns it, in order.
+    pub fn jobs(&self) -> Vec<(CancelKey, &Job)> {
+        jobs(&self.0).collect()
+    }
+    /// Key of the latest request whose job `is` picks.
+    pub fn key_of(&self, is: impl Fn(&Job) -> bool) -> Option<CancelKey> {
+        key_of(&self.0, is)
+    }
+    /// The watch of `tab` that was let go, if one was.
+    pub fn released(&self, tab: TabId) -> Option<CancelKey> {
+        released(&self.0, tab)
+    }
+}
+
+fn jobs(effects: &[Effect]) -> impl DoubleEndedIterator<Item = (CancelKey, &Job)> {
+    effects.iter().filter_map(|e| match e {
+        Effect::Io(r) => Some((r.key, &r.job)),
+        _ => None,
+    })
+}
+
+fn key_of(effects: &[Effect], is: impl Fn(&Job) -> bool) -> Option<CancelKey> {
+    jobs(effects)
+        .rev()
+        .find(|(_, job)| is(job))
+        .map(|(key, _)| key)
+}
+
+fn released(effects: &[Effect], tab: TabId) -> Option<CancelKey> {
+    effects.iter().find_map(|e| match e {
+        Effect::Cancel(k) if k.owner == Owner::Tab(tab) && k.slot == Slot::Watch => Some(*k),
+        _ => None,
+    })
+}
+
+fn is_picture(e: &Effect) -> bool {
+    match e {
+        Effect::Io(r) => r.key.slot == Slot::Visuals,
+        Effect::Cancel(k) => k.slot == Slot::Visuals,
+        _ => false,
+    }
 }
 
 pub struct Harness {
@@ -129,6 +171,16 @@ pub struct Harness {
     mono_ms: u64,
     culture: Culture,
     effects: Vec<Effect>,
+    /// Icon and thumbnail requests, kept apart from `effects`: nearly every step that
+    /// changes what is drawn asks for some.
+    pictures: Vec<Effect>,
+    /// Saves answered "written" as soon as they are asked, as an executor on a healthy disk
+    /// does; the commands that wait on them are then free again.
+    answer_saves: bool,
+    /// The tab `pause` sent off screen.
+    paused: Option<TabId>,
+    pub profile_folder: Option<Location>,
+    pub state_folder: Option<Location>,
     /// Latest compute job per key, as the executor's "latest wins" keeps it.
     computes: HashMap<CancelKey, ComputeJob>,
     /// Latest request per tab and slot, with its position in the order of all requests.
@@ -160,28 +212,73 @@ impl Harness {
             mono_ms: 1_000_000,
             culture: culture(),
             effects: Vec::new(),
+            pictures: Vec::new(),
+            answer_saves: true,
+            paused: None,
+            profile_folder: None,
+            state_folder: None,
             computes: HashMap::new(),
             latest: HashMap::new(),
             stat_names: Vec::new(),
             requests: 0,
             clicks: 0,
         };
-        let tab = h.active_tab();
-        h.input(Input::Viewport {
+        h.size_area();
+        h
+    }
+
+    /// Gives the active tab's item area its size: tall enough to draw 400 Details rows. A
+    /// tab that was never on screen has none and draws nothing.
+    pub fn size_area(&mut self) {
+        let tab = self.active_tab();
+        self.input(Input::Viewport {
             tab,
             viewport: Viewport {
                 size: (800.0, 9_600.0),
                 offset: (0.0, 0.0),
             },
         });
+    }
+
+    /// A process started with what its files held: the first activation, then the three
+    /// reads answered. The roots of the tree, the favorites and the update check are left
+    /// for the test to answer.
+    pub fn restored(global: Option<GlobalViewState>, settings: Settings) -> Harness {
+        let mut h = Harness::new();
+        h.profile_folder = Some(loc("C:\\Users\\me"));
+        h.state_folder = Some(loc("C:\\Users\\me\\AppData\\Roaming\\flex-dir"));
+        h.take_effects();
+        h.life(Life::Activate { args: Vec::new() });
+        h.answer_startup(global, settings);
         h
+    }
+
+    /// Answers the reads a first activation asked for; no saved state is `None`.
+    pub fn answer_startup(&mut self, global: Option<GlobalViewState>, settings: Settings) {
+        let asked = |is: fn(&Job) -> bool| key_of(&self.effects, is).expect("the start asks");
+        let keys = [
+            asked(|j| matches!(j, Job::LoadGlobal)),
+            asked(|j| matches!(j, Job::LoadSettings)),
+            asked(|j| matches!(j, Job::SystemTheme)),
+        ];
+        let global = match global {
+            Some(global) => Reply::Global(global),
+            None => Reply::End(Ok(())),
+        };
+        self.reply(keys[0], global);
+        self.reply(keys[1], Reply::Settings(StoreRead::Ok(settings)));
+        self.reply(keys[2], Reply::Bool(false));
     }
 
     pub fn active_tab(&self) -> TabId {
         self.app.ws.active_pane().active
     }
 
-    fn act(&mut self, f: impl FnOnce(&mut App, &Env, &mut Out)) {
+    pub fn active_pane(&self) -> PaneId {
+        self.app.ws.active
+    }
+
+    fn step(&mut self, msg: Msg) {
         let env = Env {
             now: self.now,
             mono_ms: self.mono_ms,
@@ -189,13 +286,13 @@ impl Harness {
             culture: &self.culture,
             double_click_ms: 500,
             drag_threshold: (4.0, 4.0),
-            profile_folder: None,
-            state_folder: None,
+            profile_folder: self.profile_folder.clone(),
+            state_folder: self.state_folder.clone(),
             version: "0.0.0-test",
         };
-        let mut out = Out::default();
-        f(&mut self.app, &env, &mut out);
-        for e in &out.0 {
+        let out = update::step(&mut self.app, msg, &env);
+        let mut saved = Vec::new();
+        for e in &out {
             let Effect::Io(r) = e else { continue };
             self.requests += 1;
             self.latest
@@ -205,22 +302,30 @@ impl Harness {
                     self.computes.insert(r.key, job.clone());
                 }
                 Job::Stat { names, .. } => self.stat_names = names.clone(),
+                Job::SaveFolderView(..) | Job::SaveFavorites(_) | Job::SaveSettings(_) => {
+                    saved.push(r.key)
+                }
                 _ => {}
             }
         }
-        self.effects.append(&mut out.0);
+        let (pictures, rest): (Vec<Effect>, Vec<Effect>) = out.into_iter().partition(is_picture);
+        self.pictures.extend(pictures);
+        self.effects.extend(rest);
+        if self.answer_saves {
+            for key in saved {
+                self.reply(key, Reply::End(Ok(())));
+            }
+        }
     }
 
-    fn step(&mut self, msg: Msg) {
-        self.act(|app, env, out| out.0 = update::step(app, msg, env));
+    /// From now on a view, favorites or settings save stays unanswered until the test
+    /// answers it.
+    pub fn hold_saves(&mut self) {
+        self.answer_saves = false;
     }
 
-    fn on_tab(&mut self, f: impl FnOnce(&mut Tab, &Env, &mut Out)) {
-        let active = self.active_tab();
-        self.act(|app, env, out| {
-            let (tab, _) = io::tab_mut(app, active).expect("the active tab exists");
-            f(tab, env, out)
-        });
+    pub fn life(&mut self, l: Life) {
+        self.step(Msg::Life(l));
     }
 
     pub fn input(&mut self, i: Input) {
@@ -258,8 +363,35 @@ impl Harness {
         Effects(std::mem::take(&mut self.effects))
     }
 
+    /// The icon and thumbnail requests and cancellations made so far.
+    pub fn take_pictures(&mut self) -> Effects {
+        Effects(std::mem::take(&mut self.pictures))
+    }
+
     pub fn view(&self) -> AppView {
         view::project(&self.app)
+    }
+
+    /// The rows of an app menu opened on `target`, as (label, checked, enabled); separators
+    /// are left out and a submenu's rows follow its own.
+    pub fn menu(&self, id: MenuId, target: Target) -> Vec<(String, bool, bool)> {
+        fn flat(rows: Vec<MenuRowView>, out: &mut Vec<(String, bool, bool)>) {
+            for row in rows {
+                match row {
+                    MenuRowView::Item {
+                        label,
+                        checked,
+                        enabled,
+                        ..
+                    } => out.push((label, checked, enabled)),
+                    MenuRowView::Separator => {}
+                    MenuRowView::Submenu { rows, .. } => flat(rows, out),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        flat(view::menu(&self.app, id, target).rows, &mut out);
+        out
     }
 
     /// Whether `cmd` would run now for `target` (its grey-out rule and not already running).
@@ -516,11 +648,6 @@ impl Harness {
         }
     }
 
-    /// A restored background tab: a folder to open on first activation, not listed yet.
-    pub fn set_pending(&mut self, folder: Location) {
-        self.on_tab(|tab, _, _| tab.nav.pending = Some(folder));
-    }
-
     /// A click on the group header labelled `label`; with none drawn, nothing is clicked.
     pub fn toggle_group(&mut self, label: &str) {
         let offset = self.area().offset;
@@ -537,25 +664,71 @@ impl Harness {
         }
     }
 
-    /// The tab leaves the screen. Returns the watch it let go of, if it held one.
+    /// Plays the executor after a tab came in front: every watch let go so far has ended,
+    /// and the open the tab then starts, if it starts one, lists `entries`.
+    pub fn finish_switch(&mut self, entries: Vec<Arc<Entry>>) {
+        let ended: Vec<CancelKey> = self
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Cancel(k) if k.slot == Slot::Watch => Some(*k),
+                _ => None,
+            })
+            .collect();
+        for watch in ended {
+            self.reply(watch, Reply::Released);
+        }
+        let opening = &self.app.ws.active_pane().active_tab().nav.phase;
+        if matches!(opening, OpenPhase::LoadingView { .. }) {
+            self.serve(entries);
+        }
+    }
+
+    /// The global state as a save would write it now: the window loses activation and the
+    /// save it asks for is read.
+    pub fn saved(&mut self) -> GlobalViewState {
+        let before = self.effects.len();
+        self.life(Life::WindowDeactivated);
+        let asked = self.effects.split_off(before);
+        let state = asked.into_iter().find_map(|e| match e {
+            Effect::Io(r) => match r.job {
+                Job::SaveGlobal(state) => Some(state),
+                _ => None,
+            },
+            _ => None,
+        });
+        state.expect("a window that lost activation saves what changed")
+    }
+
+    /// The active tab leaves the screen: `Ctrl+T` puts a new tab in front of it. Returns the
+    /// watch it let go of, if it held one.
     pub fn pause(&mut self) -> Option<CancelKey> {
-        let mut released = None;
-        self.on_tab(|tab, _, out| released = watch::pause(tab, out));
-        released
+        let tab = self.active_tab();
+        let before = self.effects.len();
+        self.command(Command::NewTab, Target::Active);
+        self.paused = Some(tab);
+        released(&self.effects[before..], tab)
     }
 
-    /// The tab comes back on screen once `release` (a leaving tab's watch) has ended.
-    pub fn resume_after(&mut self, release: Option<CancelKey>) {
-        self.on_tab(|tab, _, out| nav::open_after(tab, release, out));
+    /// The paused tab is clicked and comes back on screen.
+    pub fn resume(&mut self) {
+        let tab = self.paused.take().expect("a tab was paused");
+        self.command(Command::ActivateTab, Target::Tab(tab));
     }
 
-    /// The tab is closed (spec 03 §27); the tab list itself is left alone.
+    /// The active tab is closed from its menu, after `Ctrl+T` gave the pane a second tab (a
+    /// pane's last tab does not close).
     pub fn close(&mut self) {
-        self.on_tab(|tab, _, out| nav::dispose(tab, out));
+        let tab = self.active_tab();
+        self.command(Command::NewTab, Target::Active);
+        self.command(Command::CloseTab, Target::Tab(tab));
     }
 
-    /// The "show hidden items" setting changed.
+    /// The settings panel's "show hidden items" check box.
     pub fn set_show_hidden(&mut self, show: bool) {
-        self.act(|app, _, out| nav::show_hidden_changed(&mut app.ws, show, out));
+        self.input(Input::SettingCheck {
+            key: "showHiddenItems",
+            checked: show,
+        });
     }
 }

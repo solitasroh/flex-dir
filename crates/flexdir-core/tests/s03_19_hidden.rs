@@ -80,11 +80,12 @@ fn s03_19_changing_the_setting_rereads_with_the_new_policy() {
     h.answer_view(None);
     assert!(asked_show_hidden(&mut h));
 
-    // A tab that has opened nothing only takes the value.
+    // A tab that has opened nothing only takes the value: the setting is saved, no more.
     let mut h = Harness::new();
     h.take_effects();
     h.set_show_hidden(true);
-    assert!(h.take_effects().is_empty());
+    let fx = h.take_effects();
+    assert!(matches!(fx.jobs()[..], [(_, Job::SaveSettings(_))]));
     h.open("C:\\a", vec![]);
     assert!(asked_show_hidden(&mut h));
 }

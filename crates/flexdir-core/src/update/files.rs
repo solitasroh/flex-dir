@@ -4,15 +4,13 @@
 //! Nothing here edits the list: the watch brings what a file operation did (spec 03 §14).
 //! Every failure becomes the tab's status line, and the status itself is left alone.
 use crate::command::{self, Command, Mods};
-use crate::effect::{
-    CancelKey, Effect, Failure, FileOp, IoRequest, Job, Owner, Reply, Slot, UiAction,
-};
+use crate::effect::{CancelKey, Effect, Failure, FileOp, Job, Owner, Reply, Slot, UiAction};
 use crate::error;
 use crate::item::entry_location;
 use crate::location::Location;
 use crate::msg::{DropEffect, DropPoint, Target};
 use crate::policy;
-use crate::state::{App, FollowUp, Pending, Scope, Tab, TabId};
+use crate::state::{App, FollowUp, Scope, Tab, TabId};
 use crate::text::{Name, WStr};
 use crate::update::{input, io, nav, tree, Env, Out};
 use crate::viewmode::Point;
@@ -33,18 +31,8 @@ fn send(
     job: Job,
     out: &mut Out,
 ) {
-    let key = CancelKey {
-        owner: Owner::Tab(tab),
-        slot,
-        gen: app.next_op,
-    };
-    app.next_op += 1;
     let busy = busy.map(|cmd| (command::scope(app, cmd, Target::Tab(tab)), cmd));
-    if let Some(running) = busy {
-        app.busy.insert(running);
-    }
-    app.inflight.insert(key, Pending { busy, then });
-    out.push(Effect::Io(IoRequest { key, job }));
+    io::ask(app, Owner::Tab(tab), slot, busy, then, job, out);
 }
 
 /// Spec 03 §14 공통: the selection walked in screen order; a selected name no longer listed
@@ -354,7 +342,7 @@ pub fn drop(
                 out,
             );
         }
-        DropPoint::Tree => tree::add_favorites(app, paths, env, out),
+        DropPoint::Tree => tree::add_favorites(app, paths, None, env, out),
         DropPoint::TabStrip(_) | DropPoint::Nowhere => {}
     }
 }
@@ -434,17 +422,19 @@ fn failure_text(f: &Failure) -> String {
 
 /// The last (or only) reply of a request sent from here. A closed tab takes nothing; what it
 /// kept disabled is released all the same.
-pub fn on_reply(app: &mut App, key: CancelKey, body: Reply, env: &Env, out: &mut Out) {
-    let Some(pending) = app.inflight.remove(&key) else {
-        return;
-    };
-    if let Some(running) = pending.busy {
-        app.busy.remove(&running);
-    }
+pub fn on_reply(
+    app: &mut App,
+    key: CancelKey,
+    body: Reply,
+    then: FollowUp,
+    busy: Option<(Scope, Command)>,
+    env: &Env,
+    out: &mut Out,
+) {
     let Owner::Tab(id) = key.owner else {
         return;
     };
-    match (body, pending.then) {
+    match (body, then) {
         (Reply::End(Err(f)), _) => {
             if let Some((tab, _)) = io::tab_mut(app, id) {
                 tab.chrome.message = Some(failure_text(&f));
@@ -458,11 +448,11 @@ pub fn on_reply(app: &mut App, key: CancelKey, body: Reply, env: &Env, out: &mut
             }
         }
         (Reply::Paste { paths, cut }, FollowUp::PasteInto(dest)) => {
-            paste_into(app, id, pending.busy, paths, cut, dest, out)
+            paste_into(app, id, busy, paths, cut, dest, out)
         }
         (Reply::MenuChoice(Some(0)), FollowUp::Pin(pins)) => {
             let paths = pins.iter().map(|l| l.display().units().to_vec()).collect();
-            tree::add_favorites(app, paths, env, out);
+            tree::add_favorites(app, paths, None, env, out);
         }
         _ => {}
     }

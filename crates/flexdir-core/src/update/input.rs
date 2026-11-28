@@ -9,7 +9,9 @@ use crate::msg::{Button, Input, PointerEv, Target, TimerId};
 use crate::policy;
 use crate::state::{App, Content, Deferred, LastDown, Press, Tab, TabId};
 use crate::text::{self, Name, WStr};
-use crate::update::{commands, files, io, listing, nav, workspace, Env, Out};
+use crate::update::{
+    commands, files, io, lifecycle, listing, nav, settings, tabs, tree, workspace, Env, Out,
+};
 use crate::view;
 use crate::viewmode::{self, Move, Point, Slot};
 
@@ -83,21 +85,44 @@ pub fn handle(app: &mut App, input: Input, env: &Env, out: &mut Out) {
                 pane.toolbar_width = width;
             }
         }
-        Input::TitleCommit { .. }
-        | Input::FavLabelCommit { .. }
-        | Input::ColumnDrag { .. }
-        | Input::ColumnAutofit { .. }
-        | Input::SplitterDragEnd { .. }
-        | Input::TreeWidth(_)
-        | Input::TreeExpand { .. }
-        | Input::TreeSelect(_)
-        | Input::TabStripWheel { .. }
-        | Input::TabDrop { .. }
-        | Input::SettingText { .. }
-        | Input::SettingPick { .. }
-        | Input::WindowPlacement { .. } => {
-            todo!("spec 04, 05: tabs, tree, columns, splitters, settings, window")
+        Input::TabStripWidth { pane, width } => {
+            if let Some(pane) = app.ws.panes.iter_mut().find(|p| p.id == pane) {
+                pane.strip_width = width;
+            }
         }
+        Input::TitleCommit { tab, text } => tabs::commit_title(app, tab, &text),
+        Input::FavLabelCommit { node, text } => tree::commit_label(app, node, &text, out),
+        Input::ColumnDrag {
+            pane,
+            column,
+            width,
+        } => workspace::set_column(&mut app.ws, pane, column, f64::from(width)),
+        Input::ColumnAutofit {
+            pane,
+            column,
+            measured,
+        } => workspace::autofit_column(&mut app.ws, pane, column, &measured),
+        Input::SplitterDragEnd {
+            axis,
+            before,
+            after,
+        } => workspace::splitter_drag_end(app, axis, before, after),
+        Input::TreeWidth(width) => tree::set_width(&mut app.tree, width),
+        Input::TreeExpand { node, expanded } => tree::set_expanded(app, node, expanded, out),
+        Input::TreeSelect(node) => tree::select(app, node, out),
+        Input::TabStripWheel { pane, delta } => tabs::wheel(&mut app.ws, pane, delta),
+        Input::TabDrop { tab, onto, gap } => tabs::drop_tab(app, tab, onto, gap, out),
+        Input::SettingText { key, text } => settings::text(app, key, text, out),
+        Input::SettingPick { key, value } => settings::pick(app, key, value, out),
+        Input::SettingCheck { key, checked } => settings::check(app, key, checked, out),
+        Input::WindowPlacement {
+            x,
+            y,
+            w,
+            h,
+            maximized,
+            minimized,
+        } => lifecycle::placement_changed(app, (x, y, w, h), maximized, minimized),
     }
 }
 

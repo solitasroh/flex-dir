@@ -112,23 +112,31 @@ pub enum Job {
     Compute(ComputeJob),
     /// `FreeSpace(None)` when the volume does not answer; never `(0, 0)` for unknown.
     FreeSpace(Location),
+    /// `Places` of the folders this machine has, in the fixed order; `End(Err)` when the list
+    /// could not be read.
     KnownFolders,
+    /// `Image`.
     ItemIcon {
         at: Location,
         px: u32,
     },
+    /// `Image`; `None` when the shell has none.
     TypeIcon {
         ext: WStr,
         dir: bool,
         px: u32,
     },
+    /// `Thumbnail` naming `at`.
     Thumbnail {
         at: Location,
         px: u32,
     },
+    /// `Tools`: VS Code and the chosen terminal, each found or not. A custom terminal is not
+    /// searched for: its executable is taken as typed.
     DetectTools {
         terminal: TerminalChoice,
     },
+    /// `Launched`; the program's exit is not waited for.
     Launch {
         exe: String,
         args: String,
@@ -156,25 +164,43 @@ pub enum Job {
         screen: (i32, i32),
         app_items: Vec<String>,
     },
+    /// `Drives`.
     Drives,
+    /// `Places`.
     NetworkPlaces,
+    /// `Places` of the folders in `folder` the hidden policy lets through; `End(Err)` when
+    /// it cannot be read.
     TreeChildren {
         folder: Location,
         show_hidden: bool,
     },
+    /// `Bools`: whether each display path is an existing folder; a file, a missing path and
+    /// a failed lookup are all `false`.
     IsFolder(Vec<Vec<u16>>),
+    /// `Settings`.
     LoadSettings,
     SaveSettings(Settings),
+    /// `Favorites`.
     LoadFavorites,
     SaveFavorites(Vec<(Location, String)>),
+    /// `Global`; `End(Err)` when the file could not be read.
     LoadGlobal,
+    /// `End(Ok)` only when the file was written.
     SaveGlobal(GlobalViewState),
+    /// `Bool`: whether the OS draws dark; `End(Err)` when it would not say.
     SystemTheme,
+    /// `Text(Some(version))` when the feed has a newer one, `Text(None)` when it has not
+    /// (an uninstalled run included), `End(Err)` when the feed could not be asked.
     UpdateCheck,
+    /// `End`.
     UpdateDownload(String),
+    /// Does not come back: the process is replaced.
     UpdateApply(String),
+    /// One line for today in `usage.log`, unless the day already has one.
     UsageRecord,
+    /// A line for `perf.log`, appended as given.
     PerfRecord(String),
+    /// An entry for `error.log`, appended as given.
     ErrorRecord(String),
 }
 
@@ -351,6 +377,12 @@ pub enum Reply {
     FolderView(Option<FolderView>),
     FreeSpace(Option<(u64, u64)>),
     Image(Option<Pixels>),
+    /// A thumbnail names its item: the requests of one generation share a key. No image
+    /// when the item has none or the read failed.
+    Thumbnail {
+        at: Location,
+        image: Option<Pixels>,
+    },
     Tools {
         editor: Option<String>,
         terminal: Option<String>,
@@ -366,11 +398,25 @@ pub enum Reply {
     Settings(StoreRead<Settings>),
     Favorites(StoreRead<Vec<(Location, String)>>),
     Bool(bool),
+    /// One per path asked, in order.
+    Bools(Vec<bool>),
     Text(Option<String>),
+    Drives(Vec<Drive>),
+    /// Labelled folders: network places, known folders, a tree node's child folders.
+    Places(Vec<(String, Location)>),
     /// A cancelled watch has really ended (spec 03 §4.6, §27).
     Released,
     /// Terminal for streams; result for one-shots without payload.
     End(Result<(), Failure>),
+}
+
+/// A drive root as the tree shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drive {
+    pub root: Location,
+    pub label: String,
+    /// The server a mapped drive points at.
+    pub server: Option<Location>,
 }
 
 pub enum StoreRead<T> {

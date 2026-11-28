@@ -7,7 +7,7 @@
 use crate::msg::Target;
 use crate::policy;
 use crate::sort::SortKey;
-use crate::state::{App, Scope};
+use crate::state::{App, OpenPhase, Scope, SidePanel};
 use crate::viewmode::{self, Move, ViewMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -65,6 +65,9 @@ pub enum Command {
     ClosePane,
     // window-level
     ToggleTree,
+    /// An icon of the activity bar: that side panel shows; pressed for the panel already
+    /// showing, the panel folds away (the tree toggle).
+    ShowPanel(SidePanel),
     PinCurrentFolder,
     OpenSettings,
     CollapseTree,
@@ -730,6 +733,8 @@ pub fn spec(cmd: Command) -> CommandSpec {
         C::SplitOnce => s("여기서 분할", N, always, false),
         C::ClosePane => s("이 페인 닫기", N, always, false),
         C::ToggleTree => s("폴더 트리 접기", g('\u{E700}'), always, false),
+        C::ShowPanel(SidePanel::Tree) => s("폴더 트리", g('\u{E8B7}'), always, false),
+        C::ShowPanel(SidePanel::Favorites) => s("즐겨찾기", g('\u{E735}'), always, false),
         C::PinCurrentFolder => s("현재 폴더를 즐겨찾기에 추가", g('\u{E735}'), always, true),
         C::OpenSettings => s("설정", g('\u{E713}'), always, false),
         C::CollapseTree => s("모두 접기", N, always, false),
@@ -776,9 +781,20 @@ pub fn scope(app: &App, cmd: Command, target: Target) -> Scope {
     }
 }
 
+/// Whether the command's previous run is still going: a job of its own has not answered, or
+/// the open it started has not ended.
+fn running(app: &App, cmd: Command, target: Target) -> bool {
+    let opening = |tab: &crate::state::Tab| {
+        tab.nav.opened_by == Some(cmd) && tab.nav.phase != OpenPhase::Idle
+    };
+    app.busy.contains(&(scope(app, cmd, target), cmd)) || app.tab(target).is_some_and(opening)
+}
+
 /// The grey-out rule, plus "not while its previous run is still going".
 pub fn enabled(app: &App, cmd: Command, target: Target) -> bool {
     let spec = spec(cmd);
-    (spec.enabled)(app, target)
-        && !(spec.non_reentrant && app.busy.contains(&(scope(app, cmd, target), cmd)))
+    let held = spec.non_reentrant
+        && policy::running_command_is_not_taken_again()
+        && running(app, cmd, target);
+    (spec.enabled)(app, target) && !held
 }

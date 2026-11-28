@@ -75,5 +75,7 @@ pub fn step(app: &mut App, msg: Msg, env: &Env) -> Vec<Effect> {
         Msg::Life(life) => lifecycle::handle(app, life, env, &mut out),
         Msg::Timer(id) => timers::fire(app, id, env, &mut out),
     }
+    tabs::arrange_strips(&mut app.ws);
+    visuals::refresh(app, &mut out);
     out.0
 }

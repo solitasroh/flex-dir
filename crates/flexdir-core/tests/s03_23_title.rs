@@ -1,4 +1,7 @@
 //! Spec 03 §23: the tab title a pane carries, and §1 the address cells.
+use flexdir_core::effect::Slot;
+use flexdir_core::persist::{GlobalViewState, PaneRecord, TabRecord, DEFAULT_COLUMNS};
+use flexdir_core::settings::Settings;
 use flexdir_core::testing::{loc, Harness};
 
 fn title(h: &Harness) -> String {
@@ -8,14 +11,30 @@ fn title(h: &Harness) -> String {
 /// Folder name, else the pending folder's name, else empty.
 #[test]
 fn s03_23_title_is_the_folder_name() {
-    let mut h = Harness::new();
-    assert_eq!(title(&h), "");
-    h.set_pending(loc("D:\\restored\\later"));
-    assert_eq!(title(&h), "later");
-    assert!(
-        h.take_effects().is_empty(),
+    let tab = |path: &str| TabRecord {
+        folder: loc(path),
+        pinned: false,
+        title: None,
+    };
+    let saved = GlobalViewState {
+        panes: Some(vec![PaneRecord {
+            tabs: vec![tab("C:\\shown"), tab("D:\\restored\\later")],
+            active: 0,
+            columns: DEFAULT_COLUMNS,
+        }]),
+        ..GlobalViewState::default()
+    };
+    let mut restored = Harness::restored(Some(saved), Settings::default());
+    let later = restored.view().panes[0].tabs[1].clone();
+    assert_eq!(later.title, "later");
+    assert_eq!(
+        restored.take_effects().count(later.id, Slot::ViewState),
+        0,
         "a pending folder is not listed"
     );
+
+    let mut h = Harness::new();
+    assert_eq!(title(&h), "");
 
     #[rustfmt::skip]
     const CASES: &[(&str, &str)] = &[

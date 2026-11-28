@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::command::Command;
-use crate::effect::CancelKey;
+use crate::effect::{CancelKey, Drive};
 use crate::history::History;
 use crate::item::{ChangeBatch, Entry, FolderChange, UtcTicks};
 use crate::layout::TREE_DEFAULT_WIDTH;
@@ -28,14 +28,13 @@ pub struct PaneId(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId(pub u64);
 
+/// The tab every process starts with.
+pub const FIRST_TAB: TabId = TabId(2);
+
 /// Generation of a tab's open. Bumped first on every open (spec 01 §10.1, 03 §2.3-1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Gen(pub u32);
 
-#[expect(
-    dead_code,
-    reason = "fields read by update::lifecycle, settings, visuals and commands, not written yet"
-)]
 pub struct App {
     pub(crate) ws: Workspace,
     pub(crate) tree: Tree,
@@ -55,6 +54,30 @@ pub struct App {
     pub(crate) inflight: HashMap<CancelKey, Pending>,
     /// Key generation for the next such request; their replies are told apart by it.
     pub(crate) next_op: u32,
+    /// Which side panel the activity bar shows; `tree.visible` says whether it is open.
+    pub(crate) side: SidePanel,
+    pub(crate) startup: Startup,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SidePanel {
+    Tree,
+    Favorites,
+}
+
+/// Where the process is between its first activation and a laid-out workspace (spec 04 §3).
+pub enum Startup {
+    /// Nothing was read yet; the first activation starts the restore.
+    Cold,
+    /// The saved state, the settings and the OS theme are being read. The layout waits for
+    /// all three, and the activations that came meanwhile wait for the layout, in order.
+    Restoring {
+        global: Option<GlobalViewState>,
+        settings: bool,
+        theme: bool,
+        activations: Vec<Vec<String>>,
+    },
+    Running,
 }
 
 /// What a waiting file request owes when its last reply arrives.
@@ -70,6 +93,36 @@ pub enum FollowUp {
     PasteInto(Location),
     /// A shell menu: what its own `즐겨찾기에 추가` row pins (spec 03 §16).
     Pin(Vec<Location>),
+    /// Only the command it keeps disabled is owed; a failure is not shown.
+    Silent,
+    /// A save of the global state: what was written, remembered once the write succeeded.
+    Saved(GlobalViewState),
+    /// Which of these are folders was asked; those become favorites.
+    Favorites(Vec<Location>),
+    /// A type icon for the shared cache, by its key.
+    Icon((WStr, bool, u32)),
+    /// A tool started from a tab's toolbar; its name is for the failure line.
+    Launched {
+        tab: TabId,
+        tool: String,
+    },
+    /// The settings panel's terminal test: the search for the program, then its start.
+    TerminalFound {
+        label: String,
+        args: String,
+    },
+    TerminalTried {
+        label: String,
+    },
+    /// An update check, then the download of what it found. Only one asked for in the
+    /// settings panel says how it went.
+    UpdateChecked {
+        manual: bool,
+    },
+    UpdateDownloaded {
+        version: String,
+        manual: bool,
+    },
 }
 
 impl App {
@@ -117,7 +170,7 @@ impl App {
 
     /// One pane holding one tab that has opened nothing yet.
     pub fn new(settings: Settings) -> App {
-        let (pane, tab) = (PaneId(1), TabId(2));
+        let (pane, tab) = (PaneId(1), FIRST_TAB);
         App {
             ws: Workspace {
                 panes: vec![Pane {
@@ -129,6 +182,7 @@ impl App {
                     terminal: terminal_choice(&settings),
                     strip_offset: 0.0,
                     strip_revealed: None,
+                    strip_width: f32::INFINITY,
                     toolbar_width: f32::INFINITY,
                 }],
                 visible: 1,
@@ -142,8 +196,10 @@ impl App {
                 visible: true,
                 width: TREE_DEFAULT_WIDTH,
                 favorites: Vec::new(),
-                favorites_expanded: true,
+                favorites_expanded: false,
+                group: NodeId(3),
                 roots: Vec::new(),
+                loading: None,
                 selected: None,
                 show_hidden: settings.show_hidden,
             },
@@ -151,11 +207,14 @@ impl App {
                 value: settings,
                 os_dark: false,
                 open: false,
-                loading: false,
                 start_folder_text: String::new(),
                 start_folder_error: None,
+                terminal_exe_text: String::new(),
+                terminal_args_text: String::new(),
                 update_status: String::new(),
                 terminal_test: None,
+                version: String::new(),
+                state_folder_text: String::new(),
             },
             update: UpdateNotice::None,
             crash: CrashNotice {
@@ -165,10 +224,10 @@ impl App {
             icons: HashMap::new(),
             busy: HashSet::new(),
             last_saved: None,
-            next_id: 3,
+            next_id: 4,
             window: WindowState {
                 placement: None,
-                shown: false,
+                minimized: false,
             },
             pointer: Pointer {
                 press: Press::Idle,
@@ -179,6 +238,8 @@ impl App {
             },
             inflight: HashMap::new(),
             next_op: 1,
+            side: SidePanel::Tree,
+            startup: Startup::Cold,
         }
     }
 }
@@ -190,10 +251,6 @@ pub enum Scope {
     Workspace,
 }
 
-#[expect(
-    dead_code,
-    reason = "fields read by update::tabs and workspace, not written yet"
-)]
 pub struct Workspace {
     /// Slot order = screen slots; longer than `visible` when panes are folded (spec 04 §1.4).
     pub(crate) panes: Vec<Pane>,
@@ -229,7 +286,6 @@ impl Workspace {
     }
 }
 
-#[expect(dead_code, reason = "fields read by update::tabs, not written yet")]
 pub struct ClosedTab {
     pub(crate) pane: PaneId,
     pub(crate) index: usize,
@@ -239,10 +295,6 @@ pub struct ClosedTab {
 }
 
 /// A screen cell: a tab list plus what the pane owns for all its tabs (spec 04 §6.1).
-#[expect(
-    dead_code,
-    reason = "fields read by update::tabs and tools, not written yet"
-)]
 pub struct Pane {
     pub(crate) id: PaneId,
     pub(crate) tabs: Vec<Tab>,
@@ -254,6 +306,8 @@ pub struct Pane {
     /// Horizontal offset of the tab strip; reveal only when the active tab changed.
     pub(crate) strip_offset: f32,
     pub(crate) strip_revealed: Option<TabId>,
+    /// Width the strip has for its tabs; infinite until the screen reports one.
+    pub(crate) strip_width: f32,
     /// Width the toolbar row has for its items; infinite until the screen reports one.
     pub(crate) toolbar_width: f32,
 }
@@ -297,6 +351,8 @@ impl Tab {
                 phase: OpenPhase::Idle,
                 climbed_from: None,
                 awaiting_release: None,
+                opened_by: None,
+                first_item_since: None,
                 address_edit: String::new(),
                 address_editing: false,
                 free_space: String::new(),
@@ -331,6 +387,7 @@ impl Tab {
             },
             visuals: Visuals {
                 gen: 0,
+                px: 0,
                 visible: Vec::new(),
                 thumbs: HashMap::new(),
             },
@@ -372,6 +429,12 @@ pub struct Nav {
     /// The watch a leaving tab let go of; this tab opens when its `Reply::Released` arrives
     /// (spec 03 §4.6).
     pub(crate) awaiting_release: Option<CancelKey>,
+    /// The command that started the open still running; it is not taken again until that
+    /// open ends or a later one replaces it (spec 03 §2.8).
+    pub(crate) opened_by: Option<Command>,
+    /// When the folder changed, for the first-item timing; cleared by the first list change
+    /// after it (spec 06 §12.4).
+    pub(crate) first_item_since: Option<u64>,
     pub(crate) address_edit: String,
     pub(crate) address_editing: bool,
     /// Frozen when the answer arrives; empty while unknown, never `0 B` (spec 03 §18.2).
@@ -537,7 +600,10 @@ pub struct Visuals {
     /// Thumbnail replies of older gens are dropped. A folder change bumps it; a same-folder
     /// reread does not (spec 03 §2.3).
     pub(crate) gen: u32,
-    pub(crate) visible: Vec<Name>,
+    /// Request size of the current generation; the view mode decides it.
+    pub(crate) px: u32,
+    /// The rows drawn when the current generation started.
+    pub(crate) visible: Vec<ThumbKey>,
     pub(crate) thumbs: HashMap<ThumbKey, ThumbState>,
 }
 
@@ -586,7 +652,6 @@ pub enum KnownFolders {
     Failed,
 }
 
-#[expect(dead_code, reason = "fields read by update::tools, not written yet")]
 pub struct Tools {
     pub(crate) editor: Option<String>,
     pub(crate) terminal: Option<String>,
@@ -594,25 +659,34 @@ pub struct Tools {
     pub(crate) detect_gen: u32,
 }
 
-#[expect(dead_code, reason = "fields read by update::tree, not written yet")]
 pub struct Tree {
     pub(crate) visible: bool,
     pub(crate) width: f32,
+    /// In the user's order; the favorites group shows them and the file stores them.
     pub(crate) favorites: Vec<Favorite>,
     pub(crate) favorites_expanded: bool,
+    /// The favorites group row: not a folder, but it expands and can be selected.
+    pub(crate) group: NodeId,
+    /// Drives, then the servers of mapped drives, then network places.
     pub(crate) roots: Vec<TreeNode>,
+    /// The two lists the roots are built from, while either is still being read.
+    pub(crate) loading: Option<RootsLoad>,
     pub(crate) selected: Option<NodeId>,
     pub(crate) show_hidden: bool,
 }
 
-#[expect(dead_code, reason = "fields read by update::tree, not written yet")]
-pub struct Favorite {
-    pub(crate) path: Location,
-    pub(crate) label: String,
-    pub(crate) editing: Option<String>,
+#[derive(Default)]
+pub struct RootsLoad {
+    pub(crate) drives: Option<Vec<Drive>>,
+    pub(crate) places: Option<Vec<(String, Location)>>,
 }
 
-#[expect(dead_code, reason = "fields read by update::tree, not written yet")]
+/// A favorite is a tree node (it expands like any folder) whose label the user owns.
+pub struct Favorite {
+    pub(crate) node: TreeNode,
+    pub(crate) editing: bool,
+}
+
 pub struct TreeNode {
     pub(crate) id: NodeId,
     pub(crate) label: String,
@@ -620,6 +694,10 @@ pub struct TreeNode {
     pub(crate) network: bool,
     pub(crate) expanded: bool,
     pub(crate) children: Children,
+    /// Generation of the child read in flight, 0 for none; an older answer is dropped.
+    pub(crate) reading: u32,
+    /// A reread after the hidden policy changed opens the node once its children are in.
+    pub(crate) expand_when_read: bool,
 }
 
 pub enum Children {
@@ -628,16 +706,20 @@ pub enum Children {
     Read(Vec<TreeNode>),
 }
 
-#[expect(dead_code, reason = "fields read by update::settings, not written yet")]
 pub struct SettingsState {
     pub(crate) value: Settings,
     pub(crate) os_dark: bool,
     pub(crate) open: bool,
-    pub(crate) loading: bool,
+    /// The text boxes keep what was typed; `value` holds what it parsed to.
     pub(crate) start_folder_text: String,
     pub(crate) start_folder_error: Option<String>,
+    pub(crate) terminal_exe_text: String,
+    pub(crate) terminal_args_text: String,
     pub(crate) update_status: String,
     pub(crate) terminal_test: Option<String>,
+    /// What the panel's first section shows, taken from the machine when the panel opens.
+    pub(crate) version: String,
+    pub(crate) state_folder_text: String,
 }
 
 pub enum UpdateNotice {
@@ -645,20 +727,14 @@ pub enum UpdateNotice {
     Ready { version: String },
 }
 
-#[expect(
-    dead_code,
-    reason = "fields read by update::lifecycle, not written yet"
-)]
 pub struct CrashNotice {
     pub(crate) recovered_at: VecDeque<UtcTicks>,
     pub(crate) message: Option<String>,
 }
 
-#[expect(
-    dead_code,
-    reason = "fields read by update::lifecycle, not written yet"
-)]
 pub struct WindowState {
+    /// Where the window is when it is neither minimized nor maximized, and whether it is
+    /// maximized.
     pub(crate) placement: Option<WindowPlacement>,
-    pub(crate) shown: bool,
+    pub(crate) minimized: bool,
 }

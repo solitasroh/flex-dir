@@ -22,19 +22,31 @@ fn s03_27_closing_cancels_and_ignores_late_replies() {
     let fx = h.take_effects();
     #[rustfmt::skip]
     const CANCELLED: &[Slot] = &[
-        Slot::Visuals, Slot::Watch, Slot::Tools, Slot::Enumerate,
+        Slot::Watch, Slot::Tools, Slot::Enumerate,
         Slot::ViewState, Slot::Stat, Slot::Compute, Slot::FreeSpace, Slot::KnownFolders,
     ];
     for &slot in CANCELLED {
         assert!(fx.cancels(tab, slot), "{slot:?}");
     }
+    assert!(h.take_pictures().cancels(tab, Slot::Visuals));
+    assert_eq!(
+        h.view().panes[0].tabs.len(),
+        1,
+        "the tab is gone from the strip"
+    );
 
     h.reply(en, Reply::Batch(vec![file("late", 1)]));
     h.reply(en, Reply::End(Ok(())));
     h.reply(watch, Reply::Changes(vec![]));
-    h.reply(watch, Reply::Released);
-    assert!(h.take_effects().is_empty());
-    assert_eq!(h.names(), ["a"]);
+    let fx = h.take_effects();
+    assert!(fx
+        .jobs()
+        .iter()
+        .all(|(key, _)| key.owner != Owner::Tab(tab)));
+    assert!(
+        h.names().is_empty(),
+        "the tab left in front lists nothing of it"
+    );
 }
 
 /// A reply whose tab is gone finds nothing.

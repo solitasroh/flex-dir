@@ -2,17 +2,25 @@
 //! progressive fill, completion, failure and the NotFound climb, the status line.
 //! Spec 01 §10, 03 §2, §18, §19, §27.
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::effect::{CancelKey, Failure, Job, Reply, Slot};
 use crate::error::{self, ErrorKind};
 use crate::item::{format, Culture, Entry};
 use crate::location::{Location, ParseError};
-use crate::persist::FolderView;
+use crate::persist::{iso_local, perf_line, FolderView, PerfPoint};
 use crate::policy;
 use crate::selection::Selection;
-use crate::state::{Content, Gen, Nav, OpenPhase, OpenReason, Status, Tab, TabId, Workspace};
+use crate::state::{
+    Content, Gen, KnownFolders, Nav, OpenPhase, OpenReason, Status, Tab, TabId, Workspace,
+    FIRST_TAB,
+};
 use crate::update::listing::{self, Labels};
-use crate::update::{watch, Env, Out};
+use crate::update::{io, watch, Env, Out};
+
+/// Request size of a known-folder menu icon: the 16 px cell is 24 device pixels at 150%, so
+/// a 16 px original would blur (spec 03 §21).
+const KNOWN_FOLDER_ICON_PX: u32 = 32;
 
 /// U+00B7 and U+2014 with spaces, as everywhere on the status line (spec 01 §0.2).
 const THROTTLED_TAIL: &str = " \u{00B7} 자동 갱신이 느려졌습니다 \u{2014} 새로 고침(F5)";
@@ -33,6 +41,7 @@ impl Nav {
         }
         self.gen = Gen(previous + 1);
         self.awaiting_release = None;
+        self.opened_by = None;
         self.gen.0
     }
 }
@@ -162,6 +171,8 @@ pub fn on_view_state(
         tab.visuals.gen += 1;
         tab.visuals.visible.clear();
         tab.visuals.thumbs.clear();
+        // Only the tab the process started with is timed (spec 06 §12.4).
+        tab.nav.first_item_since = (tab.id == FIRST_TAB).then_some(env.mono_ms);
     }
     if moving || policy::reread_closes_address_edit() {
         tab.nav.address_edit = target.display().to_display();
@@ -211,7 +222,7 @@ pub fn on_view_state(
 
 /// Moving: the first batch replaces the previous folder's list, later ones append, each as
 /// received. Same folder: batches are held back for the merge at the end (spec 03 §2.4).
-pub fn on_batch(tab: &mut Tab, batch: Vec<Arc<Entry>>, env: &Env) {
+pub fn on_batch(tab: &mut Tab, batch: Vec<Arc<Entry>>, env: &Env, out: &mut Out) {
     let OpenPhase::Enumerating {
         moving,
         batches,
@@ -233,7 +244,27 @@ pub fn on_batch(tab: &mut Tab, batch: Vec<Arc<Entry>>, env: &Env) {
         tab.content.entries.extend(batch);
         listing::list_changed(tab, Labels::Kept, &[], env);
     }
+    if moving {
+        record_first_item(tab, env, out);
+    }
     tab.chrome.message = Some(format::reading(shown as u64, env.culture));
+}
+
+/// Spec 06 §12.4: the first list change after the folder changed ends the timing. It is
+/// written down only when that change brought items; an emptied list is not a first item.
+fn record_first_item(tab: &mut Tab, env: &Env, out: &mut Out) {
+    let Some(since) = tab.nav.first_item_since.take() else {
+        return;
+    };
+    if tab.content.entries.is_empty() {
+        return;
+    }
+    let elapsed = Duration::from_millis(env.mono_ms.saturating_sub(since));
+    let at = iso_local(env.now, env.tz.offset_minutes_at(env.now));
+    io::tell(
+        Job::PerfRecord(perf_line(&at, PerfPoint::FirstItem, elapsed)),
+        out,
+    );
 }
 
 /// The listing ended. Batches were sorted only within themselves, so two or more need one
@@ -260,6 +291,7 @@ pub fn on_end(
             if shown == 0 {
                 tab.content.entries.clear();
                 listing::list_changed(tab, Labels::Kept, &[], env);
+                tab.nav.first_item_since = None;
             }
             finish_open(tab, show_hidden, env, out);
         }
@@ -295,6 +327,10 @@ pub(crate) fn finish_open(tab: &mut Tab, show_hidden: bool, env: &Env, out: &mut
             Job::FreeSpace(folder),
         );
     }
+    if matches!(tab.chrome.known_folders, KnownFolders::NotAsked) {
+        tab.chrome.known_folders = KnownFolders::Asking;
+        out.io(tab.id, Slot::KnownFolders, 0, Job::KnownFolders);
+    }
     watch::flush_held(tab, show_hidden, env, out);
 }
 
@@ -313,6 +349,7 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
     tab.chrome.status = Status::Error;
     tab.chrome.message = Some(reason.clone());
     tab.nav.phase = OpenPhase::Idle;
+    tab.nav.first_item_since = None;
     watch::stop(tab, out);
     if policy::failed_open_clears_free_space() {
         tab.nav.free_space.clear();
@@ -332,13 +369,41 @@ pub fn on_free_space(nav: &mut Nav, space: Option<(u64, u64)>, culture: &Culture
     });
 }
 
-pub fn on_known_folders(_tab: &mut Tab, _body: Reply) {
-    todo!("spec 03 §21: asked once after the first successful open")
+/// Spec 03 §21. The list comes first and fills the menu without icons; each folder's icon
+/// is then asked for under the row's own number. A list that could not be read leaves the
+/// menu empty for good; an icon that could not be read leaves its row without one.
+pub fn on_known_folders(tab: &mut Tab, key: CancelKey, body: Reply, out: &mut Out) {
+    match (key.gen, body, &mut tab.chrome.known_folders) {
+        (0, Reply::Places(places), _) => {
+            for (row, (_, at)) in places.iter().enumerate() {
+                let job = Job::ItemIcon {
+                    at: at.clone(),
+                    px: KNOWN_FOLDER_ICON_PX,
+                };
+                out.io(tab.id, Slot::KnownFolders, row as u32 + 1, job);
+            }
+            let rows = places.into_iter().map(|(label, at)| (label, at, None));
+            tab.chrome.known_folders = KnownFolders::Ready(rows.collect());
+        }
+        (0, _, _) => tab.chrome.known_folders = KnownFolders::Failed,
+        (row, Reply::Image(icon), KnownFolders::Ready(rows)) => {
+            if let Some(shown) = rows.get_mut(row as usize - 1) {
+                shown.2 = icon;
+            }
+        }
+        _ => {}
+    }
 }
 
-/// A row of the known-folder menu.
-pub fn open_known_folder(_tab: &mut Tab, _row: u8, _out: &mut Out) {
-    todo!("spec 03 §21")
+/// A row of the known-folder menu: that folder opens in this tab, with history.
+pub fn open_known_folder(tab: &mut Tab, row: u8, out: &mut Out) {
+    let KnownFolders::Ready(rows) = &tab.chrome.known_folders else {
+        return;
+    };
+    if let Some((_, at, _)) = rows.get(usize::from(row)) {
+        let at = at.clone();
+        navigate(tab, at, out);
+    }
 }
 
 /// Rebuilds the status line from count and selection. Progress and a failure reason outrank

@@ -1,10 +1,11 @@
 //! Command dispatch: one exhaustive match from `Command` to the area that owns it, so a new
 //! variant without a handler does not compile.
 use crate::command::{self, Command};
+use crate::effect::{Owner, Slot};
 use crate::msg::Target;
-use crate::state::{App, OpenReason, Tab};
+use crate::state::{App, FollowUp, OpenReason, Tab};
 use crate::update::{
-    files, input, lifecycle, listing, nav, settings, tabs, tools, tree, workspace,
+    files, input, io, lifecycle, listing, nav, settings, tabs, tools, tree, workspace,
 };
 use crate::update::{Env, Out};
 
@@ -14,6 +15,7 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
     if !command::enabled(app, cmd, target) {
         return;
     }
+    let opening = app.tab(target).map(|tab| (tab.id, tab.nav.gen));
     match cmd {
         Command::GoBack => on_tab(app, target, |tab| nav::go_back(tab, out)),
         Command::GoForward => on_tab(app, target, |tab| nav::go_forward(tab, out)),
@@ -26,9 +28,18 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
         Command::OpenKnownFolder(row) => {
             on_tab(app, target, |tab| nav::open_known_folder(tab, row, out))
         }
-        Command::SortBy(key) => on_tab(app, target, |tab| listing::sort_by(tab, key, out)),
-        Command::ViewAs(mode) => on_tab(app, target, |tab| listing::view_as(tab, mode, env, out)),
-        Command::GroupBy(key) => on_tab(app, target, |tab| listing::group_by(tab, key, env, out)),
+        Command::SortBy(key) => {
+            on_tab(app, target, |tab| listing::sort_by(tab, key, out));
+            save_view(app, cmd, target, out);
+        }
+        Command::ViewAs(mode) => {
+            on_tab(app, target, |tab| listing::view_as(tab, mode, env));
+            save_view(app, cmd, target, out);
+        }
+        Command::GroupBy(key) => {
+            on_tab(app, target, |tab| listing::group_by(tab, key, env, out));
+            save_view(app, cmd, target, out);
+        }
         Command::MoveFocus(mv, extend) => {
             on_tab(app, target, |tab| input::move_focus(tab, mv, extend, env))
         }
@@ -45,9 +56,7 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
         Command::CopyToOther => files::to_other_pane(app, cmd, out),
         Command::MoveToOther => files::to_other_pane(app, cmd, out),
         Command::Swallow => {}
-        Command::OpenInEditor | Command::OpenInTerminal => {
-            tools::command(app, cmd, target, env, out)
-        }
+        Command::OpenInEditor | Command::OpenInTerminal => tools::command(app, cmd, target, out),
         Command::ActivateTab
         | Command::NewTab
         | Command::CloseTab
@@ -60,13 +69,14 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
         | Command::TogglePin
         | Command::RenameTab
         | Command::CancelTitleEdit
-        | Command::SendTab => tabs::command(app, cmd, target, env, out),
+        | Command::SendTab => tabs::command(app, cmd, target, out),
         Command::NextPane
         | Command::OpenOther
         | Command::SetSplit(_)
         | Command::SplitOnce
-        | Command::ClosePane => workspace::command(app, cmd, target, env, out),
+        | Command::ClosePane => workspace::command(app, cmd, target, out),
         Command::ToggleTree
+        | Command::ShowPanel(_)
         | Command::PinCurrentFolder
         | Command::CollapseTree
         | Command::FavPin
@@ -74,7 +84,7 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
         | Command::FavCancelRename
         | Command::FavUp
         | Command::FavDown
-        | Command::FavUnpin => tree::command(app, cmd, target, env, out),
+        | Command::FavUnpin => tree::command(app, cmd, target, out),
         Command::OpenSettings
         | Command::CloseSettings
         | Command::CheckUpdate
@@ -88,7 +98,16 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
         | Command::CloseWindow
         | Command::DismissCrash
         | Command::OpenWindow
-        | Command::Quit => lifecycle::command(app, cmd, target, env, out),
+        | Command::Quit => lifecycle::command(app, cmd, env, out),
+    }
+    // An open the command started in its tab is its run: until that open ends, or a later
+    // one replaces it, the command is not taken again (spec 03 §2.8).
+    if let Some((id, before)) = opening {
+        if let Some((tab, _)) = io::tab_mut(app, id) {
+            if tab.nav.gen != before {
+                tab.nav.opened_by = Some(cmd);
+            }
+        }
     }
 }
 
@@ -97,4 +116,26 @@ fn on_tab(app: &mut App, target: Target, f: impl FnOnce(&mut Tab)) {
     if let Some(tab) = app.tab_mut(target) {
         f(tab);
     }
+}
+
+/// Sort, group and view changes save the folder's view (spec 03 §2.9); that save is the job
+/// the command waits on. A failed save only means the defaults next time, so it is silent.
+fn save_view(app: &mut App, cmd: Command, target: Target, out: &mut Out) {
+    let Some(tab) = app.tab(target) else {
+        return;
+    };
+    let Some(job) = listing::view_save(tab) else {
+        return;
+    };
+    let id = tab.id;
+    let busy = Some((command::scope(app, cmd, target), cmd));
+    io::ask(
+        app,
+        Owner::Tab(id),
+        Slot::Store,
+        busy,
+        FollowUp::Silent,
+        job,
+        out,
+    );
 }

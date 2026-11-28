@@ -36,7 +36,7 @@ fn s03_5_what_an_update_keeps() {
         ("group",       |h| { h.command(Command::GroupBy(Some(SortKey::Size)), Target::Active); h.settle() },
                                                                                         &["b", "c"], Some("b")),
         ("view mode",   |h| h.command(Command::ViewAs(ViewMode::Tiles), Target::Active), &["b", "c"], Some("b")),
-        ("pause",       |h| { h.pause(); },                                            &["b", "c"], Some("b")),
+        ("pause",       |h| { h.pause(); h.resume() },                                 &["b", "c"], Some("b")),
     ];
     for (what, event, selected, focused) in cases {
         let mut h = Harness::new();

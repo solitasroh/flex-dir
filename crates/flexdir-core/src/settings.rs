@@ -1,5 +1,6 @@
 //! Settings model and the one table that drives the settings.json codec and the reaction to a
 //! change. Spec 01 §14-§15, 02 §19.3, 04 §9.
+use crate::command::Command;
 use crate::location::Location;
 use crate::persist::fields::{bool_of, parse_enum, text_of, trim};
 use crate::persist::json::{self, Malformed, Value};
@@ -75,9 +76,24 @@ pub enum Reaction {
     Theme,
 }
 
+/// How the settings panel draws a setting (spec 04 §9.2). Choices are (JSON name, label)
+/// rows of the setting's own table; a pick is decoded like the file's value.
+pub enum Widget {
+    Radio(fn() -> Vec<(&'static str, &'static str)>),
+    Combo(fn() -> Vec<(&'static str, &'static str)>),
+    Check(&'static str),
+    /// Taken when the box loses focus, not per keystroke.
+    Text {
+        enabled_when: fn(&Settings) -> bool,
+    },
+}
+
 /// One row = one persisted field. Order of rows = field order in settings.json.
 pub struct SettingSpec {
     pub json_key: &'static str,
+    /// Heading of the panel section the setting is drawn under.
+    pub section: &'static str,
+    pub widget: Widget,
     /// Sets the field from one occurrence of its member, the default when the value does not
     /// parse. A wrong JSON type fails the whole file, as System.Text.Json does (spec 02 §19.3).
     pub decode: fn(&Value, &mut Settings) -> Result<(), Malformed>,
@@ -88,6 +104,8 @@ pub struct SettingSpec {
 pub const SETTINGS: &[SettingSpec] = &[
     SettingSpec {
         json_key: "startMode",
+        section: "시작 폴더",
+        widget: Widget::Radio(|| START_MODES.iter().map(|r| (r.1, r.2)).collect()),
         decode: |v, s| {
             let names: Vec<&str> = START_MODES.iter().map(|r| r.1).collect();
             let value = text_of(v)?.and_then(|t| parse_enum(t, &names));
@@ -102,6 +120,10 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "startFolder",
+        section: "시작 폴더",
+        widget: Widget::Text {
+            enabled_when: |s| s.start_mode == StartMode::Fixed,
+        },
         decode: |v, s| {
             s.start_folder = text_of(v)?.and_then(|t| Location::parse(t).ok());
             Ok(())
@@ -115,6 +137,8 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "showHiddenItems",
+        section: "숨김 파일",
+        widget: Widget::Check("숨김·시스템 파일 보기"),
         decode: |v, s| {
             s.show_hidden = bool_of(v)?.unwrap_or(false);
             Ok(())
@@ -124,6 +148,8 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "theme",
+        section: "테마",
+        widget: Widget::Radio(|| THEMES.iter().map(|r| (r.1, r.2)).collect()),
         decode: |v, s| {
             let names: Vec<&str> = THEMES.iter().map(|r| r.1).collect();
             let value = text_of(v)?.and_then(|t| parse_enum(t, &names));
@@ -138,6 +164,8 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "terminalPreset",
+        section: "터미널",
+        widget: Widget::Combo(|| PRESETS.iter().map(|p| (p.json, p.label)).collect()),
         decode: |v, s| {
             let names: Vec<&str> = PRESETS.iter().map(|p| p.json).collect();
             let value = text_of(v)?.and_then(|t| parse_enum(t, &names));
@@ -151,6 +179,10 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "terminalExecutable",
+        section: "터미널",
+        widget: Widget::Text {
+            enabled_when: |s| s.terminal == TerminalPreset::Custom,
+        },
         decode: |v, s| {
             s.terminal_exe = text_of(v)?.and_then(non_blank);
             Ok(())
@@ -160,6 +192,10 @@ pub const SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         json_key: "terminalArguments",
+        section: "터미널",
+        widget: Widget::Text {
+            enabled_when: |s| s.terminal == TerminalPreset::Custom,
+        },
         decode: |v, s| {
             s.terminal_args = text_of(v)?.and_then(non_blank);
             Ok(())
@@ -167,6 +203,63 @@ pub const SETTINGS: &[SettingSpec] = &[
         encode: |s| encode_non_blank(s.terminal_args.as_deref()),
         reaction: Reaction::Terminal,
     },
+];
+
+pub fn setting(json_key: &str) -> Option<&'static SettingSpec> {
+    SETTINGS.iter().find(|s| s.json_key == json_key)
+}
+
+/// Text the panel shows that is not a setting: it comes from the running state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Version,
+    UpdateStatus,
+    StateFolder,
+    TerminalTest,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PanelRow {
+    Heading(&'static str),
+    /// A setting by its JSON key, drawn as its `SettingSpec::widget` says.
+    Setting(&'static str),
+    /// A command, labelled with its own label.
+    Button(Command),
+    Note(&'static str),
+    /// Left out while there is nothing to say.
+    Shown(Shown),
+}
+
+/// The settings panel, top to bottom (spec 04 §9.3). A new setting is a `SETTINGS` row and
+/// a `Setting` row here.
+pub const PANEL: &[PanelRow] = &[
+    PanelRow::Heading("정보"),
+    PanelRow::Shown(Shown::Version),
+    PanelRow::Button(Command::CheckUpdate),
+    PanelRow::Shown(Shown::UpdateStatus),
+    PanelRow::Button(Command::OpenStateFolder),
+    PanelRow::Shown(Shown::StateFolder),
+    PanelRow::Heading("테마"),
+    PanelRow::Setting("theme"),
+    PanelRow::Heading("시작 폴더"),
+    PanelRow::Setting("startMode"),
+    PanelRow::Setting("startFolder"),
+    PanelRow::Button(Command::UseCurrentFolderAsStart),
+    PanelRow::Heading("터미널"),
+    PanelRow::Setting("terminalPreset"),
+    PanelRow::Note("[>_] 버튼이 현재 폴더에서 여는 프로그램입니다."),
+    PanelRow::Setting("terminalExecutable"),
+    PanelRow::Setting("terminalArguments"),
+    PanelRow::Note("인자의 {path} 가 현재 폴더 경로로 바뀝니다. 예: start --cwd \"{path}\""),
+    PanelRow::Button(Command::TestTerminal),
+    PanelRow::Note("상태 폴더에서 열어 봅니다."),
+    PanelRow::Shown(Shown::TerminalTest),
+    PanelRow::Heading("숨김 파일"),
+    PanelRow::Setting("showHiddenItems"),
+    PanelRow::Note(
+        "켜면 $Recycle.Bin · System Volume Information · desktop.ini 처럼 평소 감춰진 것이 목록과 트리에 함께 나옵니다.",
+    ),
+    PanelRow::Button(Command::CloseSettings),
 ];
 
 /// .NET `IsNullOrWhiteSpace` folds to "not set" on read and on write (spec 02 §19.3).

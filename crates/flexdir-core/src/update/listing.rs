@@ -278,7 +278,6 @@ pub fn sort_by(tab: &mut Tab, key: SortKey, out: &mut Out) {
     tab.content.view.sort =
         SortSpec::new(vec![Criterion { key, descending }]).expect("one criterion");
     order_changed(tab, out);
-    save_view(tab, out);
 }
 
 /// A changed key expands every group: "PNG" under the type key and "P" under the name key
@@ -290,7 +289,6 @@ pub fn group_by(tab: &mut Tab, key: Option<SortKey>, env: &Env, out: &mut Out) {
         layout_changed(tab, env);
         order_changed(tab, out);
     }
-    save_view(tab, out);
 }
 
 /// Group header click. By label, so a refresh that adds or drops a group never moves the
@@ -312,19 +310,25 @@ pub fn toggle_group(tab: &mut Tab, label: &WStr, env: &Env, out: &mut Out) {
 }
 
 /// The same rows drawn another way: nothing is reread, selection and status stay.
-pub fn view_as(tab: &mut Tab, mode: ViewMode, env: &Env, out: &mut Out) {
+pub fn view_as(tab: &mut Tab, mode: ViewMode, env: &Env) {
     tab.content.view.mode = mode;
     layout_changed(tab, env);
-    save_view(tab, out);
 }
 
 /// Not tied to the open's generation: a save must finish even if the tab moves on, and its
 /// result is not waited for (a failed save only means defaults next time).
 fn save_view(tab: &Tab, out: &mut Out) {
-    if let Some(folder) = tab.nav.folder.clone() {
+    if let Some(job) = view_save(tab) {
         out.push(Effect::Io(IoRequest {
             key: tab_key(tab.id, Slot::Store, 0),
-            job: Job::SaveFolderView(folder, tab.content.view.clone()),
+            job,
         }));
     }
+}
+
+/// The save of the folder's view as it is now; nothing for a tab with no folder. The sort,
+/// group and view commands ask for it themselves: it is the job they wait on.
+pub(crate) fn view_save(tab: &Tab) -> Option<Job> {
+    let folder = tab.nav.folder.clone()?;
+    Some(Job::SaveFolderView(folder, tab.content.view.clone()))
 }

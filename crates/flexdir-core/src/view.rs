@@ -4,27 +4,46 @@
 //! 100k rows: the projection never contains the listing. `ItemAreaView::cells` holds only
 //! the visible window (~40-120 cells). The listing stays in core as `Vec<Arc<Entry>>`.
 use crate::command::{
-    self, BarItem, Command, Icon, MenuId, MORE_MENU, SPLIT_MENU, TAB_MENU, TITLE_BAR, TOOLBAR,
-    TRAY_MENU,
+    self, BarItem, Command, Icon, MenuId, FAVORITE_MENU, MORE_MENU, SPLIT_MENU, TAB_MENU,
+    TITLE_BAR, TOOLBAR, TRAY_MENU, TREE_NODE_MENU,
 };
 use crate::item::Entry;
-use crate::layout::{self, TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
+use crate::layout::{self, Cell, TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use crate::msg::Target;
-use crate::settings::is_dark;
+use crate::persist::json::Value;
+use crate::settings::{self, is_dark, PanelRow, Shown, Widget, PANEL};
 use crate::sort::SortKey;
-use crate::state::{App, KnownFolders, Nav, NodeId, Pane, PaneId, Press, Status, Tab, TabId};
-use crate::update::{files, listing};
+use crate::state::{
+    App, IconState, KnownFolders, Nav, NodeId, Pane, PaneId, Pixels, Press, SidePanel, Status, Tab,
+    TabId, ThumbKey, ThumbState, TreeNode, UpdateNotice,
+};
+use crate::update::settings::update_bar_text;
+use crate::update::tree::GROUP_LABEL;
+use crate::update::{files, listing, tabs, tree, visuals};
 use crate::viewmode::{self, Grid, Rect, Slot, ViewMode, VIEW_MODES};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppView {
     pub dark: bool,
     pub title_bar: Vec<ButtonView>,
+    /// Whether the window is maximized: the caption button then restores.
+    pub maximized: bool,
+    /// The activity bar: one button per side panel, the showing one checked.
+    pub activity: Vec<ButtonView>,
+    /// The side panel that is open; `None` when it is folded away.
+    pub side: Option<SidePanel>,
     pub tree: TreeView,
+    /// The favorites panel: the favorites group's rows again, without the group row.
+    pub favorites: Vec<TreeRowView>,
+    /// Widths of the side panel's column and of its splitter; both 0 when it is folded.
+    pub side_columns: (f32, f32),
     pub panes: Vec<PaneView>,
     pub split: u8,
     pub col_ratio: f32,
     pub row_ratio: f32,
+    /// Where the two splitters between panes sit on the 3×3 grid; `None` is hidden.
+    pub columns_splitter: Option<Cell>,
+    pub rows_splitter: Option<Cell>,
     pub status: StatusBarView,
     pub update_bar: Option<String>,
     pub crash_bar: Option<String>,
@@ -61,6 +80,9 @@ pub enum ToolItemView {
 pub struct PaneView {
     pub id: PaneId,
     pub active: bool,
+    /// Place on the 3×3 pane grid for the current split.
+    pub cell: Cell,
+    /// In drawing order: pinned tabs first.
     pub tabs: Vec<TabChipView>,
     /// The items that did not fold, plus `···` when any did.
     pub toolbar: Vec<ToolItemView>,
@@ -85,6 +107,9 @@ pub struct TabChipView {
     pub closable: bool,
     pub editing: bool,
     pub width: f32,
+    /// Left edge on screen, the strip's scroll offset taken off; tabs beyond the strip's
+    /// width are clipped.
+    pub x: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,6 +175,9 @@ pub struct StatusBarView {
     pub left: String,
     pub right: String,
     pub error: bool,
+    /// Segments on the right, for reading only: the active tab's view mode and the split.
+    pub view_mode: &'static str,
+    pub split: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -239,30 +267,39 @@ pub enum MenuRowView {
 /// Shown in the item area of an empty folder; the status bar says `빈 폴더` on its own.
 const EMPTY_FOLDER_TEXT: &str = "이 폴더는 비어 있습니다.";
 
-/// Tab widths, tree rows, notice bars and the settings panel come from their own tables and
-/// are still empty here.
 pub fn project(app: &App) -> AppView {
     let ws = &app.ws;
+    let split = layout::split(i32::from(ws.visible));
+    let panes = ws.visible_panes().iter().zip(split.panes);
+    let side = tree::panel(app);
     AppView {
         dark: is_dark(app.settings.value.theme, app.settings.os_dark),
         title_bar: title_bar(app),
+        maximized: app.window.placement.as_ref().is_some_and(|p| p.maximized),
+        activity: activity_bar(app),
+        side,
         tree: TreeView {
-            visible: app.tree.visible,
+            visible: side == Some(SidePanel::Tree),
             width: app.tree.width,
-            rows: Vec::new(),
+            rows: tree_rows(app),
         },
-        panes: ws
-            .visible_panes()
-            .iter()
-            .map(|p| pane(app, p, p.id == ws.active))
+        favorites: favorite_rows(app),
+        side_columns: layout::tree_columns(app.tree.visible, app.tree.width),
+        panes: panes
+            .filter_map(|(p, cell)| Some(pane(app, p, p.id == ws.active, cell?)))
             .collect(),
         split: ws.visible,
         col_ratio: ws.col_ratio as f32,
         row_ratio: ws.row_ratio as f32,
+        columns_splitter: split.columns_splitter,
+        rows_splitter: split.rows_splitter,
         status: status_bar(app),
-        update_bar: None,
-        crash_bar: None,
-        settings: None,
+        update_bar: match &app.update {
+            UpdateNotice::Ready { version } => Some(update_bar_text(version)),
+            UpdateNotice::None => None,
+        },
+        crash_bar: app.crash.message.clone(),
+        settings: app.settings.open.then(|| settings_panel(app)),
     }
 }
 
@@ -274,7 +311,215 @@ pub fn status_bar(app: &App) -> StatusBarView {
         left: tab.chrome.message.clone().unwrap_or_default(),
         right: tab.nav.free_space.clone(),
         error: tab.chrome.status == Status::Error,
+        view_mode: viewmode::spec(tab.content.view.mode).label,
+        split: command::spec(Command::SetSplit(app.ws.visible)).label,
     }
+}
+
+/// One button per side panel; the one whose panel shows is checked, and pressing it folds
+/// the panel.
+fn activity_bar(app: &App) -> Vec<ButtonView> {
+    let shown = tree::panel(app);
+    [SidePanel::Tree, SidePanel::Favorites]
+        .into_iter()
+        .map(|panel| {
+            let mut b = button(app, Command::ShowPanel(panel), Target::Active);
+            b.checked = shown == Some(panel);
+            b
+        })
+        .collect()
+}
+
+// ---- tree (spec 04 §8.1, 05 2) ----
+
+const FOLDER_GLYPH: char = '\u{E8B7}';
+const NETWORK_GLYPH: char = '\u{E704}';
+const SERVER_GLYPH: char = '\u{E968}';
+const FAVORITE_GLYPH: char = '\u{E735}';
+
+/// A node and, while it is open, what is under it, one row each.
+fn node_rows(
+    app: &App,
+    node: &TreeNode,
+    depth: u16,
+    favorite: Option<bool>,
+    out: &mut Vec<TreeRowView>,
+) {
+    let glyph = match (favorite, node.location.is_server(), node.network) {
+        (Some(_), _, _) => FAVORITE_GLYPH,
+        (None, true, _) => SERVER_GLYPH,
+        (None, false, true) => NETWORK_GLYPH,
+        (None, false, false) => FOLDER_GLYPH,
+    };
+    out.push(TreeRowView {
+        node: node.id,
+        depth,
+        label: node.label.clone(),
+        glyph,
+        accent: favorite.is_some(),
+        bold: false,
+        expandable: node.can_expand(),
+        expanded: node.expanded,
+        selected: app.tree.selected == Some(node.id),
+        editing: (favorite == Some(true)).then(|| node.label.clone()),
+    });
+    if node.expanded {
+        for kid in node.kids() {
+            node_rows(app, kid, depth + 1, None, out);
+        }
+    }
+}
+
+/// The favorites with what is open under them, `depth` being the favorites' own.
+fn favorites_at(app: &App, depth: u16) -> Vec<TreeRowView> {
+    let mut rows = Vec::new();
+    for f in &app.tree.favorites {
+        node_rows(app, &f.node, depth, Some(f.editing), &mut rows);
+    }
+    rows
+}
+
+/// The tree as flat rows: the favorites group (always there, bold, open only when it has
+/// favorites), then drives, servers and network places.
+fn tree_rows(app: &App) -> Vec<TreeRowView> {
+    let tree = &app.tree;
+    let mut rows = vec![TreeRowView {
+        node: tree.group,
+        depth: 0,
+        label: GROUP_LABEL.to_string(),
+        glyph: FAVORITE_GLYPH,
+        accent: true,
+        bold: true,
+        expandable: !tree.favorites.is_empty(),
+        expanded: tree.favorites_expanded,
+        selected: tree.selected == Some(tree.group),
+        editing: None,
+    }];
+    if tree.favorites_expanded {
+        rows.extend(favorites_at(app, 1));
+    }
+    for root in &tree.roots {
+        node_rows(app, root, 0, None, &mut rows);
+    }
+    rows
+}
+
+fn favorite_rows(app: &App) -> Vec<TreeRowView> {
+    favorites_at(app, 0)
+}
+
+// ---- settings panel (spec 04 §9.3) ----
+
+fn settings_panel(app: &App) -> SettingsPanelView {
+    let s = &app.settings;
+    let note = |text: &str| (!text.is_empty()).then(|| SettingRowView::Note(text.to_string()));
+    let rows = PANEL.iter().filter_map(|row| match *row {
+        PanelRow::Heading(text) => Some(SettingRowView::Heading(text)),
+        PanelRow::Note(text) => note(text),
+        PanelRow::Button(cmd) => Some(SettingRowView::Button {
+            cmd,
+            label: command::spec(cmd).label,
+            enabled: command::enabled(app, cmd, Target::Active),
+        }),
+        PanelRow::Shown(Shown::Version) => note(&format!("버전 {}", s.version)),
+        PanelRow::Shown(Shown::UpdateStatus) => note(&s.update_status),
+        PanelRow::Shown(Shown::StateFolder) => note(&s.state_folder_text),
+        PanelRow::Shown(Shown::TerminalTest) => note(s.terminal_test.as_deref().unwrap_or("")),
+        PanelRow::Setting(key) => setting_row(app, key),
+    });
+    SettingsPanelView {
+        rows: rows.collect(),
+    }
+}
+
+fn setting_row(app: &App, key: &'static str) -> Option<SettingRowView> {
+    let s = &app.settings;
+    let spec = settings::setting(key)?;
+    let current = (spec.encode)(&s.value);
+    let chosen = |json: &str| current == Value::String(json.encode_utf16().collect());
+    Some(match &spec.widget {
+        Widget::Radio(options) => SettingRowView::Radio {
+            key,
+            options: options()
+                .into_iter()
+                .map(|(json, label)| (json, label, chosen(json)))
+                .collect(),
+            enabled: true,
+        },
+        Widget::Combo(options) => {
+            let options = options();
+            SettingRowView::Combo {
+                key,
+                selected: options
+                    .iter()
+                    .position(|(json, _)| chosen(json))
+                    .unwrap_or(0),
+                options: options.into_iter().map(|(_, label)| label).collect(),
+            }
+        }
+        Widget::Check(label) => SettingRowView::Check {
+            key,
+            label,
+            checked: current == Value::Bool(true),
+        },
+        Widget::Text { enabled_when } => {
+            let (text, error) = match key {
+                "startFolder" => (&s.start_folder_text, s.start_folder_error.clone()),
+                "terminalExecutable" => (&s.terminal_exe_text, None),
+                _ => (&s.terminal_args_text, None),
+            };
+            SettingRowView::Text {
+                key,
+                text: text.clone(),
+                enabled: enabled_when(&s.value),
+                error,
+            }
+        }
+    })
+}
+
+// ---- pictures (spec 03 §17.1) ----
+
+fn image_key(p: &Pixels) -> usize {
+    std::sync::Arc::as_ptr(&p.rgba).cast::<u8>() as usize
+}
+
+/// What a row draws: its thumbnail, else its type's icon, else nothing yet.
+fn row_image<'a>(app: &'a App, tab: &'a Tab, entry: &Entry) -> Option<&'a Pixels> {
+    let key = ThumbKey {
+        name: entry.name.clone(),
+        size: entry.size,
+        modified: entry.modified.map(|t| t.0),
+    };
+    if let Some(ThumbState::Done(Some(thumb))) = tab.visuals.thumbs.get(&key) {
+        return Some(thumb);
+    }
+    let px = viewmode::spec(tab.content.view.mode).icon_px;
+    match app.icons.get(&visuals::icon_key(entry, px)) {
+        Some(IconState::Done(icon)) => icon.as_ref(),
+        _ => None,
+    }
+}
+
+/// The pixels behind an `image` key of the current projection, for the bridge's cache.
+pub fn pixels(app: &App, key: usize) -> Option<Pixels> {
+    let found = |p: &&Pixels| image_key(p) == key;
+    let icons = app.icons.values().filter_map(|s| match s {
+        IconState::Done(icon) => icon.as_ref(),
+        IconState::Pending => None,
+    });
+    let tabs = || app.ws.panes.iter().flat_map(|p| &p.tabs);
+    let thumbs = tabs()
+        .flat_map(|t| t.visuals.thumbs.values())
+        .filter_map(|s| match s {
+            ThumbState::Done(thumb) => thumb.as_ref(),
+            ThumbState::Asked => None,
+        });
+    let known = tabs().flat_map(|t| match &t.chrome.known_folders {
+        KnownFolders::Ready(rows) => rows.iter().filter_map(|r| r.2.as_ref()).collect(),
+        _ => Vec::new(),
+    });
+    icons.chain(thumbs).chain(known).find(found).cloned()
 }
 
 fn button(app: &App, cmd: Command, target: Target) -> ButtonView {
@@ -462,9 +707,7 @@ fn known_folders(app: &App, target: Target) -> Vec<MenuRowView> {
             label: label.clone(),
             checked: false,
             enabled: true,
-            image: icon
-                .as_ref()
-                .map(|p| std::sync::Arc::as_ptr(&p.rgba).cast::<u8>() as usize),
+            image: icon.as_ref().map(image_key),
         })
         .collect()
 }
@@ -489,12 +732,45 @@ pub fn menu(app: &App, id: MenuId, target: Target) -> MenuView {
         }
         MenuId::Tab => rows(app, TAB_MENU, target),
         MenuId::Tray => rows(app, TRAY_MENU, target),
-        MenuId::TreeNode => todo!("spec 04 §8: a favorite, a plain node or a group"),
+        // A favorite, a plain node, or the favorites group, which has no menu.
+        MenuId::TreeNode => match target {
+            Target::Node(id) if app.tree.favorite_index(id).is_some() => {
+                rows(app, FAVORITE_MENU, target)
+            }
+            Target::Node(id) if app.tree.node(id).is_some() => rows(app, TREE_NODE_MENU, target),
+            _ => Vec::new(),
+        },
     };
     MenuView { id, target, rows }
 }
 
-fn pane(app: &App, pane: &Pane, active: bool) -> PaneView {
+/// Spec 04 §6.16: the chips in drawing order with the width each gets and where it starts.
+/// The `×` is there only for a tab that can be closed now: not the last one, not a pinned
+/// one, and not while a close in this pane is still running.
+fn tab_chips(app: &App, pane: &Pane) -> Vec<TabChipView> {
+    let (drawn, strip) = tabs::strip(pane);
+    let closing = !command::enabled(app, Command::CloseTab, Target::Pane(pane.id));
+    let chips = drawn.iter().zip(strip.widths.iter().zip(&strip.starts));
+    chips
+        .map(|(&at, (&width, &start))| {
+            let t = &pane.tabs[at];
+            let address = t.nav.folder.as_ref().map(|f| f.display().to_display());
+            TabChipView {
+                id: t.id,
+                title: title(t),
+                tooltip: address.filter(|a| !a.is_empty()),
+                active: t.id == pane.active,
+                pinned: t.chrome.pinned,
+                closable: pane.tabs.len() > 1 && !t.chrome.pinned && !closing,
+                editing: t.chrome.title_editing,
+                width,
+                x: start - pane.strip_offset,
+            }
+        })
+        .collect()
+}
+
+fn pane(app: &App, pane: &Pane, active: bool, cell: Cell) -> PaneView {
     let tab = pane.active_tab();
     let view = &tab.content.view;
     let details = view.mode == ViewMode::Details;
@@ -503,20 +779,8 @@ fn pane(app: &App, pane: &Pane, active: bool) -> PaneView {
     PaneView {
         id: pane.id,
         active,
-        tabs: pane
-            .tabs
-            .iter()
-            .map(|t| TabChipView {
-                id: t.id,
-                title: title(t),
-                tooltip: None,
-                active: t.id == pane.active,
-                pinned: t.chrome.pinned,
-                closable: pane.tabs.len() > 1 && !t.chrome.pinned,
-                editing: t.chrome.title_editing,
-                width: 0.0,
-            })
-            .collect(),
+        cell,
+        tabs: tab_chips(app, pane),
         toolbar,
         toolbar_folded,
         address: address(&tab.nav),
@@ -575,7 +839,7 @@ fn item_area(app: &App, tab: &Tab) -> ItemAreaView {
         content_size: grid.content,
         offset: viewport.offset,
         cells: viewmode::visible_window(&grid, viewport)
-            .map(|slot| cell(tab, &grid, slot))
+            .map(|slot| cell(app, tab, &grid, slot))
             .collect(),
         marquee,
         rename: rename(tab),
@@ -593,11 +857,11 @@ fn rename(tab: &Tab) -> Option<RenameView> {
     })
 }
 
-fn cell(tab: &Tab, grid: &Grid, slot: usize) -> CellView {
+fn cell(app: &App, tab: &Tab, grid: &Grid, slot: usize) -> CellView {
     let rect = viewmode::cell_rect(grid, slot);
     let grouped = tab.content.slots_cache.as_ref();
     match grouped.map_or(Slot::Entry(slot), |g| g.slots[slot]) {
-        Slot::Entry(i) => entry_cell(tab, &tab.content.entries[i], rect),
+        Slot::Entry(i) => entry_cell(app, tab, &tab.content.entries[i], rect),
         Slot::Header(i) => {
             let header = &grouped.expect("only a grouped list has headers").headers[i];
             CellView {
@@ -620,7 +884,7 @@ fn cell(tab: &Tab, grid: &Grid, slot: usize) -> CellView {
     }
 }
 
-fn entry_cell(tab: &Tab, entry: &Entry, rect: Rect) -> CellView {
+fn entry_cell(app: &App, tab: &Tab, entry: &Entry, rect: Rect) -> CellView {
     let inter = &tab.inter;
     CellView {
         kind: CellKind::Entry,
@@ -632,6 +896,6 @@ fn entry_cell(tab: &Tab, entry: &Entry, rect: Rect) -> CellView {
         selected: inter.selection.contains(&entry.name),
         focused: inter.focus.as_ref() == Some(&entry.name),
         renaming: inter.renaming.as_ref() == Some(&entry.name),
-        image: None,
+        image: row_image(app, tab, entry).map(image_key),
     }
 }

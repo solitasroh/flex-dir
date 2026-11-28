@@ -93,6 +93,11 @@ pub enum Input {
         pane: PaneId,
         width: f32,
     },
+    /// Width the pane's tab strip has for its tabs.
+    TabStripWidth {
+        pane: PaneId,
+        width: f32,
+    },
     TitleCommit {
         tab: TabId,
         text: String,
@@ -137,9 +142,15 @@ pub enum Input {
         at: DropPoint,
         effect: DropEffect,
     },
+    /// A text box of the settings panel lost focus with this text.
     SettingText {
         key: &'static str,
         text: String,
+    },
+    /// A check box of the settings panel was set.
+    SettingCheck {
+        key: &'static str,
+        checked: bool,
     },
     SettingPick {
         key: &'static str,
@@ -224,6 +235,7 @@ pub enum Life {
     CloseRequested,
     SessionEnding,
     Quit,
+    /// `WM_SETTINGCHANGE` named `ImmersiveColorSet`: the OS theme is read again.
     SystemThemeChanged,
     /// A caught panic during a step; decides recover vs. fatal (spec 04 §12, 06 §11).
     Panicked {
