@@ -18,7 +18,10 @@ use windows::core::HSTRING;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, WM_LBUTTONDBLCLK};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, WM_LBUTTONDBLCLK, WM_NCHITTEST, WM_NCLBUTTONUP, WM_XBUTTONDOWN,
+    WM_XBUTTONUP,
+};
 
 const EXE: &str = env!("CARGO_BIN_EXE_flexdir");
 const STEP: Duration = Duration::from_secs(20);
@@ -87,6 +90,8 @@ fn system_dpi() -> u32 {
 
 /// `Theme.editor` of `ui/theme.slint`, the face of the item area: dark, light.
 const EDITOR_DARK: u32 = 0x1f2226;
+/// `Theme.editor-inactive`, the face of a pane that is not the active one, in the dark.
+const EDITOR_INACTIVE_DARK: u32 = 0x1b1d21;
 const EDITOR_LIGHT: u32 = 0xffffff;
 
 /// Virtual key and scan code.
@@ -482,19 +487,21 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
     let seen = desk.on(WHOLE, move || {
         let uia = live_root(window)?;
         // The settings say dark whatever the OS says.
-        let dark = || window.colour_from_corner(60, 120) == Some(EDITOR_DARK);
-        let painted_dark = wait_for(STEP, || dark().then_some(())).is_some();
+        // The corner is in the second pane, which is not the active one.
+        let face = || window.colour_from_corner(60, 120);
+        let dark = || face().filter(|c| *c == EDITOR_INACTIVE_DARK);
+        let painted = wait_for(STEP, dark).or_else(face);
         Some((
             uia.names("status-split"),
             uia.names("tab"),
             window.rect(),
-            painted_dark,
+            painted,
         ))
     });
     apart.quit();
     assert_eq!(app.wait_exit(STEP), Some(0));
 
-    let (split, tabs, rect, painted_dark) = seen.expect("the window was read");
+    let (split, tabs, rect, painted) = seen.expect("the window was read");
     assert_eq!(split, ["2분할"]);
     // Both panes' tabs: those on one line come back in name order, not left to right.
     assert_eq!(tabs, ["three", "two", "\u{C77C}\u{AC10}"]);
@@ -507,7 +514,11 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
     };
     let px = placement_in_pixels(&wanted, system_dpi());
     assert_eq!(rect, (px.x, px.y, px.w, px.h));
-    assert!(painted_dark, "the theme setting was read");
+    assert_eq!(
+        painted.map(|c| format!("{c:06x}")),
+        Some(format!("{EDITOR_INACTIVE_DARK:06x}")),
+        "the theme setting was read"
+    );
 
     let kept = ViewStateDoc::parse(
         &std::fs::read(apart.state.join("view-state.json")).expect("the state is still there"),
@@ -520,4 +531,318 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
     assert!(panes[0].tabs[0].pinned);
     assert_eq!(panes[0].active, 1);
     assert_eq!(panes[0].columns, [400.0, 70.0, 200.0, 180.0]);
+}
+
+/// Virtual keys and a scan code.
+const CONTROL: u16 = 0x11;
+const T: (u16, u8) = (0x54, 0x14);
+
+/// `WM_NCHITTEST` answers.
+const HTCLIENT: isize = 1;
+const HTCAPTION: isize = 2;
+const HTMAXBUTTON: isize = 9;
+
+/// The spec's first and least window size (05 창 동작), in the unit the screen draws in.
+const FIRST: (i32, i32) = (1280, 800);
+const LEAST: (i32, i32) = (900, 560);
+
+/// A length of the screen in the pixels of a window at `dpi`.
+fn pixels(length: i32, dpi: u32) -> i32 {
+    (length * dpi as i32 + 48) / 96
+}
+
+type Quad = (i32, i32, i32, i32);
+
+fn middle((x, y, w, h): Quad) -> (i32, i32) {
+    (x + w / 2, y + h / 2)
+}
+
+/// A point packed the way mouse messages carry one.
+fn packed((x, y): (i32, i32)) -> isize {
+    (((y as u16 as u32) << 16) | x as u16 as u32) as isize
+}
+
+/// Polls until `read` gives something `ok`, and says what it last gave when it never does.
+fn until<T: std::fmt::Debug>(
+    what: &str,
+    read: impl Fn() -> T,
+    ok: impl Fn(&T) -> bool,
+) -> Result<T, String> {
+    wait_for(STEP, || Some(read()).filter(&ok)).ok_or_else(|| format!("{what} stayed {:?}", read()))
+}
+
+#[test]
+fn the_started_app_reads_its_drives_and_a_split_with_a_new_tab_outlasts_a_restart() {
+    let apart = Apart::new("screen");
+    let (folder, name) = folder_with_a_file(&apart, "first");
+    let desk = Desktop::new("screen");
+    let app = apart.launch(&desk, &[&folder]);
+    let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
+
+    let seen = desk.on(WHOLE, move || -> Result<_, String> {
+        let uia = live_root(window).ok_or("no automation root")?;
+        // The first activation asked for the drives; their rows end like `(C:)`.
+        let is_drive = |n: &String| n.ends_with(":)");
+        let tree = until(
+            "the tree",
+            || uia.names("tree-node"),
+            |rows| rows.iter().any(is_drive),
+        )?;
+        let split_at_first = uia.names("status-split");
+
+        if !uia.invoke("split-preset", "2분할") {
+            return Err(format!("no preset among {:?}", uia.names("split-preset")));
+        }
+        until(
+            "the split",
+            || uia.names("status-split"),
+            |s| s == &["2분할"],
+        )?;
+        let tabs = until("the tabs", || uia.names("tab").len(), |n| *n == 2)?;
+
+        window.chord(CONTROL, T.0, T.1);
+        let tabs_after = until("the tabs", || uia.names("tab").len(), |n| *n == tabs + 1)?;
+        let (_, _, width, height) = window.rect();
+        Ok((
+            tree,
+            split_at_first,
+            tabs_after,
+            (width, height),
+            window.dpi(),
+        ))
+    });
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
+    let (tree, split_at_first, tabs, size, dpi) = seen.expect("the screen was read");
+    assert_eq!(
+        size,
+        (pixels(FIRST.0, dpi), pixels(FIRST.1, dpi)),
+        "with nothing saved the window has the spec's first size at {dpi} dpi"
+    );
+    assert!(tree.contains(&"즐겨찾기".to_string()), "{tree:?}");
+    assert_eq!(split_at_first, ["1분할"]);
+    assert_eq!(tabs, 3, "Ctrl+T adds a tab to the active pane");
+
+    let again = apart.launch(&desk, &[]);
+    let window = showing(&desk, again.pid, &name).expect("the next start shows the folder");
+    let back = desk.on(WHOLE, move || {
+        let uia = live_root(window)?;
+        let split = wait_for(STEP, || {
+            Some(uia.names("status-split")).filter(|s| !s.is_empty())
+        });
+        Some((split?, uia.names("tab").len()))
+    });
+    apart.quit();
+    assert_eq!(again.wait_exit(STEP), Some(0));
+    assert_eq!(back, Some((vec!["2분할".to_string()], 3)));
+}
+
+struct Bar {
+    hits: Vec<(&'static str, isize)>,
+    least: (i32, i32),
+    dpi: u32,
+    crumbs_at_drive: Vec<String>,
+    after_back: Vec<String>,
+    settled: Vec<String>,
+    answers: (isize, isize),
+    maximized: bool,
+    glyph_changed: bool,
+}
+
+#[test]
+fn the_real_title_bar_takes_presses_on_its_controls_and_the_tree_and_the_back_button_move_the_pane()
+{
+    let apart = Apart::new("bar");
+    let deep = apart.root.join("first").join("deep");
+    std::fs::create_dir_all(&deep).expect("create the folders");
+    let deep = deep.display().to_string();
+    // The drive the test's folders are on: local, and there on every machine.
+    let drive = format!("({})", &deep[..2]);
+    let desk = Desktop::new("bar");
+    let app = apart.launch(&desk, &[&deep]);
+    let window = showing(&desk, app.pid, "deep").expect("the window shows its folder");
+
+    let seen = desk.on(WHOLE, move || -> Result<Bar, String> {
+        let uia = live_root(window).ok_or("no automation root")?;
+        let rect = |id: &str, name: &str| {
+            uia.rect(id, name)
+                .ok_or_else(|| format!("no {id} {name:?} among {:?}", uia.names(id)))
+        };
+        let hit = |at: (i32, i32)| window.send(WM_NCHITTEST, 0, packed(at));
+
+        let presets = rect("split-presets", "분할")?;
+        let minimize = rect("caption-minimize", "")?;
+        let between = ((presets.0 + presets.2 + minimize.0) / 2, middle(minimize).1);
+        let hits = vec![
+            (
+                "a split preset",
+                hit(middle(rect("split-preset", "3분할")?)),
+            ),
+            (
+                "the favorites button",
+                hit(middle(rect("pin-current", "현재 폴더를 즐겨찾기에 추가")?)),
+            ),
+            ("the minimize button", hit(middle(minimize))),
+            ("the close button", hit(middle(rect("caption-close", "")?))),
+            (
+                "the maximize button",
+                hit(middle(rect("caption-maximize", "")?)),
+            ),
+            ("the empty bar", hit(between)),
+            ("the app's name", hit(middle(rect("app-name", "flex-dir")?))),
+            ("a tab", hit(middle(rect("tab", "deep")?))),
+        ];
+
+        // deep -> first -> the drive's root, then one step back.
+        if !uia.invoke("crumb", "first") {
+            return Err(format!("no crumb among {:?}", uia.names("crumb")));
+        }
+        until("the tabs", || uia.names("tab"), |t| t == &["first"])?;
+        let node = uia
+            .names("tree-node")
+            .into_iter()
+            .find(|n| n.ends_with(&drive));
+        let node = node.ok_or_else(|| format!("no {drive} among {:?}", uia.names("tree-node")))?;
+        if !uia.invoke("tree-node", &node) {
+            return Err(format!("{node} takes no Invoke"));
+        }
+        let crumbs_at_drive = until("the crumbs", || uia.names("crumb"), |c| c.len() == 1)?;
+
+        let (left, top, _, _) = window.rect();
+        let pane = middle(rect("status-left", &uia.names("status-left").concat())?);
+        let at = packed((pane.0 - left, pane.1 - top - 100));
+        const XBUTTON1: usize = 1 << 16;
+        let answers = (
+            window.send(WM_XBUTTONDOWN, XBUTTON1, at),
+            window.send(WM_XBUTTONUP, XBUTTON1, at),
+        );
+        let after_back = until("the tabs", || uia.names("tab"), |t| t != &crumbs_at_drive)?;
+        // A second step, had the press been taken twice, would land on `deep`.
+        std::thread::sleep(Duration::from_millis(500));
+        let settled = uia.names("tab");
+
+        // The maximize button's own click; the button then shows the other glyph, drawn
+        // from what the core was told about the window.
+        const HTMAXBUTTON_PRESS: usize = HTMAXBUTTON as usize;
+        let button = rect("caption-maximize", "")?;
+        let glyph = window.pixels(button);
+        window.send(WM_NCLBUTTONUP, HTMAXBUTTON_PRESS, packed(middle(button)));
+        let maximized = wait_for(STEP, || window.is_maximized().then_some(())).is_some();
+        let redrawn = || {
+            let now = window.pixels(rect("caption-maximize", "").ok()?);
+            (now.len() == glyph.len() && now != glyph).then_some(())
+        };
+        let glyph_changed = wait_for(STEP, redrawn).is_some();
+        Ok(Bar {
+            hits,
+            least: window.least_size(),
+            dpi: window.dpi(),
+            crumbs_at_drive,
+            after_back,
+            settled,
+            answers,
+            maximized,
+            glyph_changed,
+        })
+    });
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
+
+    let bar = seen.expect("the screen was read");
+    assert_eq!(
+        bar.hits,
+        [
+            ("a split preset", HTCLIENT),
+            ("the favorites button", HTCLIENT),
+            ("the minimize button", HTCLIENT),
+            ("the close button", HTCLIENT),
+            ("the maximize button", HTMAXBUTTON),
+            ("the empty bar", HTCAPTION),
+            ("the app's name", HTCAPTION),
+            ("a tab", HTCLIENT),
+        ]
+    );
+    assert_eq!(
+        bar.least,
+        (pixels(LEAST.0, bar.dpi), pixels(LEAST.1, bar.dpi)),
+        "the window gets no smaller than the spec's least size at {} dpi",
+        bar.dpi
+    );
+    assert_eq!(bar.crumbs_at_drive.len(), 1, "the drive's root is open");
+    assert_eq!(bar.answers, (1, 1), "the back button's messages end here");
+    assert_eq!(bar.after_back, ["first"]);
+    assert_eq!(bar.settled, ["first"], "one press is one step back");
+    assert!(bar.maximized, "the maximize button maximizes");
+    assert!(
+        bar.glyph_changed,
+        "a maximized window draws the restore glyph on that button"
+    );
+}
+
+struct Themed {
+    icon_pixels: usize,
+    light: Option<u32>,
+    dark: Option<u32>,
+}
+
+#[test]
+fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_and_saved() {
+    let apart = Apart::new("theme");
+    let (folder, name) = folder_with_a_file(&apart, "themed");
+    let desk = Desktop::new("theme");
+    let app = apart.launch(&desk, &[&folder]);
+    let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
+
+    let seen = desk.on(WHOLE, move || -> Result<Themed, String> {
+        let uia = live_root(window).ok_or("no automation root")?;
+        let row = until("the rows", || uia.rect("row", "file.txt"), Option::is_some)?;
+        let (x, y, _, h) = row.ok_or("no row")?;
+        // The icon's place: 16 logical pixels square, 7 in from the row's left edge.
+        let px = |v: i32| v * window.dpi() as i32 / 96;
+        let icon = (x + px(7), y + (h - px(16)) / 2, px(16), px(16));
+        let drawn = || {
+            let face = window.colour_at(x + px(2), y + h / 2)?;
+            let unlike = window.pixels(icon).iter().filter(|p| **p != face).count();
+            Some(unlike).filter(|n| *n > 0)
+        };
+        let icon_pixels = wait_for(STEP, drawn).unwrap_or(0);
+
+        let pick = |theme: &str, face: u32| -> Result<Option<u32>, String> {
+            for (id, name) in [
+                ("activity-settings", "설정"),
+                ("setting-radio", theme),
+                ("setting-button", "닫기"),
+            ] {
+                let there = || uia.invoke(id, name).then_some(());
+                wait_for(STEP, there)
+                    .ok_or_else(|| format!("no {id} {name} among {:?}", uia.names(id)))?;
+            }
+            let painted = || window.colour_from_corner(60, 120).filter(|c| *c == face);
+            Ok(wait_for(STEP, painted).or_else(|| window.colour_from_corner(60, 120)))
+        };
+        let light = pick("라이트", EDITOR_LIGHT)?;
+        let dark = pick("다크", EDITOR_DARK)?;
+        Ok(Themed {
+            icon_pixels,
+            light,
+            dark,
+        })
+    });
+    let saved = wait_for(STEP, || {
+        let text = std::fs::read_to_string(apart.state.join("settings.json")).ok()?;
+        let dense: String = text.split_whitespace().collect();
+        dense.contains("\"theme\":\"Dark\"").then_some(())
+    });
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
+
+    let themed = seen.expect("the screen was read");
+    assert!(
+        themed.icon_pixels > 0,
+        "the first row's icon place is painted with something"
+    );
+    let hex = |c: Option<u32>| c.map(|c| format!("{c:06x}"));
+    assert_eq!(hex(themed.light), hex(Some(EDITOR_LIGHT)));
+    assert_eq!(hex(themed.dark), hex(Some(EDITOR_DARK)));
+    assert!(saved.is_some(), "settings.json says the theme is dark");
 }

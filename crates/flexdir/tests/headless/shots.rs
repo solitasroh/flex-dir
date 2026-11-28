@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use flexdir_core::command::Vk;
-use flexdir_core::effect::{Job, Reply};
+use flexdir_core::effect::{Effect, Job, Reply};
 use slint::platform::Key;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
@@ -275,4 +275,30 @@ fn the_maximize_button_lights_up_when_the_window_says_the_pointer_is_on_it() {
     );
     s.ui.set_max_hover(false);
     assert_eq!(shoot(&s, "caption-rest").at(corner.0, corner.1), rest);
+}
+
+#[test]
+fn an_icon_that_comes_larger_than_its_place_is_drawn_into_the_place() {
+    const RED: (u8, u8, u8) = (0xd0, 0x10, 0x10);
+    let s = crate::scene::work();
+    // What the shell hands a DPI-aware process at 150 %: 24 pixels where 16 were asked for.
+    let is_icon = |job: &Job| matches!(job, Job::TypeIcon { .. });
+    let waiting = |s: &Screen| {
+        let asked = s.asked.borrow();
+        asked
+            .iter()
+            .any(|e| matches!(e, Effect::Io(r) if is_icon(&r.job)))
+    };
+    while waiting(&s) {
+        let (key, _) = s.take_job(is_icon);
+        s.reply(key, Reply::Image(Some(crate::scene::swatch(24, RED))));
+    }
+    let shot = shoot(&s, "icon-24");
+    let row = s.row("alpha.txt");
+    let (at, size) = (row.absolute_position(), row.size());
+    assert_eq!(
+        shot.count((at.x, at.y), (size.width, size.height), RED),
+        16 * 16,
+        "the row shows the whole icon in its 16-pixel place"
+    );
 }

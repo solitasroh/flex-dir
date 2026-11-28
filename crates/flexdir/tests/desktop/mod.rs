@@ -23,18 +23,25 @@ use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, SetThreadDesktop, DESKTOP_CONTROL_FLAGS, HDESK,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION,
-    STARTUPINFOW,
+    AttachThreadInput, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess, ResumeThread,
+    TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_InvokePatternId,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, TreeScope_Descendants,
+    UIA_AutomationIdPropertyId, UIA_InvokePatternId, UIA_SelectionItemPatternId,
+    UIA_TogglePatternId,
 };
+use windows::Win32::UI::HiDpi::{
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-    IsZoomed, PostMessageW, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
+    IsZoomed, PostMessageW, SendMessageW, MINMAXINFO, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN,
+    WM_KEYUP,
 };
 
 /// GENERIC_ALL: the test creates windows' owner process there and reads them.
@@ -65,8 +72,20 @@ pub struct Desktop {
     name: String,
 }
 
+/// Makes the test process see the pixels the app draws. Without it the OS hands this
+/// process every rectangle, capture and DPI of the app's window scaled down to 96 DPI.
+fn see_real_pixels() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: takes a constant; set once, before this process asks about any window.
+    ONCE.call_once(|| unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            .expect("see real pixels");
+    });
+}
+
 impl Desktop {
     pub fn new(tag: &str) -> Desktop {
+        see_real_pixels();
         let name = format!("flexdir-test-{}-{tag}", std::process::id());
         // SAFETY: the name outlives the call; the handle is closed in `drop`.
         let handle = unsafe {
@@ -276,6 +295,81 @@ impl Window {
             .expect("post a message");
     }
 
+    /// A message with no pointers, answered by the window's own procedure before this
+    /// returns.
+    pub fn send(self, msg: u32, wparam: usize, lparam: isize) -> isize {
+        // SAFETY: a sent message with no pointers.
+        unsafe { SendMessageW(self.hwnd(), msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
+    }
+
+    /// The least size the window lets a drag of its edge make it: its own answer to
+    /// `WM_GETMINMAXINFO`, whose structure the OS carries to the window's process and back.
+    pub fn least_size(self) -> (i32, i32) {
+        let mut info = MINMAXINFO::default();
+        self.send(WM_GETMINMAXINFO, 0, &mut info as *mut MINMAXINFO as isize);
+        (info.ptMinTrackSize.x, info.ptMinTrackSize.y)
+    }
+
+    pub fn dpi(self) -> u32 {
+        // SAFETY: takes a handle value only.
+        unsafe { GetDpiForWindow(self.hwnd()) }
+    }
+
+    /// A key pressed and let go while another is held, as the window's procedure gets them
+    /// from the keyboard. The held key is put down in the key state this thread shares with
+    /// the window's for the length of the call, on this desktop only; nothing is sent to
+    /// the input desktop.
+    pub fn chord(self, held: u16, vk: u16, scan_code: u8) {
+        let down = 1 | isize::from(scan_code) << 16;
+        let up = down | 1 << 30 | 1 << 31;
+        // SAFETY: both threads are on this desktop; the buffers are locals of the size the
+        // calls want; the threads are detached again before returning.
+        unsafe {
+            let (me, ui) = (
+                GetCurrentThreadId(),
+                GetWindowThreadProcessId(self.hwnd(), None),
+            );
+            assert!(
+                AttachThreadInput(me, ui, true).as_bool(),
+                "share the key state"
+            );
+            let mut keys = [0u8; 256];
+            GetKeyboardState(&mut keys).expect("read the key state");
+            let rest = keys[usize::from(held)];
+            keys[usize::from(held)] = 0x80;
+            SetKeyboardState(&keys).expect("hold the key");
+            self.send(WM_KEYDOWN, usize::from(held), 1);
+            self.send(WM_KEYDOWN, usize::from(vk), down);
+            self.send(WM_KEYUP, usize::from(vk), up);
+            keys[usize::from(held)] = rest;
+            SetKeyboardState(&keys).expect("let the key go");
+            self.send(WM_KEYUP, usize::from(held), 1 | 1 << 30 | 1 << 31);
+            let _ = AttachThreadInput(me, ui, false);
+        }
+    }
+
+    /// What `PrintWindow` captures of a rectangle of the screen (left, top, width, height),
+    /// row by row; the part outside the window is left out.
+    pub fn pixels(self, rect: (i32, i32, i32, i32)) -> Vec<u32> {
+        let (left, top, _, _) = self.rect();
+        let (w, h, pixels) = self.capture();
+        let (x0, y0) = (rect.0 - left, rect.1 - top);
+        let rows = y0.max(0)..(y0 + rect.3).min(h);
+        let columns = x0.max(0)..(x0 + rect.2).min(w);
+        rows.flat_map(|y| columns.clone().map(move |x| (y * w + x) as usize))
+            .map(|at| pixels[at])
+            .collect()
+    }
+
+    /// The colour `PrintWindow` captures at a point of the screen.
+    pub fn colour_at(self, x: i32, y: i32) -> Option<u32> {
+        let (left, top, _, _) = self.rect();
+        let (w, h, pixels) = self.capture();
+        let (x, y) = (x - left, y - top);
+        let inside = x >= 0 && y >= 0 && x < w && y < h;
+        inside.then(|| pixels[(y * w + x) as usize])
+    }
+
     pub fn is_maximized(self) -> bool {
         // SAFETY: takes a handle value only.
         unsafe { IsZoomed(self.hwnd()) }.as_bool()
@@ -424,19 +518,39 @@ impl Uia {
         self.found(id).into_iter().map(|(name, _)| name).collect()
     }
 
-    /// UI Automation's Invoke on the element `id` named `name`: the element's own default
-    /// action, with no input sent. False when there is no such element or it cannot be
-    /// invoked.
+    /// Where the element `id` named `name` is on the screen: left, top, width, height in
+    /// physical pixels.
+    pub fn rect(&self, id: &str, name: &str) -> Option<(i32, i32, i32, i32)> {
+        let (_, element) = self.found(id).into_iter().find(|(n, _)| n == name)?;
+        // SAFETY: a COM call on a live element.
+        let r = unsafe { element.CurrentBoundingRectangle() }.ok()?;
+        Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+
+    /// The default action of the element `id` named `name`, with no input sent: UI
+    /// Automation's Invoke, or Toggle for an element that can be checked, or Select for a
+    /// choice among several. False when there is no such element or it takes none of them.
     pub fn invoke(&self, id: &str, name: &str) -> bool {
         let Some((_, element)) = self.found(id).into_iter().find(|(n, _)| n == name) else {
             return false;
         };
         // SAFETY: COM calls on a live element.
         unsafe {
-            element
+            let invoke = element
                 .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
-                .and_then(|pattern| pattern.Invoke())
-                .is_ok()
+                .and_then(|pattern| pattern.Invoke());
+            let toggle = || {
+                element
+                    .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                    .and_then(|pattern| pattern.Toggle())
+            };
+            let select = || {
+                let id = UIA_SelectionItemPatternId;
+                element
+                    .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(id)
+                    .and_then(|pattern| pattern.Select())
+            };
+            invoke.or_else(|_| toggle()).or_else(|_| select()).is_ok()
         }
     }
 }
