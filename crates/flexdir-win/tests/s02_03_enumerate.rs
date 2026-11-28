@@ -324,6 +324,36 @@ fn s02_3_2_cancel_after_the_first_batch_stops_the_stream() {
 }
 
 #[test]
+fn s02_3_2_cancel_while_rows_are_built_sends_nothing() {
+    // The caller's texts include the STA type-name lookup, so cancels land mid-build.
+    let dir = TempDir::new("cancel-build");
+    touch(dir.path(), 3);
+    let folder = dir.location();
+    let (batches, end) = within(LIMIT, move || {
+        let cancel = Cancel::new();
+        let order = ItemOrder {
+            sort: SortSpec::name_ascending(),
+            folders_first: true,
+        };
+        let trip = cancel.clone();
+        let cancelling = move |e: &Entry| {
+            trip.cancel();
+            texts(e)
+        };
+        let prep = RowPrep {
+            show_hidden: true,
+            order: &order,
+            texts: &cancelling,
+        };
+        let mut batches = 0;
+        let end = source::enumerate(&folder, &prep, &cancel, &mut |_| batches += 1);
+        (batches, end)
+    });
+    assert_eq!(batches, 0);
+    assert_eq!(end, Err(Halt::Cancelled));
+}
+
+#[test]
 fn s02_3_2_a_folder_deleted_mid_listing_ends_without_hanging() {
     let dir = TempDir::new("vanish");
     let target = dir.path().join("target");

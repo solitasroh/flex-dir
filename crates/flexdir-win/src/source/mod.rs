@@ -52,11 +52,18 @@ pub fn enumerate(
     cancel.check()?;
     let mut pending = Vec::with_capacity(FIRST_BATCH);
     let mut target = FIRST_BATCH;
+    // Building rows runs the caller's texts (a shell lookup), so a cancel can land inside it.
+    let mut send = |batch: Vec<Found>| -> Result<(), Halt> {
+        let built = rows(batch, prep);
+        cancel.check()?;
+        emit(built);
+        Ok(())
+    };
     let mut push = |found: Found| -> Result<(), Halt> {
         cancel.check()?;
         pending.push(found);
         if pending.len() == target {
-            emit(rows(std::mem::take(&mut pending), prep));
+            send(std::mem::take(&mut pending))?;
             target = BATCH;
         }
         Ok(())
@@ -68,7 +75,7 @@ pub fn enumerate(
     }
     cancel.check()?;
     if !pending.is_empty() {
-        emit(rows(pending, prep));
+        send(pending)?;
     }
     Ok(())
 }
