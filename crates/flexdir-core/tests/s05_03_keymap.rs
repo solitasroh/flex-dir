@@ -170,8 +170,16 @@ const DERIVED_ROWS: &[Row] = &[
     (Tree, false, CTRL, key(b'W'), Some(C::CloseTab)),
     (Settings, false, NO, Vk::DELETE, Some(C::Delete)),
     (Settings, false, NO, Vk::ESCAPE, None),
-    // the editors swallow a listed key whatever is held with it (RenameEditor.cs:97-111)
-    (RenameEditor, true, ALT, Vk::LEFT, Some(C::Swallow)),
+    // the editors swallow a listed key whatever is held with it (RenameEditor.cs:97-111),
+    // except with Alt alone: WPF reports that key as the system key, which is not in the
+    // editor's list (RenameEditor.cs:219-239), so the window's own row takes it
+    (RenameEditor, true, ALT, Vk::LEFT, Some(C::GoBack)),
+    (TabTitleEditor, false, ALT, Vk::RIGHT, Some(C::GoForward)),
+    (FavoriteEditor, false, ALT, Vk::UP, Some(C::GoUp)),
+    (RenameEditor, true, ALT, Vk::DOWN, None),
+    (RenameEditor, true, ALT, Vk::DELETE, None),
+    (RenameEditor, true, ALT, Vk::ESCAPE, None),
+    (RenameEditor, true, CTRL_ALT, Vk::LEFT, Some(C::Swallow)),
     (RenameEditor, true, SHIFT, Vk::RETURN, Some(C::Swallow)),
     (RenameEditor, true, CTRL_SHIFT, Vk::SPACE, Some(C::Swallow)),
     (FavoriteEditor, false, NO, Vk::DELETE, Some(C::Swallow)),
