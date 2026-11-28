@@ -11,6 +11,7 @@ pub mod files;
 pub mod source;
 pub mod sta;
 pub mod stat;
+pub mod watch;
 
 pub use cancel::Cancel;
 
@@ -102,9 +103,15 @@ pub(crate) fn file_path(at: &Location) -> Vec<u16> {
         return os_path(at);
     }
     let mut v: Vec<u16> = if at.is_network() {
-        r"\\?\UNC".encode_utf16().chain(units[1..].iter().copied()).collect()
+        r"\\?\UNC"
+            .encode_utf16()
+            .chain(units[1..].iter().copied())
+            .collect()
     } else {
-        r"\\?\".encode_utf16().chain(units.iter().copied()).collect()
+        r"\\?\"
+            .encode_utf16()
+            .chain(units.iter().copied())
+            .collect()
     };
     v.push(0);
     v
