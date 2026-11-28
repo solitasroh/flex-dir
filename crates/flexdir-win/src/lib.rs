@@ -28,6 +28,7 @@ pub mod thumbs;
 pub mod tools;
 pub mod update;
 pub mod watch;
+pub mod window;
 
 pub use cancel::Cancel;
 
