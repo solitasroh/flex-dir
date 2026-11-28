@@ -17,9 +17,7 @@ use windows::Win32::UI::Shell::CMINVOKECOMMANDINFOEX;
 use flexdir_core::error::ErrorKind;
 use flexdir_core::location::Location;
 use flexdir_core::text::WStr;
-use flexdir_win::ctxmenu::{
-    app_item_id, child_names, choice, forwards, invoke_info, rows, Choice, MenuRow,
-};
+use flexdir_win::ctxmenu::{app_item_id, choice, forwards, invoke_info, rows, Choice, MenuRow};
 use flexdir_win::{Cancel, Failure, Halt};
 use limit::within;
 use sta::on_sta;
@@ -29,32 +27,6 @@ const LIMIT: Duration = Duration::from_secs(30);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
-}
-
-fn at(s: &str) -> Location {
-    Location::parse(&wide(s)).unwrap()
-}
-
-#[rustfmt::skip]
-const CHILDREN: &[(&str, &[&str], &[&str])] = &[
-    (r"C:\Temp", &[r"C:\Temp\a.txt", r"C:\", r"C:\Other\b.txt", r"C:\Temp"], &["a.txt"]),
-    (r"C:\Temp", &[r"C:\Temp\b.txt", r"C:\Temp\a.txt"], &["b.txt", "a.txt"]),
-    // Derived from code: location equality ignores case.
-    (r"C:\Temp", &[r"c:\temp\A.txt"], &["A.txt"]),
-    (r"\\s\share", &[r"\\s\share\x", r"\\s\share\y\z"], &["x"]),
-    (r"C:\Temp", &[], &[]),
-];
-
-#[test]
-fn s02_7_1_only_direct_children_by_name_in_order() {
-    for &(folder, items, names) in CHILDREN {
-        let items: Vec<Location> = items.iter().map(|i| at(i)).collect();
-        let got: Vec<String> = child_names(&at(folder), &items)
-            .iter()
-            .map(WStr::to_display)
-            .collect();
-        assert_eq!(got, names, "{folder} {items:?}");
-    }
 }
 
 #[rustfmt::skip]

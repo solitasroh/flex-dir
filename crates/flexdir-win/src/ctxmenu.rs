@@ -39,17 +39,6 @@ const SW_SHOWNORMAL: i32 = 1;
 const E_UNEXPECTED: i32 = 0x8000_FFFFu32 as i32;
 const HOST_CLASS: PCWSTR = w!("FlexDirContextMenuHost");
 
-/// Of `items`, the names of those directly inside `folder`, in the given order. The folder
-/// itself, a drive root and other folders' items are dropped: an empty leaf name parses as
-/// the folder in some namespaces, and a foreign item would parse as something else.
-pub fn child_names(folder: &Location, items: &[Location]) -> Vec<WStr> {
-    items
-        .iter()
-        .filter(|i| i.parent().as_ref() == Some(folder))
-        .map(Location::name)
-        .collect()
-}
-
 pub fn app_item_id(index: usize) -> u32 {
     APP_FIRST + index as u32
 }

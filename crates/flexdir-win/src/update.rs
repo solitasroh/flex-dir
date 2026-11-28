@@ -1,4 +1,4 @@
-//! Velopack: startup hooks, checking, downloading, applying. Spec 02 §18, 06 §14–§15.
+//! Velopack: startup hooks, checking, downloading, applying. Spec 02 §18, 06 §14.
 //!
 //! Only version strings leave this module. Velopack holds what it downloads as an
 //! `UpdateInfo`, which cannot cross into core, so the last check's result is kept here and
@@ -15,8 +15,6 @@ use crate::{Cancel, Failure, Halt};
 /// earlier look only here.
 pub const FEED: &str = "https://github.com/solitasroh/flex-dir";
 
-const UNKNOWN_VERSION: &str = "알 수 없음";
-
 /// The first call of the process. Install, update and uninstall run this exe with hook
 /// arguments; those runs end inside (exit 0) without a window or the instance mutex. A
 /// downloaded update waiting from an earlier run is applied here, restarting into it. An
@@ -32,21 +30,6 @@ pub fn run_hooks(args: &[OsString]) {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     VelopackApp::build().set_args(args).run();
-}
-
-/// What the settings panel shows: the informational version without its `+` build
-/// metadata (a `-` prerelease stays), else the assembly version, else `알 수 없음`.
-pub fn describe_version(informational: Option<&str>, assembly: Option<&str>) -> String {
-    let present = |v: Option<&str>| v.filter(|v| !v.trim().is_empty()).map(str::to_string);
-    if let Some(v) = present(informational) {
-        return v.split('+').next().unwrap_or_default().to_string();
-    }
-    present(assembly).unwrap_or_else(|| UNKNOWN_VERSION.to_string())
-}
-
-/// The version this build carries: the workspace version, the one packaging stamps.
-pub fn current_version() -> String {
-    describe_version(Some(env!("CARGO_PKG_VERSION")), None)
 }
 
 #[derive(Default)]
@@ -100,24 +83,6 @@ impl Updater {
         manager
             .download_updates(&pending, None)
             .map_err(|e| Halt::Failed(Failure::Other(e.to_string())))
-    }
-
-    /// Hands the downloaded package to Velopack's updater and ends the process with exit
-    /// code 0; returns only when that could not start. Nothing after this runs, so state
-    /// must be saved before.
-    pub fn apply_and_restart(&self, version: &str) -> Failure {
-        let manager = match self.installed_manager() {
-            Ok(m) => m,
-            Err(f) => return f,
-        };
-        let pending = match self.pending(version) {
-            Ok(p) => p,
-            Err(f) => return f,
-        };
-        match manager.apply_updates_and_restart(&pending.TargetFullRelease) {
-            Ok(()) => Failure::Other("업데이트 적용이 프로세스를 끝내지 않았다".to_string()),
-            Err(e) => Failure::Other(e.to_string()),
-        }
     }
 
     /// Starts Velopack's updater and returns: it waits (up to a minute) for this process to

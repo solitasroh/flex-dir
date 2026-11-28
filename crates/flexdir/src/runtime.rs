@@ -42,6 +42,18 @@ impl Drop for Turn<'_> {
     }
 }
 
+const UNKNOWN_VERSION: &str = "알 수 없음";
+
+/// What the settings panel shows (spec 06 §15): the informational version without its `+`
+/// build metadata (a `-` prerelease stays), else the assembly version, else `알 수 없음`.
+pub fn shown_version(informational: Option<&str>, assembly: Option<&str>) -> String {
+    let present = |v: Option<&str>| v.filter(|v| !v.trim().is_empty()).map(str::to_string);
+    if let Some(v) = present(informational) {
+        return v.split('+').next().unwrap_or_default().to_string();
+    }
+    present(assembly).unwrap_or_else(|| UNKNOWN_VERSION.to_string())
+}
+
 /// One wake handles this much; the rest waits for the next turn of the event loop so input
 /// is not starved by a long run of replies.
 const BUDGET_MS: u64 = 8;
@@ -73,6 +85,9 @@ pub struct Runtime {
     /// `App` changed since the screen was last given it.
     stale: Cell<bool>,
     machine: Machine,
+    /// The workspace's version, the one the executable's version resource and the package
+    /// carry, as the settings panel shows it.
+    version: String,
     bridge: Rc<Bridge>,
     submit: Box<dyn Fn(Effect)>,
     host: RefCell<Option<Host>>,
@@ -96,6 +111,7 @@ impl Runtime {
             late: RefCell::new(Vec::new()),
             stale: Cell::new(false),
             machine,
+            version: shown_version(option_env!("CARGO_PKG_VERSION"), None),
             bridge,
             submit: Box::new(submit),
             host: RefCell::new(None),
@@ -289,7 +305,7 @@ impl Runtime {
             drag_threshold: m.drag_threshold,
             profile_folder: m.profile_folder.clone(),
             state_folder: m.state_folder.clone(),
-            version: env!("CARGO_PKG_VERSION"),
+            version: &self.version,
         };
         match located(|| update::step(&mut self.app.borrow_mut(), msg, &env)) {
             Ok(effects) => effects,
