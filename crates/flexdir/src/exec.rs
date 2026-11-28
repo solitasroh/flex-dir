@@ -7,33 +7,64 @@
 //!
 //! Staleness is not judged here. A reply that lost a race with its cancel may still be
 //! posted; the reducer drops it by generation.
+//!
+//! Ending (spec 06 §10.2): the state files' queue runs dry first, then everything else is
+//! cancelled and joined, then the shell's apartments close in the spec's order. The caller
+//! lets go of the tray icon and the instance mutex after that.
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use flexdir_core::command::Command;
 use flexdir_core::effect::{
-    self, CancelKey, Effect, Failure, IoReply, IoRequest, Job, Reply, Slot,
+    self, CancelKey, Drive, Effect, Failure, IoReply, IoRequest, Job, Reply, Slot, StoreRead,
 };
-use flexdir_core::item::{format, Entry, RowTexts};
+use flexdir_core::item::{format, Entry, RowTexts, TimeZone, UtcTicks};
 use flexdir_core::location::Location;
-use flexdir_core::msg::{Msg, TimerId};
-use flexdir_core::persist::{FolderView, ViewStateDoc};
+use flexdir_core::msg::{Msg, Target, TimerId};
+use flexdir_core::persist::{
+    decode_favorites, decode_settings, encode_favorites, encode_settings, iso_local,
+    usage_last_day, usage_line, Decoded, FolderView, GlobalViewState, ViewStateDoc,
+};
+use flexdir_core::sort::{ItemOrder, SortSpec};
 use flexdir_core::state::Pixels;
 use flexdir_core::text::WStr;
 use flexdir_win::locale::LocalZone;
 use flexdir_win::sta::StaPool;
+use flexdir_win::update::Updater;
 use flexdir_win::{
-    activate, clipboard, ctxmenu, fileops, files, shell_info, source, stat, storage, theme, thumbs,
-    tools, watch, Cancel, Halt,
+    activate, clipboard, ctxmenu, fileops, files, logs, network_places, shell_info, source, stat,
+    storage, theme, thumbs, tools, watch, Cancel, Halt,
+};
+use windows::core::PCWSTR;
+use windows::Win32::Storage::FileSystem::{
+    GetFileAttributesW, FILE_ATTRIBUTE_DIRECTORY, INVALID_FILE_ATTRIBUTES,
 };
 
 use crate::panics::guarded;
 use crate::pending;
 
 const VIEW_STATE_FILE: &str = "view-state.json";
+const SETTINGS_FILE: &str = "settings.json";
+const FAVORITES_FILE: &str = "favorites.json";
+const USAGE_FILE: &str = "usage.log";
+
+/// .NET ticks (100 ns since 0001-01-01) at the Unix epoch.
+const UNIX_EPOCH_TICKS: i64 = 621_355_968_000_000_000;
+
+/// How often a wait that cannot be woken looks at its cancel token.
+const POLL: Duration = Duration::from_millis(25);
+
+/// The wall clock in the core's unit.
+pub fn utc_now() -> UtcTicks {
+    let since_epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    UtcTicks(UNIX_EPOCH_TICKS + (since_epoch.as_nanos() / 100) as i64)
+}
 
 pub struct Exec {
     shared: Arc<Shared>,
@@ -56,10 +87,14 @@ struct Shared {
     ended: Condvar,
     /// Ends the waits that belong to no request (timers).
     lifetime: Cancel,
-    /// Reads and writes of `view-state.json` run one at a time, in the order asked: a save
-    /// is read-modify-write of the whole file, and an open right after a save must see it.
+    /// Reads and writes of the state files run one at a time, in the order asked: a save of
+    /// `view-state.json` is read-modify-write of the whole file, an open right after a save
+    /// must see it, and overlapping appends to one log lose lines.
     store: Mutex<Option<Sender<Stored>>>,
     state_folder: Option<Location>,
+    /// The last day `usage.log` holds, once it was read or written (spec 02 §19.6).
+    usage_day: Mutex<Usage>,
+    updater: Updater,
     sta: Pools,
     /// The main window, parent of the dialogs a file operation or a shell verb shows; 0
     /// until there is one.
@@ -76,6 +111,7 @@ struct Pools {
     clipboard: StaPool,
     activation: StaPool,
     menus: StaPool,
+    network_places: StaPool,
 }
 
 impl Pools {
@@ -90,9 +126,12 @@ impl Pools {
             clipboard: pool(1, "clipboard"),
             activation: pool(2, "activation"),
             menus: pool(1, "context menu"),
+            network_places: pool(1, "network places"),
         }
     }
 
+    /// In the order of spec 06 §10.2: a request still running on a later pool may yet ask
+    /// an earlier one for a type name or a picture.
     fn shutdown(&self) {
         let all = [
             &self.type_names,
@@ -101,6 +140,7 @@ impl Pools {
             &self.clipboard,
             &self.activation,
             &self.menus,
+            &self.network_places,
         ];
         for pool in all {
             pool.shutdown();
@@ -116,13 +156,26 @@ enum Sta {
     Clipboard,
     Activation,
     Menus,
+    NetworkPlaces,
+}
+
+enum Usage {
+    Unread,
+    LastDay(Option<String>),
+}
+
+struct Request {
+    key: CancelKey,
+    cancel: Cancel,
+    /// On the state files' queue: it runs to its end even when the executor shuts down.
+    stored: bool,
 }
 
 #[derive(Default)]
 struct Live {
     next_id: u64,
     /// Requests in flight. One key can be in flight more than once (saves), hence the id.
-    requests: HashMap<u64, (CancelKey, Cancel)>,
+    requests: HashMap<u64, Request>,
     threads: usize,
     closed: bool,
 }
@@ -161,6 +214,8 @@ impl Exec {
             lifetime: Cancel::new(),
             store: Mutex::new(Some(queue)),
             state_folder,
+            usage_day: Mutex::new(Usage::Unread),
+            updater: Updater::new(),
             sta: Pools::new(),
             owner: AtomicIsize::new(0),
         });
@@ -197,27 +252,25 @@ impl Exec {
         std::mem::take(&mut *lock(&self.shared.mail))
     }
 
-    /// Cancels everything but pending saves, takes no new work, and waits for the threads.
-    /// False when some are still running after `limit`.
+    /// Waits until every read and write of the state files asked so far has ended; false
+    /// when some have not after `limit`. The session's end waits here and nowhere else.
+    pub fn wait_saved(&self, limit: Duration) -> bool {
+        self.shared
+            .wait(limit, |live| !live.requests.values().any(|r| r.stored))
+    }
+
+    /// Ends in the order of spec 06 §10.2: the update check is let go, the state files'
+    /// queue runs dry, everything else is cancelled and joined, and the shell's apartments
+    /// close. Each wait gets `limit`; false when one of them ran out. Nothing is taken
+    /// afterwards, and a second call does nothing.
     pub fn shutdown(&self, limit: Duration) -> bool {
-        let deadline = Instant::now() + limit;
         let shared = &self.shared;
+        shared.cancel_slot(Slot::Update);
+        let saved = self.wait_saved(limit);
         shared.close();
-        let mut live = lock(&shared.live);
-        while live.threads > 0 {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return false;
-            }
-            live = shared
-                .ended
-                .wait_timeout(live, left)
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .0;
-        }
-        drop(live);
+        let joined = shared.wait(limit, |live| live.threads == 0);
         shared.sta.shutdown();
-        true
+        saved && joined
     }
 
     /// The placement table: which function answers a job and on what kind of thread.
@@ -247,13 +300,14 @@ impl Exec {
                 move |cancel, _| free_space(&at, cancel)
             }),
             Job::TypeIcon { ext, dir, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
-                picture(shell_info::type_icon(ext.units(), dir, px, cancel))
+                picture(shell_info::type_icon(ext.units(), dir, px, cancel)).map(Reply::Image)
             }),
             Job::ItemIcon { at, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
-                picture(shell_info::item_icon(&at, px, cancel))
+                picture(shell_info::item_icon(&at, px, cancel)).map(Reply::Image)
             }),
             Job::Thumbnail { at, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
-                picture(thumbs::thumbnail(&at, px, cancel))
+                let found = thumbs::thumbnail(&at, px, cancel);
+                picture(found).map(|image| Reply::Thumbnail { at, image })
             }),
             Job::FileOp(op) => {
                 let owner = self.shared.owner.load(Ordering::SeqCst);
@@ -302,26 +356,84 @@ impl Exec {
             Job::SystemTheme => self.launch(key, Cancelled::Nothing, {
                 |cancel, _| answered(theme::os_is_dark(cancel).map(Reply::Bool))
             }),
-            // The core has no reply shape for these yet (the tree, known folders, the stores
-            // of settings, favorites and the workspace, the update, the logs). They still
-            // end, so nothing waits on them.
-            Job::KnownFolders
-            | Job::Drives
-            | Job::NetworkPlaces
-            | Job::TreeChildren { .. }
-            | Job::IsFolder(_)
-            | Job::LoadSettings
-            | Job::SaveSettings(_)
-            | Job::LoadFavorites
-            | Job::SaveFavorites(_)
-            | Job::LoadGlobal
-            | Job::SaveGlobal(_)
-            | Job::UpdateCheck
-            | Job::UpdateDownload(_)
-            | Job::UpdateApply(_)
-            | Job::UsageRecord
-            | Job::PerfRecord(_)
-            | Job::ErrorRecord(_) => self.shared.post_reply(key, unsupported()),
+            Job::KnownFolders => self.launch(key, Cancelled::Nothing, {
+                |cancel, _| answered(storage::known_folders(cancel).map(known_places))
+            }),
+            Job::Drives => self.launch(key, Cancelled::Nothing, {
+                |cancel, _| answered(storage::drives(cancel).map(drives))
+            }),
+            Job::NetworkPlaces => self.on_sta(key, Sta::NetworkPlaces, |cancel| {
+                let found = network_places::network_places(cancel)?;
+                let places = found.into_iter().map(|p| (p.label, p.at));
+                Ok(Reply::Places(places.collect()))
+            }),
+            Job::TreeChildren {
+                folder,
+                show_hidden,
+            } => self.launch(key, Cancelled::Nothing, {
+                move |cancel, _| answered(child_folders(&folder, show_hidden, cancel))
+            }),
+            Job::IsFolder(paths) => self.launch(key, Cancelled::Nothing, move |_, _| {
+                Some(Reply::Bools(paths.iter().map(|p| is_folder(p)).collect()))
+            }),
+            Job::LoadSettings => self.store(key, |dir| {
+                Reply::Settings(load_store(
+                    dir,
+                    SETTINGS_FILE,
+                    decode_settings,
+                    Default::default,
+                ))
+            }),
+            Job::SaveSettings(settings) => self.store(key, move |dir| {
+                save_store(dir, SETTINGS_FILE, &encode_settings(&settings))
+            }),
+            Job::LoadFavorites => self.store(key, |dir| {
+                Reply::Favorites(load_store(dir, FAVORITES_FILE, decode_favorites, Vec::new))
+            }),
+            Job::SaveFavorites(list) => self.store(key, move |dir| {
+                save_store(dir, FAVORITES_FILE, &encode_favorites(&list))
+            }),
+            Job::LoadGlobal => self.store(key, load_global),
+            Job::SaveGlobal(state) => self.store(key, move |dir| save_global(dir, &state)),
+            Job::UsageRecord => {
+                let shared = self.shared.clone();
+                self.store(key, move |dir| {
+                    record_usage(dir, &mut lock(&shared.usage_day));
+                    Reply::End(Ok(()))
+                })
+            }
+            Job::PerfRecord(line) => self.store(key, move |dir| {
+                if let Some(dir) = dir {
+                    logs::perf(dir, &line);
+                }
+                Reply::End(Ok(()))
+            }),
+            Job::ErrorRecord(entry) => self.store(key, move |dir| {
+                if let Some(dir) = dir {
+                    logs::error(dir, &entry);
+                }
+                Reply::End(Ok(()))
+            }),
+            Job::UpdateCheck => self.launch(key, Cancelled::Nothing, {
+                let shared = self.shared.clone();
+                move |cancel, _| {
+                    let checked = abandonable(cancel, move |cancel| shared.updater.check(cancel));
+                    answered(checked.map(Reply::Text))
+                }
+            }),
+            Job::UpdateDownload(version) => self.launch(key, Cancelled::Nothing, {
+                let shared = self.shared.clone();
+                move |cancel, _| {
+                    let got = abandonable(cancel, move |cancel| {
+                        shared.updater.download(&version, cancel)
+                    });
+                    answered(got.map(|()| Reply::End(Ok(()))))
+                }
+            }),
+            Job::UpdateApply(version) => self.launch(key, Cancelled::Nothing, {
+                let shared = self.shared.clone();
+                move |_, _| Some(Reply::End(shared.apply_update(&version)))
+            }),
         }
     }
 
@@ -348,7 +460,7 @@ impl Exec {
         cancelled: Cancelled,
         work: impl FnOnce(&Cancel, &mut dyn FnMut(Reply)) -> Option<Reply> + Send + 'static,
     ) {
-        let Some((id, cancel)) = self.shared.register(key) else {
+        let Some((id, cancel)) = self.shared.register(key, false) else {
             return;
         };
         let shared = self.shared.clone();
@@ -366,7 +478,7 @@ impl Exec {
         key: CancelKey,
         work: impl FnOnce(Option<&Location>) -> Reply + Send + 'static,
     ) {
-        let Some((id, cancel)) = self.shared.register(key) else {
+        let Some((id, cancel)) = self.shared.register(key, true) else {
             return;
         };
         let shared = self.shared.clone();
@@ -408,6 +520,7 @@ impl Shared {
             Sta::Clipboard => &self.sta.clipboard,
             Sta::Activation => &self.sta.activation,
             Sta::Menus => &self.sta.menus,
+            Sta::NetworkPlaces => &self.sta.network_places,
         }
     }
 
@@ -426,14 +539,50 @@ impl Shared {
         {
             let mut live = lock(&self.live);
             live.closed = true;
-            for (key, cancel) in live.requests.values() {
-                if key.slot != Slot::Store {
-                    cancel.cancel();
-                }
+            for request in live.requests.values().filter(|r| !r.stored) {
+                request.cancel.cancel();
             }
         }
         self.lifetime.cancel();
         lock(&self.store).take();
+    }
+
+    /// Waits until `done` holds, looking again whenever a request or a thread ends.
+    fn wait(&self, limit: Duration, done: impl Fn(&Live) -> bool) -> bool {
+        let deadline = Instant::now() + limit;
+        let mut live = lock(&self.live);
+        while !done(&live) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            live = self
+                .ended
+                .wait_timeout(live, left)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+        true
+    }
+
+    fn cancel_slot(&self, slot: Slot) {
+        let live = lock(&self.live);
+        for request in live.requests.values().filter(|r| r.key.slot == slot) {
+            request.cancel.cancel();
+        }
+    }
+
+    /// Velopack's updater is started and told to wait for this process; the app then ends
+    /// the way `완전 종료` ends it, so the state is saved and the tray icon taken down before
+    /// the new version starts. Velopack's own "apply and restart" is the same start followed
+    /// by `exit(0)`, which would skip both.
+    fn apply_update(&self, version: &str) -> Result<(), Failure> {
+        self.updater.apply_after_exit(version).map_err(failure)?;
+        self.post(Msg::Command {
+            cmd: Command::Quit,
+            target: Target::Active,
+        });
+        Ok(())
     }
 
     fn post(&self, msg: Msg) {
@@ -454,16 +603,16 @@ impl Shared {
 
     /// A new request in a "latest wins" slot cancels the one before it, whatever its
     /// generation. `None` once shut down.
-    fn register(&self, key: CancelKey) -> Option<(u64, Cancel)> {
+    fn register(&self, key: CancelKey, stored: bool) -> Option<(u64, Cancel)> {
         let mut live = lock(&self.live);
         if live.closed {
             return None;
         }
         if key.slot.replaces() {
-            live.requests.retain(|_, (k, cancel)| {
-                let replaced = k.owner == key.owner && k.slot == key.slot;
+            live.requests.retain(|_, r| {
+                let replaced = r.key.owner == key.owner && r.key.slot == key.slot;
                 if replaced {
-                    cancel.cancel();
+                    r.cancel.cancel();
                 }
                 !replaced
             });
@@ -471,20 +620,24 @@ impl Shared {
         let id = live.next_id;
         live.next_id += 1;
         let cancel = Cancel::new();
-        live.requests.insert(id, (key, cancel.clone()));
+        let request = Request {
+            key,
+            cancel: cancel.clone(),
+            stored,
+        };
+        live.requests.insert(id, request);
         Some((id, cancel))
     }
 
     fn forget(&self, id: u64) {
         lock(&self.live).requests.remove(&id);
+        self.ended.notify_all();
     }
 
     fn cancel(&self, key: CancelKey) {
         let live = lock(&self.live);
-        for (k, cancel) in live.requests.values() {
-            if *k == key {
-                cancel.cancel();
-            }
+        for request in live.requests.values().filter(|r| r.key == key) {
+            request.cancel.cancel();
         }
     }
 
@@ -541,10 +694,6 @@ fn failed(what: String) -> Reply {
     Reply::End(Err(Failure::Other(what)))
 }
 
-fn unsupported() -> Reply {
-    failed("아직 지원하지 않는 작업입니다".into())
-}
-
 fn failure(f: flexdir_win::Failure) -> Failure {
     match f {
         flexdir_win::Failure::Location { kind, at, code } => Failure::Location { kind, at, code },
@@ -577,14 +726,93 @@ fn apartment<T: Send + 'static>(
     ticket.wait()?
 }
 
+/// Runs `work` on a thread nobody joins and waits for it or for the cancel. For calls that
+/// take no cancel and may sit in the network (Velopack's): ending the app must not wait for
+/// them, and what they answer after a cancel is dropped.
+fn abandonable<T: Send + 'static>(
+    cancel: &Cancel,
+    work: impl FnOnce(&Cancel) -> Result<T, Halt> + Send + 'static,
+) -> Result<T, Halt> {
+    let (done, answer) = mpsc::channel();
+    let token = cancel.clone();
+    let spawned = std::thread::Builder::new()
+        .name("flex-dir update".into())
+        .spawn(move || {
+            let _ = done.send(work(&token));
+        });
+    spawned.map_err(|e| Halt::Failed(flexdir_win::Failure::Other(e.to_string())))?;
+    loop {
+        match answer.recv_timeout(POLL) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Timeout) => cancel.check()?,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let what = "업데이트 작업이 끝나지 못했습니다".to_string();
+                return Err(Halt::Failed(flexdir_win::Failure::Other(what)));
+            }
+        }
+    }
+}
+
 /// An icon or thumbnail the shell could not give is no picture, not a failed request: the
 /// cell keeps its blank.
-fn picture(found: Result<Option<Pixels>, Halt>) -> Result<Reply, Halt> {
+fn picture(found: Result<Option<Pixels>, Halt>) -> Result<Option<Pixels>, Halt> {
     match found {
-        Ok(pixels) => Ok(Reply::Image(pixels)),
-        Err(Halt::Failed(_)) => Ok(Reply::Image(None)),
+        Ok(pixels) => Ok(pixels),
+        Err(Halt::Failed(_)) => Ok(None),
         Err(Halt::Cancelled) => Err(Halt::Cancelled),
     }
+}
+
+/// The folders this machine has; one that is not set leaves the menu.
+fn known_places(found: Vec<storage::KnownFolder>) -> Reply {
+    let places = found
+        .into_iter()
+        .filter_map(|f| Some((f.label.to_string(), f.at?)));
+    Reply::Places(places.collect())
+}
+
+fn drives(found: Vec<storage::Drive>) -> Reply {
+    let drives = found.into_iter().map(|d| Drive {
+        root: d.root,
+        label: d.label,
+        server: d.server,
+    });
+    Reply::Drives(drives.collect())
+}
+
+/// The folders in `folder` the hidden policy lets through, in no particular order: the tree
+/// sorts them. A server's shares are folders too.
+fn child_folders(folder: &Location, show_hidden: bool, cancel: &Cancel) -> Result<Reply, Halt> {
+    let blank = |_: &Entry| RowTexts {
+        size: Arc::from(""),
+        modified: Arc::from(""),
+        type_name: Arc::from(""),
+    };
+    let rows = source::RowPrep {
+        show_hidden,
+        order: &ItemOrder {
+            sort: SortSpec::name_ascending(),
+            folders_first: true,
+        },
+        texts: &blank,
+    };
+    let mut found = Vec::new();
+    source::enumerate(folder, &rows, cancel, &mut |batch| {
+        for entry in batch.iter().filter(|e| e.is_dir()) {
+            if let Some(at) = folder.child_of_listing(&entry.name) {
+                found.push((entry.name.raw().to_display(), at));
+            }
+        }
+    })?;
+    Ok(Reply::Places(found))
+}
+
+/// A file, a missing path and a lookup that failed are all "not a folder".
+fn is_folder(path: &[u16]) -> bool {
+    let wide: Vec<u16> = path.iter().copied().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and outlives the call.
+    let attributes = unsafe { GetFileAttributesW(PCWSTR(wide.as_ptr())) };
+    attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0
 }
 
 /// The shell's name for the entry's type, from the process cache; a miss asks the one
@@ -670,9 +898,91 @@ fn free_space(at: &Location, cancel: &Cancel) -> Option<Reply> {
     }
 }
 
-fn view_state_file(dir: Option<&Location>) -> Option<Location> {
-    let name: Vec<u16> = VIEW_STATE_FILE.encode_utf16().collect();
+fn state_file(dir: Option<&Location>, name: &str) -> Option<Location> {
+    let name: Vec<u16> = name.encode_utf16().collect();
     dir?.child(&name).ok()
+}
+
+fn view_state_file(dir: Option<&Location>) -> Option<Location> {
+    state_file(dir, VIEW_STATE_FILE)
+}
+
+/// Settings and favorites (spec 02 §19.2): no file is a first run; a file that is not what it
+/// should be is moved to `.bak`, since nothing else could bring it back; one that cannot be
+/// read is left alone.
+fn load_store<T>(
+    dir: Option<&Location>,
+    name: &str,
+    decode: impl Fn(&[u8]) -> Decoded<T>,
+    first_run: impl Fn() -> T,
+) -> StoreRead<T> {
+    let Some(file) = state_file(dir, name) else {
+        return StoreRead::Ok(first_run());
+    };
+    match files::read(&file) {
+        Ok(None) => StoreRead::Ok(first_run()),
+        Ok(Some(bytes)) => match decode(&bytes) {
+            Decoded::Ok(read) => StoreRead::Ok(read),
+            Decoded::Corrupt => {
+                files::quarantine(&file);
+                StoreRead::Corrupt
+            }
+        },
+        Err(_) => StoreRead::Unreadable,
+    }
+}
+
+fn save_store(dir: Option<&Location>, name: &str, bytes: &[u8]) -> Reply {
+    let Some(file) = state_file(dir, name) else {
+        return failed("상태 폴더를 알 수 없습니다".into());
+    };
+    Reply::End(files::replace(&file, bytes).map_err(failure))
+}
+
+/// A state that is not there or does not parse is the default state; only a file that
+/// could not be read at all is a failure.
+fn load_global(dir: Option<&Location>) -> Reply {
+    let Some(file) = view_state_file(dir) else {
+        return Reply::Global(GlobalViewState::default());
+    };
+    match files::read(&file) {
+        Ok(bytes) => Reply::Global(ViewStateDoc::parse(&bytes.unwrap_or_default()).global()),
+        Err(f) => Reply::End(Err(failure(f))),
+    }
+}
+
+/// `End(Ok)` only once the file holds the state: the core takes that as "saved" and does
+/// not write an unchanged state again.
+fn save_global(dir: Option<&Location>, state: &GlobalViewState) -> Reply {
+    let Some(file) = view_state_file(dir) else {
+        return failed("상태 폴더를 알 수 없습니다".into());
+    };
+    let saved = files::read(&file).and_then(|bytes| {
+        let mut doc = ViewStateDoc::parse(&bytes.unwrap_or_default());
+        doc.set_global(state);
+        files::replace(&file, &doc.to_bytes())
+    });
+    Reply::End(saved.map_err(failure))
+}
+
+/// One line a day (spec 02 §19.6). The file is read once per process; after that the day
+/// written last is remembered, a failed write included.
+fn record_usage(dir: Option<&Location>, known: &mut Usage) {
+    let Some(file) = state_file(dir, USAGE_FILE) else {
+        return;
+    };
+    let now = utc_now();
+    let stamp = iso_local(now, LocalZone.offset_minutes_at(now));
+    let today = &stamp[..10];
+    if matches!(known, Usage::Unread) {
+        let read = files::read(&file).ok().flatten();
+        *known = Usage::LastDay(read.and_then(|bytes| usage_last_day(&bytes)));
+    }
+    if matches!(known, Usage::LastDay(Some(day)) if day == today) {
+        return;
+    }
+    files::append(&file, usage_line(&stamp).as_bytes());
+    *known = Usage::LastDay(Some(today.to_string()));
 }
 
 fn load_view(dir: Option<&Location>, folder: &Location) -> Reply {

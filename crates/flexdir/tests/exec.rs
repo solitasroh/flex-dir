@@ -363,25 +363,6 @@ fn a_view_saved_for_a_folder_is_read_back_by_the_next_open() {
 }
 
 #[test]
-fn a_job_the_core_has_no_reply_shape_for_still_answers() {
-    let rig = Rig::new(None);
-    let asked = key(Slot::KnownFolders, 0);
-    rig.exec.submit(Effect::Io(IoRequest {
-        key: asked,
-        job: Job::KnownFolders,
-    }));
-    rig.woke.recv_timeout(LIMIT).expect("the answer");
-    let mut mail = rig.exec.take_mail();
-    assert_eq!(mail.len(), 1);
-    let Some(Msg::Io(reply)) = mail.pop() else {
-        panic!("a reply");
-    };
-    assert_eq!(reply.key, asked);
-    assert!(matches!(reply.body, Reply::End(Err(Failure::Other(_)))));
-    rig.close();
-}
-
-#[test]
 fn a_timer_comes_back_after_its_delay() {
     let mut rig = Rig::new(None);
     let id = TimerId::Backoff(TAB, 0);
@@ -627,11 +608,17 @@ fn a_thumbnail_of_a_file_without_one_is_no_picture_and_not_a_failure() {
     let file = dir.0.join("plain.flexdir-no-such-type");
     std::fs::write(&file, b"x").expect("write");
     let rig = Rig::new(None);
+    let at = location(&file);
     let job = Job::Thumbnail {
-        at: location(&file),
+        at: at.clone(),
         px: 96,
     };
-    assert!(matches!(ask(&rig, Slot::Visuals, job), Reply::Image(None)));
+    // The requests of one generation share a key, so the answer names its item.
+    let Reply::Thumbnail { at: named, image } = ask(&rig, Slot::Visuals, job) else {
+        panic!("a thumbnail answer");
+    };
+    assert_eq!(named, at);
+    assert!(image.is_none());
     rig.close();
 }
 
