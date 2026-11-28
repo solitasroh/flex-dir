@@ -9,6 +9,8 @@ publish = false
 flexdir-core = { path = "../flexdir-core" }
 
 [target.'cfg(windows)'.dependencies]
+# The only 1.3 release is tagged like a prerelease, which a plain "1.3" never selects.
+velopack = "=1.3.39-g8d2844f"
 # `#[implement]` (drop target, progress sink) expands to `windows_core` paths.
 windows-core = "0.62"
 windows = { version = "0.62", features = [
