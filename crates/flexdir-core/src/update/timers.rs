@@ -10,6 +10,6 @@ pub fn fire(app: &mut App, id: TimerId, env: &Env, out: &mut Out) {
                 watch::on_backoff_elapsed(tab, gen, out);
             }
         }
-        TimerId::RenameClick(tab) => input::on_rename_click_timer(app, tab, env, out),
+        TimerId::RenameClick(tab, seq) => input::on_rename_click_timer(app, tab, seq, env, out),
     }
 }

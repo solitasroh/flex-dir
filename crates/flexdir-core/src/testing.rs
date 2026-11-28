@@ -6,18 +6,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::command::Command;
-use crate::effect::{CancelKey, ComputeJob, Effect, IoReply, Job, Owner, Reply, Slot};
+use crate::command::{Chord, Command, Extend, Mods, Vk, Zone};
+use crate::effect::{CancelKey, ComputeJob, Effect, IoReply, Job, Owner, Reply, Slot, UiAction};
 use crate::item::{format, Culture, Entry, Flags, FolderChange, RowTexts, TimeZone, UtcTicks};
 use crate::location::Location;
-use crate::msg::{Input, Msg, Target, TimerId};
+use crate::msg::{Button, Input, Msg, PointerEv, Target, TimerId};
 use crate::persist::FolderView;
 use crate::settings::Settings;
 use crate::state::{App, Tab, TabId};
 use crate::text::{Name, WStr};
-use crate::update::{self, io, listing, nav, watch, Env, Out};
-use crate::view::{self, AppView, CellKind, CellView};
-use crate::viewmode::Viewport;
+use crate::update::{self, io, nav, watch, Env, Out};
+use crate::view::{self, AppView, CellKind, CellView, ItemAreaView};
+use crate::viewmode::{Move, Point, Rect, ViewMode, Viewport};
 
 struct Utc;
 impl TimeZone for Utc {
@@ -105,6 +105,16 @@ impl Effects {
             .map(|(_, job)| job)
             .unwrap_or_else(|| panic!("no {slot:?} request for {tab:?}"))
     }
+    /// What was asked of the UI thread, in order.
+    pub fn ui(&self) -> Vec<&UiAction> {
+        self.0
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Ui(a) => Some(a),
+                _ => None,
+            })
+            .collect()
+    }
     pub fn timer(&self) -> Option<(TimerId, Duration)> {
         self.0.iter().rev().find_map(|e| match e {
             Effect::Timer { id, after } => Some((*id, *after)),
@@ -126,6 +136,7 @@ pub struct Harness {
     /// Names the latest `Stat` job asked for.
     stat_names: Vec<WStr>,
     requests: u64,
+    clicks: u32,
 }
 
 impl Default for Harness {
@@ -153,6 +164,7 @@ impl Harness {
             latest: HashMap::new(),
             stat_names: Vec::new(),
             requests: 0,
+            clicks: 0,
         };
         let tab = h.active_tab();
         h.input(Input::Viewport {
@@ -250,12 +262,22 @@ impl Harness {
         view::project(&self.app)
     }
 
+    /// Whether `cmd` would run now for `target` (its grey-out rule and not already running).
+    pub fn enabled(&self, cmd: Command, target: Target) -> bool {
+        crate::command::enabled(&self.app, cmd, target)
+    }
+
     // What the user sees in the active tab, read through `view()` only.
 
-    fn cells(&self) -> Vec<CellView> {
+    /// The active pane's item area.
+    pub fn area(&self) -> ItemAreaView {
         let view = self.view();
         let pane = view.panes.into_iter().find(|p| p.active);
-        pane.expect("one pane is active").area.cells
+        pane.expect("one pane is active").area
+    }
+
+    fn cells(&self) -> Vec<CellView> {
+        self.area().cells
     }
 
     /// Names of the drawn entries, in screen order.
@@ -392,27 +414,106 @@ impl Harness {
         update::tab_key(tab.id, Slot::Watch, tab.nav.gen.0)
     }
 
-    // Stand-ins for input and tab handling that other update modules own. Each does what
-    // that module will do to this tab's state, through the same area functions.
+    // The user's hands, through the same `Msg`s the bridge sends.
 
-    /// Selects exactly `names`; the last one is the anchor.
-    pub fn select(&mut self, names: &[&str]) {
-        self.on_tab(|tab, env, _| {
-            tab.inter.selection.clear();
-            for (i, n) in names.iter().enumerate() {
-                let name = Name::new(WStr::from(*n));
-                if i == 0 {
-                    tab.inter.selection.select_single(&name);
-                } else {
-                    tab.inter.selection.toggle(&name);
-                }
-            }
-            nav::refresh_status(tab, env.culture);
+    /// A key press with focus in `zone` of the active pane; `text` is what the key typed.
+    pub fn key(&mut self, zone: Zone, mods: Mods, vk: Vk, text: Option<char>) {
+        let pane = self.app.ws.active;
+        self.input(Input::Key {
+            zone,
+            in_pane: Some(pane),
+            chord: Chord { vk, mods },
+            text,
         });
     }
 
+    /// Types `text` into the list, one key per character.
+    pub fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.key(Zone::List, Mods::default(), Vk(0), Some(c));
+        }
+    }
+
+    pub fn pointer(&mut self, ev: PointerEv) {
+        let tab = self.active_tab();
+        self.input(Input::Pointer { tab, ev });
+    }
+
+    /// Item-area rectangle (viewport coordinates) of the drawn entry `name`.
+    pub fn cell(&self, name: &str) -> Option<Rect> {
+        let offset = self.area().offset;
+        let cell = self
+            .cells()
+            .into_iter()
+            .find(|c| c.kind == CellKind::Entry && c.name == name)?;
+        Some(Rect {
+            x: cell.rect.x - offset.0,
+            y: cell.rect.y - offset.1,
+            ..cell.rect
+        })
+    }
+
+    /// A press and release of the left button at `at`, the list already focused.
+    pub fn click_at(&mut self, at: Point, mods: Mods) {
+        self.pointer(PointerEv::Down {
+            at,
+            button: Button::Left,
+            mods,
+            list_had_focus: true,
+        });
+        self.pointer(PointerEv::Up {
+            at,
+            button: Button::Left,
+            mods,
+            screen: (0, 0),
+        });
+    }
+
+    /// A click inside `name`'s cell. Consecutive clicks land a few pixels apart so that they
+    /// never count as a double click.
+    pub fn click(&mut self, name: &str, mods: Mods) {
+        let rect = self
+            .cell(name)
+            .unwrap_or_else(|| panic!("{name} is not drawn"));
+        self.clicks += 1;
+        let nudge = if self.clicks.is_multiple_of(2) {
+            0.0
+        } else {
+            6.0
+        };
+        let at = Point {
+            x: rect.x + 2.0 + nudge,
+            y: rect.y + rect.h / 2.0,
+        };
+        self.click_at(at, mods);
+    }
+
+    /// Selects exactly `names` by clicking the first and Ctrl+clicking the rest; the last one
+    /// is the anchor and the focus.
+    pub fn select(&mut self, names: &[&str]) {
+        for (i, n) in names.iter().enumerate() {
+            let mods = Mods {
+                ctrl: i > 0,
+                ..Mods::default()
+            };
+            self.click(n, mods);
+        }
+    }
+
+    /// Moves the focus to `name` and leaves the selection alone (Ctrl+arrow steps).
     pub fn focus(&mut self, name: &str) {
-        self.on_tab(|tab, _, _| tab.inter.focus = Some(Name::new(WStr::from(name))));
+        let step = match self.area().mode {
+            ViewMode::Details | ViewMode::List => Move::Down,
+            ViewMode::Tiles | ViewMode::LargeIcons => Move::Right,
+        };
+        let focus_only = |m| Command::MoveFocus(m, Extend::FocusOnly);
+        self.command(focus_only(Move::Home), Target::Active);
+        for _ in 0..self.names().len() {
+            if self.focused().as_deref() == Some(name) {
+                return;
+            }
+            self.command(focus_only(step), Target::Active);
+        }
     }
 
     /// A restored background tab: a folder to open on first activation, not listed yet.
@@ -420,9 +521,20 @@ impl Harness {
         self.on_tab(|tab, _, _| tab.nav.pending = Some(folder));
     }
 
-    /// Click on a group header.
+    /// A click on the group header labelled `label`; with none drawn, nothing is clicked.
     pub fn toggle_group(&mut self, label: &str) {
-        self.on_tab(|tab, env, out| listing::toggle_group(tab, &WStr::from(label), env, out));
+        let offset = self.area().offset;
+        let header = self
+            .cells()
+            .into_iter()
+            .find(|c| matches!(&c.kind, CellKind::GroupHeader { label: l, .. } if l == label));
+        if let Some(cell) = header {
+            let at = Point {
+                x: cell.rect.x - offset.0 + 2.0,
+                y: cell.rect.y - offset.1 + cell.rect.h / 2.0,
+            };
+            self.click_at(at, Mods::default());
+        }
     }
 
     /// The tab leaves the screen. Returns the watch it let go of, if it held one.

@@ -3,14 +3,18 @@
 //!
 //! 100k rows: the projection never contains the listing. `ItemAreaView::cells` holds only
 //! the visible window (~40-120 cells). The listing stays in core as `Vec<Arc<Entry>>`.
-use crate::command::{Command, Icon, MenuId};
+use crate::command::{
+    self, BarItem, Command, Icon, MenuId, MORE_MENU, SPLIT_MENU, TAB_MENU, TITLE_BAR, TOOLBAR,
+    TRAY_MENU,
+};
 use crate::item::Entry;
+use crate::layout::{self, TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use crate::msg::Target;
 use crate::settings::is_dark;
 use crate::sort::SortKey;
-use crate::state::{App, Nav, NodeId, Pane, PaneId, Status, Tab, TabId};
-use crate::update::listing;
-use crate::viewmode::{self, Grid, Rect, Slot, ViewMode};
+use crate::state::{App, KnownFolders, Nav, NodeId, Pane, PaneId, Press, Status, Tab, TabId};
+use crate::update::{files, listing};
+use crate::viewmode::{self, Grid, Rect, Slot, ViewMode, VIEW_MODES};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppView {
@@ -27,14 +31,30 @@ pub struct AppView {
     pub settings: Option<SettingsPanelView>,
 }
 
+/// What a button does: run a command, or open a menu (`Input::OpenMenu`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonAction {
+    Run(Command),
+    Open(MenuId),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ButtonView {
-    pub cmd: Command,
+    pub action: ButtonAction,
     pub icon: Icon,
     pub tooltip: String,
     pub enabled: bool,
     pub checked: bool,
-    pub menu: Option<MenuId>,
+}
+
+/// One drawn toolbar item, left flow first, then the right-aligned group in its order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolItemView {
+    Button {
+        button: ButtonView,
+        align_right: bool,
+    },
+    Separator,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +62,9 @@ pub struct PaneView {
     pub id: PaneId,
     pub active: bool,
     pub tabs: Vec<TabChipView>,
-    pub toolbar: Vec<ButtonView>,
+    /// The items that did not fold, plus `···` when any did.
+    pub toolbar: Vec<ToolItemView>,
+    /// Fold ranks that folded, smallest first.
     pub toolbar_folded: Vec<u8>,
     pub address: AddressView,
     /// Details column widths (name, size, type, modified); `None` in the other modes.
@@ -78,8 +100,23 @@ pub struct ItemAreaView {
     pub tab: TabId,
     pub mode: ViewMode,
     pub content_size: (f32, f32),
+    /// Scroll offset the screen shows. Core moves it (focus follows, scroll keeping); the
+    /// screen sets its scroll view to it whenever it differs from what it reported.
+    pub offset: (f32, f32),
     pub cells: Vec<CellView>,
+    /// The marquee as drawn, clipped to the item area (viewport coordinates).
     pub marquee: Option<Rect>,
+    /// The rename editor, once its item is in the list.
+    pub rename: Option<RenameView>,
+}
+
+/// What the rename editor is filled with when it opens (spec 05 포커스 규칙).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenameView {
+    pub text: String,
+    /// Initially selected range of `text` as UTF-8 byte offsets (start, end), as Slint's
+    /// text input takes them.
+    pub select: (usize, usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,10 +211,12 @@ pub enum SettingRowView {
     Note(String),
 }
 
-/// Native popup content. Rows are commands; the bridge maps the picked row back.
+/// Native popup content. Rows are commands; the bridge maps the picked row back to
+/// `Msg::Command { cmd, target }`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuView {
     pub id: MenuId,
+    pub target: Target,
     pub rows: Vec<MenuRowView>,
 }
 
@@ -200,13 +239,13 @@ pub enum MenuRowView {
 /// Shown in the item area of an empty folder; the status bar says `빈 폴더` on its own.
 const EMPTY_FOLDER_TEXT: &str = "이 폴더는 비어 있습니다.";
 
-/// Title bar, toolbars, tab widths, tree rows, notice bars and the settings panel come
-/// from the command and settings tables and are still empty here.
+/// Tab widths, tree rows, notice bars and the settings panel come from their own tables and
+/// are still empty here.
 pub fn project(app: &App) -> AppView {
     let ws = &app.ws;
     AppView {
         dark: is_dark(app.settings.value.theme, app.settings.os_dark),
-        title_bar: Vec::new(),
+        title_bar: title_bar(app),
         tree: TreeView {
             visible: app.tree.visible,
             width: app.tree.width,
@@ -215,7 +254,7 @@ pub fn project(app: &App) -> AppView {
         panes: ws
             .visible_panes()
             .iter()
-            .map(|p| pane(p, p.id == ws.active))
+            .map(|p| pane(app, p, p.id == ws.active))
             .collect(),
         split: ws.visible,
         col_ratio: ws.col_ratio as f32,
@@ -238,15 +277,229 @@ pub fn status_bar(app: &App) -> StatusBarView {
     }
 }
 
-pub fn menu(_app: &App, _id: MenuId, _target: Target) -> MenuView {
-    todo!("spec 05 기능 요소 8")
+fn button(app: &App, cmd: Command, target: Target) -> ButtonView {
+    ButtonView {
+        action: ButtonAction::Run(cmd),
+        icon: command::spec(cmd).icon,
+        tooltip: command::tooltip(cmd),
+        enabled: command::enabled(app, cmd, target),
+        checked: false,
+    }
 }
 
-fn pane(pane: &Pane, active: bool) -> PaneView {
+fn is_details(app: &App, target: Target) -> bool {
+    app.tab(target)
+        .is_some_and(|t| t.content.view.mode == ViewMode::Details)
+}
+
+fn dropdown(app: &App, id: MenuId, target: Target) -> ButtonView {
+    let (icon, tooltip) = command::menu_button(id);
+    ButtonView {
+        action: ButtonAction::Open(id),
+        icon,
+        tooltip: tooltip.to_string(),
+        // Grouping is a Details thing (spec 05 3-2 분류 방법).
+        enabled: id != MenuId::GroupBy || is_details(app, target),
+        checked: false,
+    }
+}
+
+/// Spec 05 1. The tree toggle's tooltip says what a click does now.
+fn title_bar(app: &App) -> Vec<ButtonView> {
+    TITLE_BAR
+        .iter()
+        .filter_map(|item| match *item {
+            BarItem::Cmd(Command::ToggleTree) => {
+                let mut b = button(app, Command::ToggleTree, Target::Active);
+                b.tooltip = if app.tree.visible {
+                    "폴더 트리 접기"
+                } else {
+                    "폴더 트리 펴기"
+                }
+                .to_string();
+                Some(b)
+            }
+            BarItem::Cmd(cmd) => Some(button(app, cmd, Target::Active)),
+            BarItem::Dropdown(id) => Some(dropdown(app, id, Target::Active)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Spec 05 3-2 and 툴바 접기: the toolbar items with their fold rank and natural width, the
+/// fold decided over them, `···` added when any rank folded.
+fn toolbar(app: &App, pane: &Pane) -> (Vec<ToolItemView>, Vec<u8>) {
+    let target = Target::Pane(pane.id);
+    let mode = pane.active_tab().content.view.mode;
+    let mut items: Vec<(u8, f32, ToolItemView)> = Vec::new();
+    for entry in TOOLBAR {
+        let shown = |button| ToolItemView::Button {
+            button,
+            align_right: entry.align_right,
+        };
+        match entry.item {
+            BarItem::Cmd(cmd) | BarItem::Named(_, cmd) => items.push((
+                entry.fold_rank,
+                TOOL_BUTTON_WIDTH,
+                shown(button(app, cmd, target)),
+            )),
+            BarItem::Separator => items.push((
+                entry.fold_rank,
+                TOOL_SEPARATOR_WIDTH,
+                ToolItemView::Separator,
+            )),
+            BarItem::Dropdown(id) => items.push((
+                entry.fold_rank,
+                TOOL_BUTTON_WIDTH,
+                shown(dropdown(app, id, target)),
+            )),
+            BarItem::ViewModes => {
+                for row in VIEW_MODES {
+                    let mut b = button(app, Command::ViewAs(row.mode), target);
+                    b.checked = row.mode == mode;
+                    items.push((entry.fold_rank, TOOL_BUTTON_WIDTH, shown(b)));
+                }
+            }
+            BarItem::GroupKeys | BarItem::KnownFolders | BarItem::Submenu(..) => {}
+        }
+    }
+    let widths: Vec<(u8, f32)> = items.iter().map(|&(rank, w, _)| (rank, w)).collect();
+    let folded = layout::fold_toolbar(&widths, pane.toolbar_width, TOOL_BUTTON_WIDTH);
+    let mut ranks: Vec<u8> = Vec::new();
+    let mut shown = Vec::new();
+    for (fold, (rank, _, item)) in folded.into_iter().zip(items) {
+        if fold {
+            if !ranks.contains(&rank) {
+                ranks.push(rank);
+            }
+        } else {
+            shown.push(item);
+        }
+    }
+    ranks.sort_unstable();
+    if !ranks.is_empty() {
+        shown.push(ToolItemView::Button {
+            button: dropdown(app, MenuId::More, target),
+            align_right: true,
+        });
+    }
+    (shown, ranks)
+}
+
+/// A menu row for `cmd`, or `None` when the row hides (spec 04 §13: `여기서 분할` and
+/// `이 페인 닫기` are hidden, not greyed, when they cannot act).
+fn command_row(app: &App, cmd: Command, label: &str, target: Target) -> Option<MenuRowView> {
+    let tab = app.tab(target);
+    let split = app.ws.visible;
+    let (label, checked, enabled) = match cmd {
+        Command::SplitOnce if split >= 4 => return None,
+        Command::ClosePane if split <= 1 => return None,
+        Command::TogglePin if tab.is_some_and(|t| t.chrome.pinned) => ("탭 고정 해제", false, true),
+        Command::SetSplit(n) => (label, n == split, true),
+        Command::GroupBy(key) => (
+            label,
+            tab.is_some_and(|t| t.content.view.group == key),
+            is_details(app, target) && command::enabled(app, cmd, target),
+        ),
+        _ => (label, false, command::enabled(app, cmd, target)),
+    };
+    Some(MenuRowView::Item {
+        cmd,
+        label: label.to_string(),
+        checked,
+        enabled,
+        image: None,
+    })
+}
+
+const GROUP_KEYS: [Option<SortKey>; 5] = [
+    None,
+    Some(SortKey::Name),
+    Some(SortKey::Size),
+    Some(SortKey::Type),
+    Some(SortKey::Modified),
+];
+
+fn rows(app: &App, items: &[BarItem], target: Target) -> Vec<MenuRowView> {
+    let mut out = Vec::new();
+    for item in items {
+        match *item {
+            BarItem::Cmd(cmd) => {
+                out.extend(command_row(app, cmd, command::spec(cmd).label, target))
+            }
+            BarItem::Named(label, cmd) => out.extend(command_row(app, cmd, label, target)),
+            BarItem::Separator => out.push(MenuRowView::Separator),
+            // The "보기 모드" submenu has no check marks (spec 05 3-2).
+            BarItem::ViewModes => out.extend(VIEW_MODES.iter().filter_map(|row| {
+                let cmd = Command::ViewAs(row.mode);
+                command_row(app, cmd, row.label, target)
+            })),
+            BarItem::GroupKeys => out.extend(GROUP_KEYS.iter().filter_map(|&key| {
+                let cmd = Command::GroupBy(key);
+                command_row(app, cmd, command::spec(cmd).label, target)
+            })),
+            BarItem::KnownFolders => out.extend(known_folders(app, target)),
+            BarItem::Submenu(label, inner) => out.push(MenuRowView::Submenu {
+                label: label.to_string(),
+                rows: rows(app, inner, target),
+            }),
+            BarItem::Dropdown(_) => {}
+        }
+    }
+    out
+}
+
+/// Spec 05 3-2 알려진 폴더: icon and label per folder; a row whose icon has not come yet is
+/// still there and works.
+fn known_folders(app: &App, target: Target) -> Vec<MenuRowView> {
+    let Some(KnownFolders::Ready(list)) = app.tab(target).map(|t| &t.chrome.known_folders) else {
+        return Vec::new();
+    };
+    list.iter()
+        .enumerate()
+        .map(|(i, (label, _, icon))| MenuRowView::Item {
+            cmd: Command::OpenKnownFolder(u8::try_from(i).unwrap_or(u8::MAX)),
+            label: label.clone(),
+            checked: false,
+            enabled: true,
+            image: icon
+                .as_ref()
+                .map(|p| std::sync::Arc::as_ptr(&p.rgba).cast::<u8>() as usize),
+        })
+        .collect()
+}
+
+/// Spec 05 8: the rows of an app menu for `target` (the pane or tab it was opened on).
+pub fn menu(app: &App, id: MenuId, target: Target) -> MenuView {
+    let rows = match id {
+        MenuId::Split => rows(app, SPLIT_MENU, target),
+        MenuId::GroupBy => rows(app, &[BarItem::GroupKeys], target),
+        MenuId::KnownFolders => rows(app, &[BarItem::KnownFolders], target),
+        MenuId::More => {
+            let folded = app
+                .pane_of(target)
+                .and_then(|id| app.ws.panes.iter().find(|p| p.id == id))
+                .map_or_else(Vec::new, |pane| toolbar(app, pane).1);
+            let shown: Vec<BarItem> = MORE_MENU
+                .iter()
+                .filter(|(rank, _)| folded.contains(rank))
+                .map(|&(_, item)| item)
+                .collect();
+            rows(app, &shown, target)
+        }
+        MenuId::Tab => rows(app, TAB_MENU, target),
+        MenuId::Tray => rows(app, TRAY_MENU, target),
+        MenuId::TreeNode => todo!("spec 04 §8: a favorite, a plain node or a group"),
+    };
+    MenuView { id, target, rows }
+}
+
+fn pane(app: &App, pane: &Pane, active: bool) -> PaneView {
     let tab = pane.active_tab();
     let view = &tab.content.view;
     let details = view.mode == ViewMode::Details;
     let sort = view.sort.primary();
+    let (toolbar, toolbar_folded) = toolbar(app, pane);
     PaneView {
         id: pane.id,
         active,
@@ -264,12 +517,12 @@ fn pane(pane: &Pane, active: bool) -> PaneView {
                 width: 0.0,
             })
             .collect(),
-        toolbar: Vec::new(),
-        toolbar_folded: Vec::new(),
+        toolbar,
+        toolbar_folded,
         address: address(&tab.nav),
         columns: details.then(|| pane.columns.map(|w| w as f32)),
         sort_indicator: details.then_some((column_of(sort.key), sort.descending)),
-        area: item_area(tab),
+        area: item_area(app, tab),
         empty_text: (tab.chrome.status == Status::Empty).then_some(EMPTY_FOLDER_TEXT),
     }
 }
@@ -305,18 +558,39 @@ fn column_of(key: SortKey) -> u8 {
     }
 }
 
-fn item_area(tab: &Tab) -> ItemAreaView {
+fn item_area(app: &App, tab: &Tab) -> ItemAreaView {
     let viewport = &tab.inter.viewport;
     let grid = listing::grid(&tab.content, viewport);
+    let marquee = match &app.pointer.press {
+        Press::Marquee {
+            tab: id,
+            drawn: Some(rect),
+            ..
+        } if *id == tab.id => viewmode::marquee_clip(*rect, viewport.size),
+        _ => None,
+    };
     ItemAreaView {
         tab: tab.id,
         mode: tab.content.view.mode,
         content_size: grid.content,
+        offset: viewport.offset,
         cells: viewmode::visible_window(&grid, viewport)
             .map(|slot| cell(tab, &grid, slot))
             .collect(),
-        marquee: None,
+        marquee,
+        rename: rename(tab),
     }
+}
+
+fn rename(tab: &Tab) -> Option<RenameView> {
+    let name = tab.inter.renaming.as_ref()?;
+    let entry = tab.content.entries.iter().find(|e| e.name == *name)?;
+    let units = entry.name.raw().units();
+    let (_, len) = files::rename_selection(units, entry.is_dir());
+    Some(RenameView {
+        text: entry.name.raw().to_display(),
+        select: (0, String::from_utf16_lossy(&units[..len]).len()),
+    })
 }
 
 fn cell(tab: &Tab, grid: &Grid, slot: usize) -> CellView {

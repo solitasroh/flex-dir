@@ -10,6 +10,10 @@ pub fn route(app: &mut App, reply: IoReply, env: &Env, out: &mut Out) {
     match (key.owner, body) {
         // Not for its owner: whichever tab waits for this watch to end opens now.
         (_, Reply::Released) => released(app, key, out),
+        // Owed to the app as well as the tab: the command they keep disabled.
+        (Owner::Tab(_), body) if matches!(key.slot, Slot::FileOp | Slot::ShellMenu) => {
+            files::on_reply(app, key, body, env, out)
+        }
         (Owner::Tab(id), body) => {
             if let Some((tab, show_hidden)) = tab_mut(app, id) {
                 if !stale(tab, key) {
@@ -85,7 +89,6 @@ fn tab_reply(
         (Slot::KnownFolders, body) => nav::on_known_folders(tab, body),
         (Slot::Visuals, body) => visuals::on_reply(tab, key, body, env, out),
         (Slot::Tools, body) => tools::on_reply(tab, body, env, out),
-        (Slot::FileOp | Slot::ShellMenu, body) => files::on_reply(tab, key, body, env, out),
         // A view-state save answers `End`; a failed save only means defaults next time.
         // Anything else is a reply its slot's contract does not have.
         _ => {}

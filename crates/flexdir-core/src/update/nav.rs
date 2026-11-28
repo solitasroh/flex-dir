@@ -335,6 +335,11 @@ pub fn on_known_folders(_tab: &mut Tab, _body: Reply) {
     todo!("spec 03 §21: asked once after the first successful open")
 }
 
+/// A row of the known-folder menu.
+pub fn open_known_folder(_tab: &mut Tab, _row: u8, _out: &mut Out) {
+    todo!("spec 03 §21")
+}
+
 /// Rebuilds the status line from count and selection. Progress and a failure reason outrank
 /// the summary, so it stays out while reading and in the error status (spec 03 §18.1).
 pub fn refresh_status(tab: &mut Tab, culture: &Culture) {

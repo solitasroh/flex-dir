@@ -51,6 +51,14 @@ fn s03_18_1_progress_and_reason_outrank_the_summary() {
     h.settle();
     assert_eq!(h.status(), "2개 중 1개 선택 · 1 KB");
 
+    // Uncertain 3: a rejected address is an error status over a live list.
+    h.input(Input::AddressSubmit {
+        tab,
+        text: "docs".into(),
+    });
+    h.select(&["b"]);
+    assert_eq!(h.status(), "전체 경로를 입력하세요 — docs");
+
     h.input(Input::AddressSubmit {
         tab,
         text: "C:\\locked".into(),
@@ -64,7 +72,6 @@ fn s03_18_1_progress_and_reason_outrank_the_summary() {
             code: 5,
         })),
     );
-    h.select(&["a"]);
     assert_eq!(h.status(), "액세스가 거부되었습니다 — C:\\locked");
     assert!(h.view().status.error);
 }

@@ -12,11 +12,12 @@ use crate::history::History;
 use crate::item::{ChangeBatch, Entry, FolderChange, UtcTicks};
 use crate::layout::TREE_DEFAULT_WIDTH;
 use crate::location::Location;
+use crate::msg::Target;
 use crate::persist::{FolderView, GlobalViewState, WindowPlacement, DEFAULT_COLUMNS};
 use crate::selection::Selection;
 use crate::settings::{terminal_choice, Settings, TerminalChoice};
 use crate::text::{Name, WStr};
-use crate::viewmode::{GroupHeader, Point, Slot, Viewport};
+use crate::viewmode::{GroupHeader, Point, Rect, Slot, Viewport};
 
 /// Never reused within a process. Tickets carry these; a reply for a closed tab finds nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -48,9 +49,71 @@ pub struct App {
     pub(crate) last_saved: Option<GlobalViewState>,
     pub(crate) next_id: u64,
     pub(crate) window: WindowState,
+    pub(crate) pointer: Pointer,
+    /// File operations, clipboard and shell-menu requests still waiting for their last reply.
+    pub(crate) inflight: HashMap<CancelKey, Pending>,
+    /// Key generation for the next such request; their replies are told apart by it.
+    pub(crate) next_op: u32,
+}
+
+/// What a waiting file request owes when its last reply arrives.
+pub struct Pending {
+    /// The non-reentrant command it keeps disabled.
+    pub(crate) busy: Option<(Scope, Command)>,
+    pub(crate) then: FollowUp,
+}
+
+pub enum FollowUp {
+    None,
+    /// A clipboard read for paste: the folder that was current when paste was pressed.
+    PasteInto(Location),
+    /// A shell menu: what its own `즐겨찾기에 추가` row pins (spec 03 §16).
+    Pin(Vec<Location>),
 }
 
 impl App {
+    /// The tab a command or menu row acts on: the active pane's active tab, a pane's active tab,
+    /// or that tab. A node names none.
+    pub(crate) fn tab(&self, target: Target) -> Option<&Tab> {
+        let pane = match target {
+            Target::Active => Some(self.ws.active_pane()),
+            Target::Pane(id) => self.ws.panes.iter().find(|p| p.id == id),
+            Target::Tab(id) => {
+                return self
+                    .ws
+                    .panes
+                    .iter()
+                    .flat_map(|p| &p.tabs)
+                    .find(|t| t.id == id);
+            }
+            Target::Node(_) => None,
+        };
+        pane.map(Pane::active_tab)
+    }
+
+    pub(crate) fn tab_mut(&mut self, target: Target) -> Option<&mut Tab> {
+        let id = self.tab(target)?.id;
+        self.ws
+            .panes
+            .iter_mut()
+            .flat_map(|p| &mut p.tabs)
+            .find(|t| t.id == id)
+    }
+
+    pub(crate) fn pane_of(&self, target: Target) -> Option<PaneId> {
+        match target {
+            Target::Active => Some(self.ws.active),
+            Target::Pane(id) => Some(id),
+            Target::Tab(id) => self
+                .ws
+                .panes
+                .iter()
+                .find(|p| p.tabs.iter().any(|t| t.id == id))
+                .map(|p| p.id),
+            Target::Node(_) => None,
+        }
+    }
+
     /// One pane holding one tab that has opened nothing yet.
     pub fn new(settings: Settings) -> App {
         let (pane, tab) = (PaneId(1), TabId(2));
@@ -65,6 +128,7 @@ impl App {
                     terminal: terminal_choice(&settings),
                     strip_offset: 0.0,
                     strip_revealed: None,
+                    toolbar_width: f32::INFINITY,
                 }],
                 visible: 1,
                 active: pane,
@@ -105,6 +169,15 @@ impl App {
                 placement: None,
                 shown: false,
             },
+            pointer: Pointer {
+                press: Press::Idle,
+                last_down: None,
+                deferred: None,
+                rename: None,
+                seq: 0,
+            },
+            inflight: HashMap::new(),
+            next_op: 1,
         }
     }
 }
@@ -143,6 +216,16 @@ impl Workspace {
     pub(crate) fn visible_panes(&self) -> &[Pane] {
         &self.panes[..usize::from(self.visible).min(self.panes.len())]
     }
+    /// Spec 04 §2.3: the most recently used visible pane that is not the active one; none in
+    /// a single split, never the active pane itself.
+    pub(crate) fn other_pane(&self) -> Option<&Pane> {
+        let visible = self.visible_panes();
+        self.mru
+            .iter()
+            .rev()
+            .filter(|&&id| id != self.active)
+            .find_map(|&id| visible.iter().find(|p| p.id == id))
+    }
 }
 
 #[expect(dead_code, reason = "fields read by update::tabs, not written yet")]
@@ -170,6 +253,8 @@ pub struct Pane {
     /// Horizontal offset of the tab strip; reveal only when the active tab changed.
     pub(crate) strip_offset: f32,
     pub(crate) strip_revealed: Option<TabId>,
+    /// Width the toolbar row has for its items; infinite until the screen reports one.
+    pub(crate) toolbar_width: f32,
 }
 
 impl Pane {
@@ -231,7 +316,6 @@ impl Tab {
                     last_ms: None,
                 },
                 viewport: Viewport::default(),
-                pointer: PointerState::Idle,
                 reveal_pending: None,
             },
             watch: Watch {
@@ -340,44 +424,72 @@ pub struct GroupedSlots {
     pub(crate) slots: Vec<Slot>,
 }
 
-#[expect(dead_code, reason = "fields read by update::input, not written yet")]
 pub struct Interaction {
     pub(crate) selection: Selection,
     pub(crate) focus: Option<Name>,
     pub(crate) renaming: Option<Name>,
     pub(crate) typeahead: TypeAhead,
     pub(crate) viewport: Viewport,
-    pub(crate) pointer: PointerState,
     /// Name waiting to be scrolled into view once it appears (spec 05 포커스 따라 스크롤).
     pub(crate) reveal_pending: Option<Name>,
 }
 
-#[expect(dead_code, reason = "fields read by update::input, not written yet")]
 pub struct TypeAhead {
     pub(crate) prefix: Vec<u16>,
     pub(crate) last_ms: Option<u64>,
 }
 
-/// Mouse state machine of the item area (spec 05 마우스 동작): deferred click, re-click
-/// rename timer, marquee, drag-out threshold. Pure; timestamps come from `Env`.
-pub enum PointerState {
+/// The one mouse (spec 05 마우스 동작). One left-button press runs at a time; the deferred
+/// click and the re-click rename wait outlive it and are app-wide, as is the click count.
+/// Points are item-area viewport coordinates. Pure; timestamps come from `Env`.
+pub struct Pointer {
+    pub(crate) press: Press,
+    pub(crate) last_down: Option<LastDown>,
+    /// A plain click on a selected item: the selection collapses to it on release, unless
+    /// the press becomes a drag (spec 05 목록 — 왼쪽 버튼 누름 7).
+    pub(crate) deferred: Option<Deferred>,
+    /// The re-click rename waiting for its timer, by sequence number: a timer whose number
+    /// is no longer here was superseded.
+    pub(crate) rename: Option<(TabId, u32)>,
+    pub(crate) seq: u32,
+}
+
+pub enum Press {
     Idle,
-    Pressed {
+    /// On an item: a file drag starts past the drag threshold.
+    Item {
+        tab: TabId,
         at: Point,
-        slot: Option<usize>,
-        had_focus: bool,
-        was_sole: bool,
-        deferred: bool,
-        t_ms: u64,
     },
+    /// On empty space: a marquee draws past the drag threshold. `original` is the selection
+    /// taken before the empty-space click cleared it; `drawn` the marquee once it shows.
     Marquee {
+        tab: TabId,
         origin: Point,
         original: Vec<Name>,
-        drawn: bool,
+        drawn: Option<Rect>,
     },
-    RenameArmed {
-        name: Name,
+    /// On a group header; the release on the same header toggles the group.
+    Header {
+        tab: TabId,
+        slot: usize,
     },
+    /// The OS drag loop runs; moves start nothing more until the button is up.
+    DraggingOut,
+}
+
+pub struct Deferred {
+    pub(crate) tab: TabId,
+    pub(crate) name: Name,
+    pub(crate) was_sole: bool,
+    pub(crate) had_focus: bool,
+}
+
+pub struct LastDown {
+    pub(crate) tab: TabId,
+    pub(crate) at: Point,
+    pub(crate) t_ms: u64,
+    pub(crate) count: u32,
 }
 
 pub struct Watch {
@@ -438,10 +550,6 @@ pub struct Pixels {
     pub rgba: Arc<[u8]>,
 }
 
-#[expect(
-    dead_code,
-    reason = "fields read by update::nav (known folders), not written yet"
-)]
 pub struct Chrome {
     pub(crate) title: Option<String>,
     pub(crate) title_editing: bool,

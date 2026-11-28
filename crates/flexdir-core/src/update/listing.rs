@@ -9,7 +9,7 @@ use crate::persist::FolderView;
 use crate::sort::{Criterion, ItemOrder, SortKey, SortSpec};
 use crate::state::{Applying, Content, GroupedSlots, OpenPhase, Tab};
 use crate::text::WStr;
-use crate::update::{nav, tab_key, watch, Env, Out};
+use crate::update::{input, nav, tab_key, watch, Env, Out};
 use crate::viewmode::{self, Grid, ViewMode, Viewport};
 
 /// The group key leads the sort whatever the view mode; that is what keeps a group's rows
@@ -131,6 +131,7 @@ pub(crate) fn list_changed(tab: &mut Tab, ops: &[ListOp], env: &Env) {
     rebuild_slots(&mut tab.content, env);
     let grid = grid(&tab.content, &tab.inter.viewport);
     tab.inter.viewport.offset = viewmode::anchor_after(ops, &grid, &tab.inter.viewport);
+    input::retry_reveal(tab);
 }
 
 /// View mode, group key or collapsed set changed; the list did not.
@@ -138,6 +139,7 @@ pub(crate) fn layout_changed(tab: &mut Tab, env: &Env) {
     rebuild_slots(&mut tab.content, env);
     let grid = grid(&tab.content, &tab.inter.viewport);
     tab.inter.viewport.offset = viewmode::anchor_after(&[], &grid, &tab.inter.viewport);
+    input::retry_reveal(tab);
 }
 
 /// Header rows exist only with a group key, in a mode that shows them, over a non-empty

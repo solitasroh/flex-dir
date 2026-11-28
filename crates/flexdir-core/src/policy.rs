@@ -58,3 +58,30 @@ pub fn restored_group_resorts_shown_list() -> bool {
 pub fn reread_closes_address_edit() -> bool {
     true
 }
+
+/// B-1 (spec 05 uncertain 2): whether a name editor lets the keys it does not swallow through
+/// to the pane and window. It does: `Ctrl+L`/`Alt+D` open the address box (the editor loses
+/// focus, so the rename is cancelled) and `Ctrl+W`, `F6`, `Alt+←` act as anywhere else.
+pub fn name_editor_lets_shortcuts_through() -> bool {
+    true
+}
+
+/// B-5 (spec 03 uncertain 4): whether only arrow moves skip the items of collapsed groups.
+/// They do; type-ahead, Shift+click ranges, Ctrl+Space, Enter and Ctrl+A see the whole list,
+/// so type-ahead can put focus and selection on a row that is not drawn.
+pub fn only_arrow_moves_skip_collapsed_groups() -> bool {
+    true
+}
+
+/// B-6 (spec 03 uncertain 13): whether a cut pasted into the folder it came from still goes to
+/// the shell. It does; moving to another pane and dropping filter that case, paste does not.
+pub fn paste_of_cut_into_its_own_folder_runs() -> bool {
+    true
+}
+
+/// B-11 (spec 05 uncertain 6): whether Esc in the address box puts the current path back. It
+/// does not: the box writes every keystroke through, so the typed text stays and the next
+/// `Ctrl+L` shows it again.
+pub fn address_escape_restores_path() -> bool {
+    false
+}

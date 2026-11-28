@@ -13,6 +13,10 @@ pub const TREE_DEFAULT_WIDTH: f32 = 220.0;
 pub const WINDOW_DEFAULT_SIZE: (f32, f32) = (1280.0, 800.0);
 pub const WINDOW_MIN_SIZE: (f32, f32) = (900.0, 560.0);
 pub const CAPTION_HEIGHT: f32 = 32.0;
+/// Natural widths the toolbar fold counts with (spec 05 툴바 접기): a button or dropdown,
+/// `···` included, and a separator.
+pub const TOOL_BUTTON_WIDTH: f32 = 32.0;
+pub const TOOL_SEPARATOR_WIDTH: f32 = 9.0;
 
 /// A place on the fixed 3×3 pane grid: columns [left, splitter, right], rows [top, splitter,
 /// bottom].
