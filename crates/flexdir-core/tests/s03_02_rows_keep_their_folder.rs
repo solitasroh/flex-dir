@@ -69,6 +69,7 @@ fn s05_05_a_drag_out_carries_the_row_where_it_was_read() {
     h.select(&["x.txt"]);
     h.take_effects();
     let at = centre(&h, "x.txt");
+    h.advance_ms(1_000);
     h.pointer(PointerEv::Down {
         at,
         button: Button::Left,
@@ -157,6 +158,57 @@ fn s03_16_the_shell_menu_is_asked_for_the_row_where_it_was_read() {
         }
         _ => panic!("a right click asks for the shell menu"),
     }
+}
+
+/// §16, 05 파일 드래그: the shell menu and a drag out get the selection as the set gives it,
+/// in the order it was made, not in screen order.
+#[test]
+fn s03_16_the_menu_and_a_drag_take_the_selection_in_the_order_it_was_made() {
+    let mut h = Harness::new();
+    h.open("C:\\w", vec![file("a", 1), file("b", 1), file("c", 1)]);
+    let tab = h.active_tab();
+    h.select(&["c", "a"]);
+    h.take_effects();
+    let at = centre(&h, "a");
+    h.pointer(PointerEv::Up {
+        at,
+        button: Button::Right,
+        mods: Mods::default(),
+        screen: (10, 10),
+    });
+    match h.take_effects().job(tab, Slot::ShellMenu) {
+        Job::ShellMenu { names, .. } => {
+            let names: Vec<String> = names.iter().map(|n| n.to_display()).collect();
+            assert_eq!(names, ["c", "a"]);
+        }
+        _ => panic!("a right click asks for the shell menu"),
+    }
+
+    // Long after the clicks that selected, so that this press is not their double click.
+    h.advance_ms(1_000);
+    h.pointer(PointerEv::Down {
+        at,
+        button: Button::Left,
+        mods: Mods::default(),
+        list_had_focus: true,
+    });
+    h.pointer(PointerEv::Move {
+        at: Point {
+            x: at.x + 40.0,
+            y: at.y,
+        },
+        left_down: true,
+        mods: Mods::default(),
+    });
+    let fx = h.take_effects();
+    let dragged = fx.ui().into_iter().find_map(|a| match a {
+        UiAction::DragOut { paths } => Some(shown(paths)),
+        _ => None,
+    });
+    assert_eq!(
+        dragged,
+        Some(vec!["C:\\w\\c".to_string(), "C:\\w\\a".to_string()])
+    );
 }
 
 /// With nothing selected the menu is the folder's own, and that folder is the tab's.

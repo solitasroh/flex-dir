@@ -109,6 +109,34 @@ fn s03_8_selection() {
     }
 }
 
+/// §16: what walks the selection itself (the shell menu, a drag out) gets the names in the
+/// order the C# set gives them: as they were added, a name added after a removal taking the
+/// place the last removed one left.
+#[test]
+fn s03_8_enumeration_order() {
+    #[rustfmt::skip]
+    const CASES: &[(&[Op], &[&str])] = &[
+        (&[Single("C"), Toggle("A"), Toggle("B")],                           &["C", "A", "B"]),
+        (&[Single("C"), Toggle("A"), Toggle("B"), Toggle("A"), Toggle("D")], &["C", "D", "B"]),
+        // The place freed last is taken first.
+        (&[Single("C"), Toggle("A"), Toggle("B"), Toggle("C"), Toggle("A"), Toggle("D"), Toggle("E")],
+                                                                             &["E", "D", "B"]),
+        (&[Single("E"), Range("B")],                                         &["B", "C", "D", "E"]),
+        (&[Single("A"), Toggle("B"), Toggle("C"), Retain(&["A", "C"]), Toggle("D")],
+                                                                             &["A", "D", "C"]),
+        (&[Single("A"), Replace(&["D", "B", "d"])],                          &["D", "B"]),
+        (&[Single("A"), Toggle("B"), Clear, Toggle("C"), Toggle("A")],       &["C", "A"]),
+    ];
+    for &(ops, expected) in CASES {
+        let mut sel = Selection::default();
+        for &op in ops {
+            apply(&mut sel, op);
+        }
+        let walked: Vec<String> = sel.names().map(|n| n.raw().to_display()).collect();
+        assert_eq!(walked, expected, "{ops:?}");
+    }
+}
+
 #[test]
 fn s03_8_membership_ignores_case() {
     let mut sel = Selection::default();
