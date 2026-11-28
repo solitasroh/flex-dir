@@ -16,10 +16,12 @@ pub(crate) mod fields;
 pub mod json;
 
 mod favorites;
+mod logs;
 mod settings;
 mod view_state;
 
 pub use favorites::{decode_favorites, encode_favorites};
+pub use logs::{error_entry, iso_local, perf_line, usage_last_day, usage_line, PerfPoint};
 pub use settings::{decode_settings, encode_settings};
 pub use view_state::ViewStateDoc;
 
