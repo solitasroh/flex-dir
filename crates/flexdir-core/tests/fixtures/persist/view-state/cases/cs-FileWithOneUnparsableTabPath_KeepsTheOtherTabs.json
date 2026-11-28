@@ -1,0 +1,6 @@
+{
+  "global": {
+    "splitterRatio": 0.4,
+    "leftTabs": { "tabs": [ { "folder": "" }, { "folder": "C:\\Good" } ], "activeIndex": 1 }
+  }
+}

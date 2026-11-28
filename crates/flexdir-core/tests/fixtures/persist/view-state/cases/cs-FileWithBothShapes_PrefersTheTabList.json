@@ -1,0 +1,7 @@
+{
+  "global": {
+    "splitterRatio": 0.4,
+    "leftFolder": "C:\\Old",
+    "leftTabs": { "tabs": [ { "folder": "C:\\New" } ], "activeIndex": 0 }
+  }
+}

@@ -1,0 +1,5 @@
+rust.json	global	ratio=0.3333333333333333 window=-1920.5,1E-05,1280,800.25,true panes=[tabs="C:\u005Ca"/true/"\uC81C\uBAA9 \u0022q\u0022","\u005C\u005Csrv\u005Cshare"/false/null active=1 cols=400,70.5,200,180;tabs="D:\u005C"/false/null active=0 cols=320,90,120,140;tabs="E:\u005Cx\uFFFD"/false/null active=0 cols=320,90,120,140] count=2 row=0.75 tree=false width=120
+rust.json	folder	"\u005C\u005C?\u005CC:\u005CM0\u005C\uC0AC\uC9C4"	mode=Details sort=Modified:desc,Name:asc group=Type collapsed=["A\uFFFD","PNG","\uC624\uB298"]
+rust.json	folder	"\u005C\u005C?\u005CC:\u005CM1\u005C\uC0AC\uC9C4"	mode=List sort=Modified:asc,Name:asc group=Type collapsed=["A\uFFFD","PNG","\uC624\uB298"]
+rust.json	folder	"\u005C\u005C?\u005CC:\u005CM2\u005C\uC0AC\uC9C4"	mode=Tiles sort=Modified:desc,Name:asc group=Type collapsed=["A\uFFFD","PNG","\uC624\uB298"]
+rust.json	folder	"\u005C\u005C?\u005CC:\u005CM3\u005C\uC0AC\uC9C4"	mode=LargeIcons sort=Modified:asc,Name:asc group=Type collapsed=["A\uFFFD","PNG","\uC624\uB298"]

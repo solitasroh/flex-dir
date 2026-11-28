@@ -1,4 +1,7 @@
 //! Spec 06 §11.5 `error.log` entry: `{time}\t{recovered|fatal}\t{details}` and an empty line.
+//!
+//! Not applicable here: "the stack names the throwing function" (the details text is the
+//! runtime's), the folder being created, a write failure being swallowed (the executor's).
 use flexdir_core::persist::error_entry;
 
 const AT: &str = "2026-08-11T14:23:11+09:00";

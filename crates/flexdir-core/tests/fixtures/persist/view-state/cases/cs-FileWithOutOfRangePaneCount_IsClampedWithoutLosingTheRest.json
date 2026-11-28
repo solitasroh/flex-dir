@@ -1,0 +1,7 @@
+{
+  "global": {
+    "splitterRatio": 0.4,
+    "paneCount": 9,
+    "panes": [ { "tabs": { "tabs": [ { "folder": "C:\\Kept" } ] } } ]
+  }
+}

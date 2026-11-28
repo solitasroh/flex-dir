@@ -1,0 +1,9 @@
+{
+  "startMode": "Fixed",
+  "startFolder": "\\\\nas\\home\\\uC791\uC5C5",
+  "showHiddenItems": true,
+  "theme": "Light",
+  "terminalPreset": "Custom",
+  "terminalExecutable": "C:\\t\\wez \u0022x\u0022.exe",
+  "terminalArguments": "--cwd \u0027{path}\u0027 \u003C\u0026\u003E\u002B\u0060"
+}

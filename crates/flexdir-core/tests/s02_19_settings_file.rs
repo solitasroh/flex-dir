@@ -1,5 +1,9 @@
 //! Spec 02 §19.3 `settings.json`. Expectations come from `JsonSettingsStore` itself
-//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/settings`.
+//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/settings`; `cs-*` cases
+//! are the inputs of `JsonSettingsStoreTests`.
+//!
+//! Not applicable here (the executor's file handling): a missing file, the `.tmp` replace, the
+//! folder being created, a locked file, a cancelled token.
 use std::fs;
 use std::path::Path;
 
@@ -242,4 +246,18 @@ fn s02_19_3_matches_csharp_output() {
         seen += 1;
     }
     assert_eq!(seen, 11, "golden settings files");
+}
+
+/// A file Rust wrote (`rust-written/rust.json`) as the C# store reads it after a rollback.
+#[test]
+fn s02_19_3_csharp_reads_rust_output() {
+    let dir = Path::new(FIXTURES).join("settings");
+    let bytes = fs::read(dir.join("rust-written/rust.json")).unwrap();
+    let decoded = decode_settings(&bytes);
+    let Decoded::Ok(s) = &decoded else {
+        panic!("Rust output read as corrupt")
+    };
+    assert_eq!(encode_settings(s), bytes, "the file is what Rust writes");
+    let csharp = fs::read_to_string(dir.join("rust-written.tsv")).unwrap();
+    assert_eq!(format!("rust.json\t{}", dump(&decoded)), csharp.trim_end());
 }

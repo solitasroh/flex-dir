@@ -1,4 +1,5 @@
 bom-today.log	appended=false
+cs-RecordAsync_AfterACorruptLastLine_StillAppends.log	appended=true
 empty.log	appended=true
 feb-30.log	appended=true
 leading-space.log	appended=true

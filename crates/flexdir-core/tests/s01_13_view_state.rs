@@ -1,7 +1,8 @@
 //! Spec 01 §13: the view-state model the files carry.
 //!
-//! Not applicable in Rust: "정렬 null", "넘긴 목록을 나중에 비움" (values are owned) and the
-//! negative active index (`usize`). §13.4's clamp of an out-of-range active index is what
+//! Not applicable in Rust: "정렬 null", "넘긴 목록을 나중에 비움" (values are owned), the
+//! negative active index (`usize`) and "해시 같음" (`FolderView` is not hashed: `SortSpec` has
+//! no `Hash`, and persist-if-changed needs equality only). §13.4's clamp of an out-of-range active index is what
 //! `PaneTabsState` does in memory; how a file is read is pinned in `s02_19_view_state_file`
 //! (an out-of-range index there reads as 0, not the last tab).
 use flexdir_core::persist::{FolderView, GlobalViewState, DEFAULT_COLUMNS, MAX_PANES};

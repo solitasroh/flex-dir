@@ -1,5 +1,9 @@
 //! Spec 02 §19.5 `view-state.json`. Expectations come from `JsonViewStateStore` itself
-//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/view-state`.
+//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/view-state`; `cs-*` cases
+//! are the inputs of `JsonViewStateStoreTests`.
+//!
+//! Not applicable here (the executor's single save worker): only `view-state.json` left after
+//! a save, the folder being created, the write lock, a cancelled token.
 //!
 //! Every case file also carries a `\\?\C:\PROBE` folder record: when it reads as `null`, the
 //! whole file was corrupt (the store reads a corrupt file as an empty document).
@@ -173,6 +177,42 @@ fn s02_19_5_global_table() {
     for &(global, expected) in GLOBALS {
         let doc = ViewStateDoc::parse(format!(r#"{{"global": {global}}}"#).as_bytes());
         assert_eq!(dump_global(&doc.global()), expected, "{global}");
+    }
+}
+
+/// Spec 01 §13.6 ratio check, as a file read sees it (number text, kept). NaN cannot be
+/// written in JSON; infinity comes from out-of-range text.
+#[rustfmt::skip]
+const RATIOS: &[(&str, bool)] = &[
+    ("0", false), ("1", false), ("-3", false), ("1.5", false), ("1e400", false), ("-0", false),
+    ("0.01", true), ("0.5", true), ("0.99", true),
+];
+
+/// Spec 01 §13.6 visible pane count, clamped (number text, count).
+#[rustfmt::skip]
+const COUNTS: &[(&str, u8)] = &[("0", 1), ("-3", 1), ("5", 4), ("2147483647", 4), ("3", 3)];
+
+#[test]
+fn s02_19_5_ratio_and_count_rules() {
+    for &(r, kept) in RATIOS {
+        for member in ["splitterRatio", "rowRatio"] {
+            let other = if member == "rowRatio" {
+                r#""splitterRatio": 0.5, "#
+            } else {
+                ""
+            };
+            let doc = format!(r#"{{"global": {{{other}"{member}": {r}, "treeWidth": 300}}}}"#);
+            let g = ViewStateDoc::parse(doc.as_bytes()).global();
+            assert_eq!(g.tree_width == 300.0, kept, "{member} {r}");
+        }
+    }
+    for &(n, count) in COUNTS {
+        let doc = format!(r#"{{"global": {{"splitterRatio": 0.5, "paneCount": {n}}}}}"#);
+        assert_eq!(
+            ViewStateDoc::parse(doc.as_bytes()).global().pane_count,
+            count,
+            "{n}"
+        );
     }
 }
 
@@ -419,4 +459,29 @@ fn s02_19_5_unpaired_surrogate_written_as_replacement() {
     );
     let text = String::from_utf8(doc.to_bytes()).unwrap();
     assert!(text.contains(r#""\uFFFDx""#), "{text}");
+}
+
+/// A file Rust wrote (`rust-written/rust.json`: four modes, fractions, folded pane, unpaired
+/// surrogates) as the C# store reads it after a rollback.
+#[test]
+fn s02_19_5_csharp_reads_rust_output() {
+    let dir = Path::new(FIXTURES).join("view-state");
+    let bytes = fs::read(dir.join("rust-written/rust.json")).unwrap();
+    let doc = ViewStateDoc::parse(&bytes);
+    let csharp = fs::read_to_string(dir.join("rust-written.tsv")).unwrap();
+    let mut fresh = ViewStateDoc::parse(b"");
+    fresh.set_global(&doc.global());
+    for line in csharp.lines() {
+        let cols: Vec<&str> = line.split('\t').collect();
+        match cols[1] {
+            "global" => assert_eq!(dump_global(&doc.global()), cols[2], "global"),
+            _ => {
+                let at = Location::parse(&unesc(cols[2])).unwrap();
+                let view = doc.folder(&at);
+                assert_eq!(dump_folder(view.as_ref()), cols[3], "{}", cols[2]);
+                fresh.set_folder(&at, &view.expect("remembered"));
+            }
+        }
+    }
+    assert_eq!(fresh.to_bytes(), bytes, "the file is what Rust writes");
 }

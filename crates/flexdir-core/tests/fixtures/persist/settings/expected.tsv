@@ -1,3 +1,12 @@
+cs-AFileFromBeforeTerminalSettings_TakesTheDefaults.json	startMode=Fixed startFolder="C:\u005Cwork" hidden=true theme=Dark preset=WindowsTerminal exe=null args=null bak=false
+cs-BrokenFile_IsQuarantinedInsteadOfOverwritten.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=true
+cs-BrokenStartFolder_DoesNotThrowAwayTheRest.json	startMode=Fixed startFolder=null hidden=true theme=System preset=WindowsTerminal exe=null args=null bak=false
+cs-MissingFields_TakeTheDefaults.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=false
+cs-NoThemeField_TakesTheSystemTheme.json	startMode=Fixed startFolder=null hidden=true theme=System preset=WindowsTerminal exe=null args=null bak=false
+cs-OutOfRangeNumericPreset_FallsBackToWindowsTerminal.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=false
+cs-UnknownPreset_FallsBackToWindowsTerminal.json	startMode=LastFolder startFolder=null hidden=true theme=Dark preset=WindowsTerminal exe=null args=null bak=false
+cs-UnknownStartMode_FallsBackToTheLastFolder.json	startMode=LastFolder startFolder=null hidden=true theme=System preset=WindowsTerminal exe=null args=null bak=false
+cs-UnknownTheme_FallsBackToTheSystemTheme.json	startMode=LastFolder startFolder=null hidden=true theme=System preset=WindowsTerminal exe=null args=null bak=false
 doc-array.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=true
 doc-block-comment.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=true
 doc-deep-63.json	startMode=LastFolder startFolder=null hidden=false theme=Dark preset=WindowsTerminal exe=null args=null bak=false
@@ -31,7 +40,10 @@ enc-double-bom.json	startMode=LastFolder startFolder=null hidden=false theme=Sys
 enc-invalid-utf8-overlong.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe="a\uFFFD\uFFFDb\uFFFD\uFFFD\uFFFDc\uFFFD\uFFFD\uFFFD\uFFFDd" args=null bak=false
 enc-invalid-utf8.json	startMode=LastFolder startFolder=null hidden=false theme=Dark preset=WindowsTerminal exe="a\uFFFD(b\uFFFDc\uFFFD" args=null bak=false
 enc-raw-nonascii.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe="C:\u005C\uB3C4\uAD6C\u005C\uD130\uBBF8\uB110.exe \uD83D\uDE00" args=null bak=false
+enc-utf16le-lone.json	startMode=LastFolder startFolder=null hidden=false theme=Dark preset=WindowsTerminal exe="a\uFFFDb" args=null bak=false
 enc-utf16le-no-bom.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=true
+enc-utf16le-odd.json	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=true
+enc-utf16le-reversed.json	startMode=LastFolder startFolder=null hidden=false theme=Dark preset=WindowsTerminal exe="a\uFFFD\uFFFDb" args=null bak=false
 enum-startMode-1.json	startMode=Fixed startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=false
 enum-startMode-2.json	startMode=2 startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=false
 enum-startMode-99.json	startMode=99 startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null bak=false

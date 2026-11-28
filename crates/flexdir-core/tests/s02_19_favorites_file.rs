@@ -1,5 +1,9 @@
 //! Spec 02 §19.4 `favorites.json`. Expectations come from `JsonFavoriteStore` itself
-//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/favorites`.
+//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/favorites`; `cs-*` cases
+//! are the inputs of `JsonFavoriteStoreTests`.
+//!
+//! Not applicable here: "save copies the list" (the codec takes a slice and returns bytes),
+//! "no view-state.json is created", the `.tmp` replace, a locked file, a cancelled token.
 use std::fs;
 use std::path::Path;
 
@@ -150,4 +154,23 @@ fn s02_19_4_matches_csharp_output() {
         seen += 1;
     }
     assert_eq!(seen, 3, "golden favorites files");
+}
+
+/// A file Rust wrote (`rust-written/rust.json`, an unpaired surrogate in a path) as the C#
+/// store reads it after a rollback.
+#[test]
+fn s02_19_4_csharp_reads_rust_output() {
+    let dir = Path::new(FIXTURES).join("favorites");
+    let bytes = fs::read(dir.join("rust-written/rust.json")).unwrap();
+    let decoded = decode_favorites(&bytes);
+    let Decoded::Ok(list) = &decoded else {
+        panic!("Rust output read as corrupt")
+    };
+    assert_eq!(
+        encode_favorites(list),
+        bytes,
+        "the file is what Rust writes"
+    );
+    let csharp = fs::read_to_string(dir.join("rust-written.tsv")).unwrap();
+    assert_eq!(format!("rust.json\t{}", dump(&decoded)), csharp.trim_end());
 }

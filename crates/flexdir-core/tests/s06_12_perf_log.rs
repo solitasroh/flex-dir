@@ -1,5 +1,6 @@
 //! Spec 06 §12.1 `perf.log` line. A negative elapsed time (rejected by the C# log) cannot be a
-//! `Duration`.
+//! `Duration`. Not applicable here: "20 concurrent records keep 20 lines" and swallowed write
+//! failures (the executor serializes the appends).
 use std::time::Duration;
 
 use flexdir_core::persist::{perf_line, PerfPoint};

@@ -1,3 +1,25 @@
+cs-CorruptFile_FolderStateReadsAsUnknown.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-CorruptFile_GlobalStateFallsBackToDefault.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWithBothPaneShapes_PrefersThePaneList.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CNew"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+cs-FileWithBothShapes_PrefersTheTabList.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CNew"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-FileWithEmptySort_ReadsAsUnknownInsteadOfThrowing.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWithEmptySort_ReadsAsUnknownInsteadOfThrowing.json	folder	"\u005C\u005C?\u005CC:\u005CTEMP\u005CDOCS"	null
+cs-FileWithOneUnparsableTabPath_KeepsTheOtherTabs.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CGood"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-FileWithOneUnreadablePane_KeepsTheOtherPanes.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CGood"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-FileWithOnlyUnparsableTabPaths_LeavesThePaneUnremembered.json	global	ratio=0.4 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWithOutOfRangePaneCount_IsClampedWithoutLosingTheRest.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CKept"/false/null active=0 cols=320,90,120,140] count=4 row=0.5 tree=true width=220
+cs-FileWithOutOfRangeRowRatio_FallsBackToDefault.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWithOutOfRangeSplitter_FallsBackToDefault.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWithPanes_KeepsTheFoldedOnesOutOfSight.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CShown"/false/null active=0 cols=320,90,120,140;tabs="C:\u005CFolded"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+cs-FileWithoutAnyFolders_LoadsAsOnePane.json	global	ratio=0.4 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWrittenBeforeGrouping_LoadsWithGroupingOff.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+cs-FileWrittenBeforeGrouping_LoadsWithGroupingOff.json	folder	"\u005C\u005C?\u005CC:\u005CTEMP\u005CDOCS"	mode=Tiles sort=Size:desc group=null collapsed=[]
+cs-FileWrittenBeforeSplitting_CarriesEachPaneColumnWidths.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CLeft"/false/null active=0 cols=400,70,200,180;tabs="D:\u005CRight"/false/null active=0 cols=200,60,90,100] count=2 row=0.5 tree=true width=220
+cs-FileWrittenBeforeSplitting_LoadsAsTwoPanes.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CLeft"/false/null active=0 cols=320,90,120,140;tabs="D:\u005CRight"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-FileWrittenBeforeTabs_ReadsEachFolderAsASingleTab.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CTemp"/false/null active=0 cols=320,90,120,140;tabs="D:\u005C"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-FileWrittenBeforeTabs_WithOnlyOneFolder_StillLoadsAsTwoPanes.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CTemp"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-FileWrittenBeforeTheTree_LoadsWithTheTreeShown.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CTemp"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+cs-SaveAfterCorruptFile_Recovers.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
 doc-array.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
 doc-bom-utf16le.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
 doc-bom-utf16le.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
@@ -291,6 +313,12 @@ g-panes-title-number.json	global	ratio=0.5 window=none panes=none count=1 row=0.
 g-panes-title-number.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
 g-panes-title.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/"\uC77C\uAC10","D:\u005Cd"/false/"","E:\u005Ce"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
 g-panes-title.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-0.01.json	global	ratio=0.5 window=none panes=none count=1 row=0.01 tree=true width=300
+g-row-0.01.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-0.99.json	global	ratio=0.5 window=none panes=none count=1 row=0.99 tree=true width=300
+g-row-0.99.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-1.5.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-row-1.5.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
 g-row-half.json	global	ratio=0.5 window=none panes=none count=1 row=0.25 tree=true width=300
 g-row-half.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
 g-row-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=300
@@ -301,6 +329,12 @@ g-row-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=t
 g-row-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
 g-row-zero.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
 g-row-zero.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-0.01.json	global	ratio=0.01 window=none panes=none count=1 row=0.5 tree=true width=300
+g-splitter-0.01.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-0.99.json	global	ratio=0.99 window=none panes=none count=1 row=0.5 tree=true width=300
+g-splitter-0.99.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-1.5.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-1.5.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
 g-splitter-almost-one.json	global	ratio=0.9999999999999999 window=none panes=none count=1 row=0.5 tree=true width=300
 g-splitter-almost-one.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
 g-splitter-bool.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220

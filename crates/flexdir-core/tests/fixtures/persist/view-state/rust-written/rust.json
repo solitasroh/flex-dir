@@ -1,0 +1,151 @@
+{
+  "global": {
+    "splitterRatio": 0.3333333333333333,
+    "window": {
+      "x": -1920.5,
+      "y": 1E-05,
+      "width": 1280,
+      "height": 800.25,
+      "maximized": true
+    },
+    "leftFolder": null,
+    "rightFolder": null,
+    "treeVisible": false,
+    "treeWidth": 120,
+    "leftColumns": null,
+    "rightColumns": null,
+    "leftTabs": null,
+    "rightTabs": null,
+    "panes": [
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "C:\\a",
+              "isPinned": true,
+              "title": "\uC81C\uBAA9 \u0022q\u0022"
+            },
+            {
+              "folder": "\\\\srv\\share",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 1
+        },
+        "columns": {
+          "name": 400,
+          "size": 70.5,
+          "type": 200,
+          "modified": 180
+        }
+      },
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "D:\\",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 0
+        },
+        "columns": null
+      },
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "E:\\x\uFFFD",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 0
+        },
+        "columns": null
+      }
+    ],
+    "paneCount": 2,
+    "rowRatio": 0.75
+  },
+  "folders": {
+    "\\\\?\\C:\\M0\\\uC0AC\uC9C4": {
+      "mode": "Details",
+      "sort": [
+        {
+          "key": "Modified",
+          "descending": true
+        },
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": "Type",
+      "collapsed": [
+        "A\uFFFD",
+        "PNG",
+        "\uC624\uB298"
+      ]
+    },
+    "\\\\?\\C:\\M1\\\uC0AC\uC9C4": {
+      "mode": "List",
+      "sort": [
+        {
+          "key": "Modified",
+          "descending": false
+        },
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": "Type",
+      "collapsed": [
+        "A\uFFFD",
+        "PNG",
+        "\uC624\uB298"
+      ]
+    },
+    "\\\\?\\C:\\M2\\\uC0AC\uC9C4": {
+      "mode": "Tiles",
+      "sort": [
+        {
+          "key": "Modified",
+          "descending": true
+        },
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": "Type",
+      "collapsed": [
+        "A\uFFFD",
+        "PNG",
+        "\uC624\uB298"
+      ]
+    },
+    "\\\\?\\C:\\M3\\\uC0AC\uC9C4": {
+      "mode": "LargeIcons",
+      "sort": [
+        {
+          "key": "Modified",
+          "descending": false
+        },
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": "Type",
+      "collapsed": [
+        "A\uFFFD",
+        "PNG",
+        "\uC624\uB298"
+      ]
+    }
+  }
+}

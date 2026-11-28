@@ -13,6 +13,7 @@
 //   F=crates/flexdir-core/tests/fixtures/persist
 //   $P golden $F/golden
 //   $P read settings $F/settings/cases $F/settings/expected.tsv   (same for the other kinds)
+//   $P read settings $F/settings/rust-written $F/settings/rust-written.tsv   (files Rust wrote)
 using System.Globalization;
 using System.Text;
 using System.Text.Json;

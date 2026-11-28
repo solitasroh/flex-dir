@@ -1,0 +1,10 @@
+{
+  "global": {
+    "splitterRatio": 0.4,
+    "paneCount": 2,
+    "panes": [
+      { "tabs": { "tabs": [ { "folder": "" } ] } },
+      { "tabs": { "tabs": [ { "folder": "C:\\Good" } ] } }
+    ]
+  }
+}
