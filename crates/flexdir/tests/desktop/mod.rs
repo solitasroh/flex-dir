@@ -23,8 +23,9 @@ use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, SetThreadDesktop, DESKTOP_CONTROL_FLAGS, HDESK,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, ResumeThread, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW,
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION,
+    STARTUPINFOW,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -32,8 +33,8 @@ use windows::Win32::UI::Accessibility::{
     TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_InvokePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
-    WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
+    FindWindowExW, FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    PostMessageW, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
 };
 
 /// GENERIC_ALL: the test creates windows' owner process there and reads them.
@@ -183,6 +184,20 @@ impl Process {
         // SAFETY: our own open process handle.
         unsafe { WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT }
     }
+
+    /// The exit code once the process has ended by itself; `None` when it has not within
+    /// `limit`.
+    pub fn wait_exit(&self, limit: Duration) -> Option<u32> {
+        let mut code = 0u32;
+        // SAFETY: our own open process handle and a local out value.
+        unsafe {
+            if WaitForSingleObject(self.handle, limit.as_millis() as u32) == WAIT_TIMEOUT {
+                return None;
+            }
+            GetExitCodeProcess(self.handle, &mut code).ok()?;
+        }
+        Some(code)
+    }
 }
 
 impl Drop for Process {
@@ -216,6 +231,49 @@ impl Window {
             GetWindowThreadProcessId(hwnd, Some(&mut owner));
             (owner == pid).then_some(Window(hwnd.0 as isize))
         }
+    }
+
+    /// A window of class `class` that belongs to process `pid`, hidden ones included.
+    pub fn of_class(pid: u32, class: &str) -> Option<Window> {
+        let class = HSTRING::from(class);
+        let mut after = None;
+        loop {
+            // SAFETY: the class name outlives the calls; the out pointer is a local.
+            unsafe {
+                let hwnd = FindWindowExW(None, after, &class, PCWSTR::null()).ok()?;
+                let mut owner = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut owner));
+                if owner == pid {
+                    return Some(Window(hwnd.0 as isize));
+                }
+                after = Some(hwnd);
+            }
+        }
+    }
+
+    /// The handle's value: the same window has the same one.
+    pub fn id(self) -> isize {
+        self.0
+    }
+
+    /// Left, top, width and height on the screen, in physical pixels.
+    pub fn rect(self) -> (i32, i32, i32, i32) {
+        let mut rect = RECT::default();
+        // SAFETY: a local out structure.
+        unsafe { GetWindowRect(self.hwnd(), &mut rect) }.expect("the window has a rectangle");
+        (
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+        )
+    }
+
+    /// A message with no pointers, put in the window's own queue.
+    pub fn post(self, msg: u32, lparam: isize) {
+        // SAFETY: a posted message with no pointers.
+        unsafe { PostMessageW(Some(self.hwnd()), msg, WPARAM(0), LPARAM(lparam)) }
+            .expect("post a message");
     }
 
     pub fn exists(self) -> bool {

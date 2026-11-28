@@ -20,14 +20,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use flexdir_core::command::Command;
 use flexdir_core::effect::{
-    self, CancelKey, Drive, Effect, Failure, IoReply, IoRequest, Job, Reply, Slot, StoreRead,
+    self, CancelKey, Drive, Effect, Failure, IoReply, IoRequest, Job, Owner, Reply, Slot, StoreRead,
 };
 use flexdir_core::item::{format, Entry, RowTexts, TimeZone, UtcTicks};
 use flexdir_core::location::Location;
 use flexdir_core::msg::{Msg, Target, TimerId};
 use flexdir_core::persist::{
-    decode_favorites, decode_settings, encode_favorites, encode_settings, iso_local,
-    usage_last_day, usage_line, Decoded, FolderView, GlobalViewState, ViewStateDoc,
+    decode_favorites, decode_settings, encode_favorites, encode_settings, iso_local, perf_line,
+    usage_last_day, usage_line, Decoded, FolderView, GlobalViewState, PerfPoint, ViewStateDoc,
 };
 use flexdir_core::sort::{ItemOrder, SortSpec};
 use flexdir_core::state::Pixels;
@@ -245,6 +245,18 @@ impl Exec {
     /// The main window's handle, once it exists.
     pub fn set_owner(&self, hwnd: isize) {
         self.shared.owner.store(hwnd, Ordering::SeqCst);
+    }
+
+    /// A line for `perf.log` about something the host itself timed, stamped now.
+    pub fn record_perf(&self, point: PerfPoint, elapsed: Duration) {
+        let now = utc_now();
+        let at = iso_local(now, LocalZone.offset_minutes_at(now));
+        let key = CancelKey {
+            owner: Owner::Workspace,
+            slot: Slot::Store,
+            gen: 0,
+        };
+        self.run(key, Job::PerfRecord(perf_line(&at, point, elapsed)));
     }
 
     /// Everything that arrived since the last call, in order.
