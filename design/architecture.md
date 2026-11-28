@@ -255,7 +255,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `runtime` | `App` 소유, 받은 편지함(inbox), `dispatch`, panic 잡기, 투영 한 번. `UiAction` 은 창 호스트(`set_host`)가 먼저 받고, 호스트가 돌려준 것만 bridge 로 간다 |
 | `exec` | `Effect` → 실행기 배치 표(`run`), 취소 등록부, 끝 응답 불변식, 결과 우편함, 종료(`shutdown`) |
 | `exec/jobs` | 작업 하나가 스레드 위에서 하는 일: OS 층 호출과 응답의 모양. 스레드·열쇠·우편함을 모른다 |
-| `window` | 창 호스트 `Host`: `PresentWindow`·`HideWindow`·`ApplyPlacement`·`Fatal`·트레이 메뉴를 수행하고, 창 서브클래스가 본 것(가상 키, 테마 변경, 세션 종료, 놓인 자리, 비활성, 최대화 버튼, 마우스 뒤로/앞으로)을 `Msg` 로 바꾼다. 캡션 버튼, 타이틀바 hit test 에 넘길 사각형, 저장된 자리와 픽셀 사이의 변환, 드롭 타깃 |
+| `window` | 창 호스트 `Host`: `PresentWindow`·`HideWindow`·`ApplyPlacement`·트레이 메뉴를 수행하고, 창 서브클래스가 본 것(가상 키, 테마 변경, 세션 종료, 놓인 자리, 비활성, 최대화 버튼, 마우스 뒤로/앞으로)을 `Msg` 로 바꾼다. 캡션 버튼, 타이틀바 hit test 에 넘길 사각형, 저장된 자리와 픽셀 사이의 변환, 드롭 타깃 |
 | `menu` | 코어의 메뉴 행 → Win32 팝업 메뉴(행의 그림은 `MIIM_BITMAP`)와 그 모달 루프 |
 | `panics` | panic 을 문구와 시작 줄로 바꾸기 (reducer step 과 실행기 작업 둘이 쓴다) |
 | `bridge/{mod,sync,input,panel,tabdrag,images,icons}` | 투영 → Slint 속성·작은 `VecModel`(`sync`), Slint 콜백 → `Msg`(`input`), 설정 패널의 줄 나누기(`panel`), 탭 끌기 중의 화면 쪽 상태(`tabdrag`), 픽셀 → `slint::Image`(`images`), 툴바 버튼의 선 아이콘과 이름(`icons`). 창 호스트가 붙는 자리: 메뉴·끌어내기·캡션 버튼 호스트 |
@@ -1088,7 +1088,7 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 | 업데이트를 적용하는 길 (정해 두지 않았다) | 업데이터를 "종료를 기다렸다 적용"으로 띄우고 `Command::Quit` 으로 평소 종료 순서(4.5)를 탄다 | Velopack 의 것은 곧바로 `exit(0)` 이라 상태 저장과 트레이 아이콘 해제를 건너뛴다 |
 | 창이 페인을 놓는 방식 (정해 두지 않았다) | 창에 페인 자리 넷(`pane0`‥`pane3`)이 고정으로 있고, 페인이 차지한 자리만 보인다 | 분할은 넷까지다. 자리마다 속성 묶음(`PaneData`)과 작은 모델을 따로 두어 한 페인의 변화가 다른 페인을 다시 그리지 않는다 |
 | `.slint` 콜백은 루트로 넘긴다 | 화면의 콜백은 전역 `Wire` 하나에 모이고 bridge 가 거기에 붙는다 | 페인·탭·칸처럼 깊은 요소가 콜백을 층마다 넘기지 않는다. 페인은 자리 번호(0‥3)로 가리킨다 |
-| `UiAction` 은 bridge 가 수행 | 창에 관한 것(`PresentWindow`·`HideWindow`·`ApplyPlacement`·`Fatal`·트레이 메뉴)은 `window::Host` 가 먼저 받아 수행한다 | 그것들은 OS 창의 일이라 `HWND` 가 필요하다. 창 없는 시험에서는 호스트가 없고 bridge 가 보이기·숨기기만 한다 |
+| `UiAction` 은 bridge 가 수행 | 창에 관한 것(`PresentWindow`·`HideWindow`·`ApplyPlacement`·트레이 메뉴)은 `window::Host` 가 먼저 받아 수행한다 | 그것들은 OS 창의 일이라 `HWND` 가 필요하다. 창 없는 시험에서는 호스트가 없고 bridge 가 보이기·숨기기만 한다 |
 | 타이틀바의 누르는 자리는 상수 | 화면이 누르는 요소의 실제 사각형을 `out property`(`title-controls`, `max-button`)로 내고 hit test 가 그것을 쓴다 | 앱 이름의 폭은 글꼴에 달려 있다 |
 | 설정 패널의 절은 모두 제목이 있다 | 제목 없는 절을 여는 `PanelRow::Rule`·`SettingRowView::Rule` | C# 화면의 마지막 절(숨김·시스템 파일)은 구분선만 있다 |
 

@@ -152,7 +152,8 @@ UI 스레드에서, 낡지 않았을 때만: (`PaneViewModel.cs:2417-2450`)
 - 낡은 열거는 예외 없이 조용히 끝난다(취소 예외도 아니다). 호출자가 넘긴 취소 토큰으로 직접 취소한 경우만 취소 예외가 밖으로 나간다. (`EnumerationSession.cs:119-127`)
 - 예: 300개 폴더를 느리게 읽는 중에 2개짜리 폴더를 열면, 결과는 2개짜리 폴더의 목록·경로·`Idle`·`항목 2개` 이고 300개 폴더의 항목은 섞이지 않는다. (`PaneViewModelTests.cs:182-197`)
 - 낡은 감시가 변경을 다시 읽는 중에 폴더가 바뀌어도, 그 결과는 새 목록에 붙지 않는다(4.3). (`tests/FlexDir.App.Tests/ViewModels/PaneWatcherTests.cs:321-361`)
-- **비동기 명령은 실행 중에 같은 명령을 다시 받지 않는다.** 명령 프레임워크 기본값(동시 실행 불허)을 바꾸는 설정이 없으므로, 앞선 실행이 끝날 때까지 그 명령의 "실행 가능" 이 거짓이다. 예: 느린 폴더로 뒤로 가는 중에 `Alt+←` 를 다시 눌러도 무시된다. 서로 다른 명령(항목 실행과 뒤로)은 동시에 돌 수 있고, 그때는 세대 번호로 나중 것이 이긴다. (CommunityToolkit.Mvvm 8.4.2 의 `AsyncRelayCommand` 기본 동작 — `src/FlexDir.App/FlexDir.App.csproj:11`, 코드에서 추론했고 재현하지 않았다)
+- **비동기 명령은 실행 중에 같은 명령을 다시 받지 않는다.** 명령 프레임워크 기본값(동시 실행 불허)을 바꾸는 설정이 없으므로, 앞선 실행이 끝날 때까지 그 명령의 "실행 가능" 이 거짓이다. 예: 느린 폴더로 뒤로 가는 중에 `Alt+←` 를 다시 눌러도 무시된다. 서로 다른 명령(항목 실행과 뒤로)은 동시에 돌 수 있고, 그때는 세대 번호로 나중 것이 이긴다. (CommunityToolkit.Mvvm 8.4.2 의 `AsyncRelayCommand` — `src/FlexDir.App/FlexDir.App.csproj:11`)
+  - 이 막기는 **"실행 가능" 을 먼저 묻는 길에만** 걸린다. `AsyncRelayCommand` 는 `CanExecute` 가 실행 중이면 거짓을 답할 뿐이고, `Execute` 자체에는 막는 검사가 없다. 키 바인딩과 버튼은 WPF 가 먼저 묻으므로 막힌다. 코드가 묻지 않고 곧바로 실행하는 셋 — 더블클릭·Enter 로 항목 실행(`ListInput.cs:569`), 컨텍스트 메뉴 요청(`ListInput.cs:308`), 이름변경 확정(`RenameEditor.cs:226`) — 은 실행 중에도 다시 돈다.
 - 한 페인의 조작(삭제 등)이 매달려 있어도 다른 페인은 정상적으로 폴더를 연다. "작업 중" 잠금이 없다. (`tests/FlexDir.App.Tests/ViewModels/FileOperationCommandsTests.cs:664-690`)
 
 ### 2.9 뷰 상태 저장과 복원
