@@ -158,15 +158,16 @@ fn make_tab(app: &mut App, pane: PaneId, folder: Option<Location>, out: &mut Out
     tab.nav.pending = folder;
     if let Some(pane) = app.ws.panes.iter().find(|p| p.id == pane) {
         tools::detect(&mut tab, &pane.terminal, out);
-        take_area(&mut tab, pane);
     }
     tab
 }
 
-/// The item area is the pane's: a tab that comes into a pane draws in the size the pane's
-/// tab in front has, from the top. The screen reports a size only when it changes.
-fn take_area(tab: &mut Tab, pane: &Pane) {
-    tab.inter.viewport.size = pane.active_tab().inter.viewport.size;
+/// Puts `tab` in front. The item area is the pane's, and the screen reports its size only
+/// when that changes: the tab that comes draws in the size the tab it replaces had.
+fn bring_front(pane: &mut Pane, tab: TabId) {
+    let size = pane.active_tab().inter.viewport.size;
+    pane.active = tab;
+    pane.active_tab_mut().inter.viewport.size = size;
 }
 
 /// Spec 04 §6.5. The screen changes at once; the tab that leaves lets its watch go, and the
@@ -183,7 +184,7 @@ pub(crate) fn switch_to(app: &mut App, pane: PaneId, tab: TabId, out: &mut Out) 
         return;
     }
     let released = leave(pane.active_tab_mut(), out);
-    pane.active = tab;
+    bring_front(pane, tab);
     if visible {
         nav::open_after(pane.active_tab_mut(), released, out);
     }
@@ -263,7 +264,7 @@ fn close(app: &mut App, pane_id: PaneId, tab: TabId, out: &mut Out) -> Option<Ca
     let was_active = pane.active == tab;
     if was_active {
         let neighbour = if at > 0 { at - 1 } else { 1 };
-        pane.active = pane.tabs[neighbour].id;
+        bring_front(pane, pane.tabs[neighbour].id);
     }
     let mut closed = pane.tabs.remove(at);
     let folder = closed.nav.folder.take().or(closed.nav.pending.take());
@@ -338,14 +339,13 @@ pub(crate) fn send(app: &mut App, tab: TabId, to: PaneId, out: &mut Out) -> Opti
     let released = leave(&mut from.tabs[at], out);
     if from.active == tab {
         let neighbour = if at > 0 { at - 1 } else { 1 };
-        from.active = from.tabs[neighbour].id;
+        bring_front(from, from.tabs[neighbour].id);
         if from_visible {
             nav::open_after(from.active_tab_mut(), released, out);
         }
     }
-    let mut moved = from.tabs.remove(at);
+    let moved = from.tabs.remove(at);
     let into = pane_mut(&mut app.ws, to)?;
-    take_area(&mut moved, into);
     let place = right_of(into, into.active);
     insert_and_show(app, to, place, moved, out);
     released
