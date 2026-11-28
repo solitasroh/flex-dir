@@ -113,6 +113,13 @@ pub fn cmp_ignore_case(a: &[u16], b: &[u16]) -> Ordering {
     code_points(mapped(a, FOLD)).cmp(code_points(mapped(b, FOLD)))
 }
 
+/// Hashes consistently with `cmp_ignore_case` equality.
+pub(crate) fn hash_ignore_case<H: Hasher>(units: &[u16], state: &mut H) {
+    for u in mapped(units, FOLD) {
+        u.hash(state);
+    }
+}
+
 /// A file name plus its `OrdinalIgnoreCase` key, computed once when the entry is built.
 /// Equality and hashing are case-insensitive (selection, merge, history all need that).
 #[derive(Clone, Debug)]
