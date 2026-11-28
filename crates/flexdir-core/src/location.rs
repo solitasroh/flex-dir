@@ -82,8 +82,14 @@ fn is_white_space(u: u16) -> bool {
 }
 
 fn trim(s: &[u16]) -> &[u16] {
-    let start = s.iter().position(|&u| !is_white_space(u)).unwrap_or(s.len());
-    let end = s.iter().rposition(|&u| !is_white_space(u)).map_or(start, |i| i + 1);
+    let start = s
+        .iter()
+        .position(|&u| !is_white_space(u))
+        .unwrap_or(s.len());
+    let end = s
+        .iter()
+        .rposition(|&u| !is_white_space(u))
+        .map_or(start, |i| i + 1);
     &s[start..end]
 }
 
@@ -160,7 +166,10 @@ impl Location {
         } else {
             (false, raw)
         };
-        let body: Vec<u16> = body.iter().map(|&u| if u == SLASH { BACKSLASH } else { u }).collect();
+        let body: Vec<u16> = body
+            .iter()
+            .map(|&u| if u == SLASH { BACKSLASH } else { u })
+            .collect();
         if unc {
             Self::parse_unc(&body)
         } else {
@@ -180,7 +189,10 @@ impl Location {
         let mut prefix = EXTENDED.to_vec();
         prefix.extend_from_slice(&body[..3]);
         let value = joined(&prefix, &resolve(&body[3..], 0));
-        Ok(Location { kind: Kind::Local, value: WStr::from(value) })
+        Ok(Location {
+            kind: Kind::Local,
+            value: WStr::from(value),
+        })
     }
 
     fn parse_unc(body: &[u16]) -> Result<Location, ParseError> {
@@ -189,7 +201,10 @@ impl Location {
             return Err(ParseError::NetworkPathIncomplete);
         }
         classify(&joined(&[], &parts))?;
-        Ok(Location { kind: Kind::Unc, value: WStr::from(joined(&UNC_PREFIX, &parts)) })
+        Ok(Location {
+            kind: Kind::Unc,
+            value: WStr::from(joined(&UNC_PREFIX, &parts)),
+        })
     }
 
     /// `server\share\…` after `\\?\UNC\`. Only meaningful for `Kind::Unc`.
@@ -198,7 +213,10 @@ impl Location {
     }
 
     fn with_value(&self, value: Vec<u16>) -> Location {
-        Location { kind: self.kind, value: WStr::from(value) }
+        Location {
+            kind: self.kind,
+            value: WStr::from(value),
+        }
     }
 
     /// The form the address bar shows and accepts back: `C:\a`, `\\server\share`.
@@ -220,7 +238,10 @@ impl Location {
         if units.last() == Some(&BACKSLASH) || self.is_server() {
             return shown;
         }
-        let start = units.iter().rposition(|&u| u == BACKSLASH).map_or(0, |i| i + 1);
+        let start = units
+            .iter()
+            .rposition(|&u| u == BACKSLASH)
+            .map_or(0, |i| i + 1);
         WStr::from_units(&units[start..])
     }
 
@@ -250,7 +271,10 @@ impl Location {
             return None;
         }
         let rest = self.unc_rest();
-        let end = rest.iter().position(|&u| u == BACKSLASH).unwrap_or(rest.len());
+        let end = rest
+            .iter()
+            .position(|&u| u == BACKSLASH)
+            .unwrap_or(rest.len());
         Some(self.with_value([&UNC_PREFIX[..], &rest[..end]].concat()))
     }
 
@@ -302,8 +326,15 @@ impl Location {
         while let Some(l) = at {
             let name = l.name();
             let label = name.units();
-            let end = label.iter().rposition(|&u| u != BACKSLASH).map_or(0, |i| i + 1);
-            cells.push(Segment { label: WStr::from_units(&label[..end]), path: l.display(), is_first: false });
+            let end = label
+                .iter()
+                .rposition(|&u| u != BACKSLASH)
+                .map_or(0, |i| i + 1);
+            cells.push(Segment {
+                label: WStr::from_units(&label[..end]),
+                path: l.display(),
+                is_first: false,
+            });
             at = l.parent();
         }
         cells.reverse();
@@ -321,7 +352,8 @@ impl Location {
 impl PartialEq for Location {
     /// Same kind and case-insensitive equal value (spec 01 §1.10).
     fn eq(&self, other: &Self) -> bool {
-        self.kind == other.kind && cmp_ignore_case(self.value.units(), other.value.units()) == Ordering::Equal
+        self.kind == other.kind
+            && cmp_ignore_case(self.value.units(), other.value.units()) == Ordering::Equal
     }
 }
 impl Eq for Location {}

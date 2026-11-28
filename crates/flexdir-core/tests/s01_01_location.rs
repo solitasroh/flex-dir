@@ -28,6 +28,7 @@ fn hash_of(l: &Location) -> u64 {
 }
 
 /// §1.6 accepted, plus §1.2-§1.3 rows the spec derives from code. (input, Value, DisplayPath)
+#[rustfmt::skip]
 const ACCEPTED: &[(&str, &str, &str)] = &[
     (r"//server/share", r"\\?\UNC\server\share", r"\\server\share"),
     (r"C:\a", r"\\?\C:\a", r"C:\a"),
@@ -61,14 +62,27 @@ fn s01_1_6_accepted_inputs() {
     for &(input, value, shown) in ACCEPTED {
         let l = loc(input);
         assert_eq!(display(&l), shown, "display of {input:?}");
-        assert_eq!(l.folder_key().units(), upper(&w(value)).as_slice(), "value of {input:?}");
-        assert_eq!(l.is_network(), value.starts_with(r"\\?\UNC\"), "is_network of {input:?}");
-        assert_eq!(loc(shown), l, "display of {input:?} parses back to the same location");
+        assert_eq!(
+            l.folder_key().units(),
+            upper(&w(value)).as_slice(),
+            "value of {input:?}"
+        );
+        assert_eq!(
+            l.is_network(),
+            value.starts_with(r"\\?\UNC\"),
+            "is_network of {input:?}"
+        );
+        assert_eq!(
+            loc(shown),
+            l,
+            "display of {input:?} parses back to the same location"
+        );
     }
 }
 
 /// §1.6 rejected, plus §1.3-§1.4 rows the spec derives from code. The `null` input has no
 /// Rust counterpart.
+#[rustfmt::skip]
 const REJECTED: &[(&str, ParseError)] = &[
     (r"C:\a\b:stream", ParseError::AlternateDataStream),
     (r"\\server\sh|are", ParseError::InvalidCharacter),
@@ -106,18 +120,33 @@ const SAMPLES: &str = include_str!("data/casemap_samples.txt");
 /// §1.3 step 2 trims what .NET `char.IsWhiteSpace` calls white space; the dump lists that set.
 #[test]
 fn s01_1_3_trims_dotnet_white_space() {
-    let line = SAMPLES.lines().find(|l| l.starts_with("W ")).expect("W line");
-    let white: Vec<u16> = line[2..].split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+    let line = SAMPLES
+        .lines()
+        .find(|l| l.starts_with("W "))
+        .expect("W line");
+    let white: Vec<u16> = line[2..]
+        .split(' ')
+        .map(|h| u16::from_str_radix(h, 16).unwrap())
+        .collect();
     for u in 0..=u16::MAX {
         let mut input = vec![u];
         input.extend(w(r"C:\a"));
-        assert_eq!(Location::parse(&input).is_ok(), white.contains(&u), "leading U+{u:04X}");
+        assert_eq!(
+            Location::parse(&input).is_ok(),
+            white.contains(&u),
+            "leading U+{u:04X}"
+        );
         let only = Location::parse(&[u]).err();
-        assert_eq!(only == Some(ParseError::Empty), white.contains(&u), "only U+{u:04X}");
+        assert_eq!(
+            only == Some(ParseError::Empty),
+            white.contains(&u),
+            "only U+{u:04X}"
+        );
     }
 }
 
 /// §1.7 (input, IsNetworkServer, Server, Name)
+#[rustfmt::skip]
 const DERIVED: &[(&str, bool, Option<&str>, &str)] = &[
     (r"\\server", true, Some(r"\\server"), r"\\server"),
     (r"\\10.10.10.23", true, Some(r"\\10.10.10.23"), r"\\10.10.10.23"),
@@ -136,12 +165,17 @@ fn s01_1_7_derived_properties() {
     for &(input, is_server, server, name) in DERIVED {
         let l = loc(input);
         assert_eq!(l.is_server(), is_server, "is_server of {input:?}");
-        assert_eq!(l.server().as_ref().map(display).as_deref(), server, "server of {input:?}");
+        assert_eq!(
+            l.server().as_ref().map(display).as_deref(),
+            server,
+            "server of {input:?}"
+        );
         assert_eq!(l.name().to_display(), name, "name of {input:?}");
     }
 }
 
 /// §1.8 (location, parent)
+#[rustfmt::skip]
 const PARENTS: &[(&str, Option<&str>)] = &[
     (r"C:\", None),
     (r"C:\Temp", Some(r"\\?\C:\")),
@@ -158,12 +192,17 @@ fn s01_1_8_parent() {
         let got = loc(input).parent();
         assert_eq!(got, parent.map(loc), "parent of {input:?}");
         if let (Some(got), Some(parent)) = (&got, parent) {
-            assert_eq!(got.folder_key(), loc(parent).folder_key(), "parent value of {input:?}");
+            assert_eq!(
+                got.folder_key(),
+                loc(parent).folder_key(),
+                "parent value of {input:?}"
+            );
         }
     }
 }
 
 /// §1.9 (parent, typed name, Value or reason). The `null` name has no Rust counterpart.
+#[rustfmt::skip]
 const CHILDREN: &[(&str, &str, Result<&str, ChildNameError>)] = &[
     (r"C:\Temp", "x", Ok(r"\\?\C:\Temp\x")),
     (r"C:\", "x", Ok(r"\\?\C:\x")),
@@ -194,9 +233,16 @@ fn s01_1_9_child_of_typed_name() {
         match expected {
             Ok(value) => {
                 let child = got.unwrap_or_else(|e| panic!("{parent:?} + {name:?}: {e:?}"));
-                assert_eq!(child.folder_key().units(), upper(&w(value)).as_slice(), "{parent:?} + {name:?}");
+                assert_eq!(
+                    child.folder_key().units(),
+                    upper(&w(value)).as_slice(),
+                    "{parent:?} + {name:?}"
+                );
                 let shown = display(&child);
-                assert!(shown.ends_with(name), "{parent:?} + {name:?} shows {shown:?}");
+                assert!(
+                    shown.ends_with(name),
+                    "{parent:?} + {name:?} shows {shown:?}"
+                );
             }
             Err(reason) => assert_eq!(got.err(), Some(reason), "{parent:?} + {name:?}"),
         }
@@ -208,13 +254,19 @@ fn s01_1_9_child_of_typed_name() {
 fn s01_1_9_child_of_listing() {
     let temp = loc(r"C:\Temp");
     for bad in ["a:b", "a*b"] {
-        assert!(temp.child_of_listing(&Name::new(WStr::from(bad))).is_none(), "{bad:?}");
+        assert!(
+            temp.child_of_listing(&Name::new(WStr::from(bad))).is_none(),
+            "{bad:?}"
+        );
     }
-    let ok = temp.child_of_listing(&Name::new(WStr::from("b.txt"))).expect("b.txt");
+    let ok = temp
+        .child_of_listing(&Name::new(WStr::from("b.txt")))
+        .expect("b.txt");
     assert_eq!(display(&ok), r"C:\Temp\b.txt");
 }
 
 /// §1.10 (a, b, equal)
+#[rustfmt::skip]
 const EQUALITY: &[(&str, &str, bool)] = &[
     (r"\\?\C:\Temp", r"\\?\c:\temp", true),
     (r"\\Server\Share\A", r"\\server\share\a", true),

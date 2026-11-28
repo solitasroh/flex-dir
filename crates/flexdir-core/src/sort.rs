@@ -33,7 +33,10 @@ impl SortSpec {
         }
     }
     pub fn name_ascending() -> SortSpec {
-        SortSpec(vec![Criterion { key: SortKey::Name, descending: false }])
+        SortSpec(vec![Criterion {
+            key: SortKey::Name,
+            descending: false,
+        }])
     }
     pub fn primary(&self) -> Criterion {
         self.0[0]
@@ -48,7 +51,9 @@ fn is_digit(u: u16) -> bool {
 }
 
 fn run_len(s: &[u16], digits: bool) -> usize {
-    s.iter().position(|&u| is_digit(u) != digits).unwrap_or(s.len())
+    s.iter()
+        .position(|&u| is_digit(u) != digits)
+        .unwrap_or(s.len())
 }
 
 fn without_leading_zeros(digits: &[u16]) -> &[u16] {
@@ -68,7 +73,10 @@ pub fn natural_cmp(a: &Name, b: &Name) -> Ordering {
         let digits = is_digit(ar[i]) && is_digit(br[j]);
         let (x, y) = (run_len(&ar[i..], digits), run_len(&br[j..], digits));
         let ord = if digits {
-            let (xv, yv) = (without_leading_zeros(&ar[i..i + x]), without_leading_zeros(&br[j..j + y]));
+            let (xv, yv) = (
+                without_leading_zeros(&ar[i..i + x]),
+                without_leading_zeros(&br[j..j + y]),
+            );
             let ord = xv.len().cmp(&yv.len()).then_with(|| xv.cmp(yv));
             if ord == Ordering::Equal && zero_padding == Ordering::Equal {
                 zero_padding = x.cmp(&y);
@@ -99,7 +107,11 @@ pub struct ItemOrder {
 impl ItemOrder {
     pub fn cmp(&self, a: &Entry, b: &Entry) -> Ordering {
         if self.folders_first && a.is_dir() != b.is_dir() {
-            return if a.is_dir() { Ordering::Less } else { Ordering::Greater };
+            return if a.is_dir() {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
         }
         let size = |e: &Entry| if e.is_dir() { 0 } else { e.size };
         for c in self.sort.criteria() {

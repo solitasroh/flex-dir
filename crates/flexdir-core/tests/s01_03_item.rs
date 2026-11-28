@@ -10,7 +10,11 @@ fn w(s: &str) -> Vec<u16> {
 
 fn texts() -> RowTexts {
     let empty: Arc<str> = Arc::from("");
-    RowTexts { size: empty.clone(), modified: empty.clone(), type_name: empty }
+    RowTexts {
+        size: empty.clone(),
+        modified: empty.clone(),
+        type_name: empty,
+    }
 }
 
 fn entry(name: &str, flags: Flags) -> Entry {
@@ -18,6 +22,7 @@ fn entry(name: &str, flags: Flags) -> Entry {
 }
 
 /// §3.1 (name, directory, Extension, NameWithoutExtension)
+#[rustfmt::skip]
 const EXTENSIONS: &[(&str, bool, &str, &str)] = &[
     (".bashrc", false, "", ".bashrc"),
     ("report.tar.gz", false, "gz", "report.tar"),
@@ -31,16 +36,25 @@ const EXTENSIONS: &[(&str, bool, &str, &str)] = &[
 #[test]
 fn s01_3_1_extension() {
     for &(name, dir, ext, stem) in EXTENSIONS {
-        let flags = if dir { Flags::DIRECTORY } else { Flags::default() };
+        let flags = if dir {
+            Flags::DIRECTORY
+        } else {
+            Flags::default()
+        };
         let e = entry(name, flags);
         assert_eq!(e.ext.raw().to_display(), ext, "extension of {name:?}");
         assert_eq!(e.name.raw().to_display(), name, "name of {name:?} kept");
         assert_eq!(e.is_dir(), dir, "is_dir of {name:?}");
-        assert_eq!(name_without_extension(&w(name), dir), w(stem).as_slice(), "stem of {name:?}");
+        assert_eq!(
+            name_without_extension(&w(name), dir),
+            w(stem).as_slice(),
+            "stem of {name:?}"
+        );
     }
 }
 
 /// §3.1 IsContentAccessRisky (flags, risky)
+#[rustfmt::skip]
 const RISKY: &[(Flags, bool)] = &[
     (Flags::OFFLINE, true),
     (Flags::CLOUD, true),
@@ -57,6 +71,7 @@ fn s01_3_1_content_access_risky() {
 }
 
 /// §3.3 (Win32 attributes, flags)
+#[rustfmt::skip]
 const ATTRIBUTES: &[(u32, Flags)] = &[
     (0x0000_0002, Flags::HIDDEN),
     (0x0000_0004, Flags::SYSTEM),

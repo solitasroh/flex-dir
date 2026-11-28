@@ -8,8 +8,8 @@
 //!   `view::project(&App) -> AppView`  -> Slint properties / small VecModels
 #![forbid(unsafe_code)]
 
-pub mod text;
-pub mod location;
 pub mod item;
-pub mod sort;
+pub mod location;
 pub mod policy;
+pub mod sort;
+pub mod text;

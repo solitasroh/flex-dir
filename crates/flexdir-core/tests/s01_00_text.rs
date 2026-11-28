@@ -16,6 +16,7 @@ fn hash_of(n: &Name) -> u64 {
 }
 
 /// (a, b, cmp_ignore_case(a, b), cmp_ordinal(a, b))
+#[rustfmt::skip]
 const CASES: &[(&str, &str, Ordering, Ordering)] = &[
     // Folds to upper case: `a` becomes 0x41 and sorts before `_` (0x5F).
     ("atmp", "_tmp", Less, Greater),
@@ -33,8 +34,16 @@ const CASES: &[(&str, &str, Ordering, Ordering)] = &[
 #[test]
 fn s01_0_1_ignore_case_and_ordinal() {
     for &(a, b, ignore_case, ordinal) in CASES {
-        assert_eq!(cmp_ignore_case(&w(a), &w(b)), ignore_case, "ignore case {a:?} vs {b:?}");
-        assert_eq!(cmp_ignore_case(&w(b), &w(a)), ignore_case.reverse(), "ignore case {b:?} vs {a:?}");
+        assert_eq!(
+            cmp_ignore_case(&w(a), &w(b)),
+            ignore_case,
+            "ignore case {a:?} vs {b:?}"
+        );
+        assert_eq!(
+            cmp_ignore_case(&w(b), &w(a)),
+            ignore_case.reverse(),
+            "ignore case {b:?} vs {a:?}"
+        );
         assert_eq!(cmp_ordinal(&w(a), &w(b)), ordinal, "ordinal {a:?} vs {b:?}");
     }
 }
@@ -45,7 +54,11 @@ fn s01_0_1_name_equality_and_hash_ignore_case() {
     let b = Name::new(WStr::from("read.me"));
     assert_eq!(a, b);
     assert_eq!(hash_of(&a), hash_of(&b));
-    assert_eq!(a.raw().units(), w("Read.ME").as_slice(), "raw spelling kept");
+    assert_eq!(
+        a.raw().units(),
+        w("Read.ME").as_slice(),
+        "raw spelling kept"
+    );
     assert_ne!(Name::new(WStr::from("a")), Name::new(WStr::from("b")));
 }
 
@@ -59,7 +72,10 @@ fn s01_0_1_unpaired_surrogates_survive() {
 }
 
 fn units(field: &str) -> Vec<u16> {
-    field.split('.').map(|h| u16::from_str_radix(h, 16).unwrap()).collect()
+    field
+        .split('.')
+        .map(|h| u16::from_str_radix(h, 16).unwrap())
+        .collect()
 }
 
 const SAMPLES: &str = include_str!("data/casemap_samples.txt");
@@ -89,8 +105,15 @@ fn s01_0_1_ignore_case_matches_dotnet_samples() {
             "1" => Greater,
             other => panic!("bad sign {other}"),
         };
-        assert_eq!(cmp_ignore_case(&a, &b), expected, "OrdinalIgnoreCase {line}");
-        let (na, nb) = (Name::new(WStr::from_units(&a)), Name::new(WStr::from_units(&b)));
+        assert_eq!(
+            cmp_ignore_case(&a, &b),
+            expected,
+            "OrdinalIgnoreCase {line}"
+        );
+        let (na, nb) = (
+            Name::new(WStr::from_units(&a)),
+            Name::new(WStr::from_units(&b)),
+        );
         assert_eq!(na == nb, expected == Equal, "Name equality {line}");
         if expected == Equal {
             assert_eq!(hash_of(&na), hash_of(&nb), "Name hash {line}");

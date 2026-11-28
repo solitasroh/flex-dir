@@ -13,6 +13,7 @@ fn loc(s: &str) -> Location {
 type Cell = (&'static str, &'static str, bool);
 
 /// (location, cells)
+#[rustfmt::skip]
 const CASES: &[(&str, &[Cell])] = &[
     (
         r"C:\Projects\flex-dir",
@@ -33,11 +34,17 @@ fn s01_2_segments() {
             .into_iter()
             .map(|s| (s.label.to_display(), s.path.to_display(), s.is_first))
             .collect();
-        let expected: Vec<(String, String, bool)> =
-            expected.iter().map(|&(n, p, f)| (n.to_string(), p.to_string(), f)).collect();
+        let expected: Vec<(String, String, bool)> = expected
+            .iter()
+            .map(|&(n, p, f)| (n.to_string(), p.to_string(), f))
+            .collect();
         assert_eq!(got, expected, "segments of {input:?}");
         for (_, path, _) in &got {
-            assert_eq!(loc(path).display().to_display(), *path, "{path:?} parses back");
+            assert_eq!(
+                loc(path).display().to_display(),
+                *path,
+                "{path:?} parses back"
+            );
         }
     }
 }

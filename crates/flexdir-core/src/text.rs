@@ -86,7 +86,11 @@ impl Iterator for Mapped<'_> {
 }
 
 fn mapped<'a>(units: &'a [u16], table: &'static [(u32, u32, i32)]) -> Mapped<'a> {
-    Mapped { units, table, pending_low: None }
+    Mapped {
+        units,
+        table,
+        pending_low: None,
+    }
 }
 
 /// .NET `string.ToUpperInvariant`. Folder keys in `view-state.json` and group labels use it.
@@ -104,7 +108,8 @@ pub fn cmp_ordinal(a: &[u16], b: &[u16]) -> Ordering {
 }
 
 fn code_points(units: impl Iterator<Item = u16>) -> impl Iterator<Item = u32> {
-    char::decode_utf16(units).map(|r| r.map_or_else(|e| u32::from(e.unpaired_surrogate()), u32::from))
+    char::decode_utf16(units)
+        .map(|r| r.map_or_else(|e| u32::from(e.unpaired_surrogate()), u32::from))
 }
 
 /// Code point order, a lone surrogate standing for itself. Differs from code unit order only

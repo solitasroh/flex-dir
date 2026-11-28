@@ -68,9 +68,22 @@ pub struct Entry {
 
 impl Entry {
     /// The extension is always derived from the name, so a rename recomputes it.
-    pub fn new(name: WStr, size: i64, modified: Option<UtcTicks>, flags: Flags, texts: RowTexts) -> Entry {
+    pub fn new(
+        name: WStr,
+        size: i64,
+        modified: Option<UtcTicks>,
+        flags: Flags,
+        texts: RowTexts,
+    ) -> Entry {
         let ext = Name::new(extension(name.units(), flags.contains(Flags::DIRECTORY)));
-        Entry { name: Name::new(name), size, modified, flags, ext, texts }
+        Entry {
+            name: Name::new(name),
+            size,
+            modified,
+            flags,
+            ext,
+            texts,
+        }
     }
     pub fn is_dir(&self) -> bool {
         self.flags.contains(Flags::DIRECTORY)
@@ -88,12 +101,15 @@ fn extension_dot(name: &[u16], is_dir: bool) -> Option<usize> {
     if is_dir {
         return None;
     }
-    name.iter().rposition(|&u| u == u16::from(b'.')).filter(|&dot| dot > 0)
+    name.iter()
+        .rposition(|&u| u == u16::from(b'.'))
+        .filter(|&dot| dot > 0)
 }
 
 /// Spec 01 §3.1 `Extension`: lowercased (.NET `ToLowerInvariant`), no dot.
 fn extension(name: &[u16], is_dir: bool) -> WStr {
-    extension_dot(name, is_dir).map_or_else(WStr::default, |dot| WStr::from(lower(&name[dot + 1..])))
+    extension_dot(name, is_dir)
+        .map_or_else(WStr::default, |dot| WStr::from(lower(&name[dot + 1..])))
 }
 
 /// Spec 01 §3.1 `NameWithoutExtension`; the rename editor preselects this (spec 03 §12).

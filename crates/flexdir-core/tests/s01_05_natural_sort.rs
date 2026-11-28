@@ -9,6 +9,7 @@ fn name(s: &str) -> Name {
 }
 
 /// (smaller, larger, the rule the row pins)
+#[rustfmt::skip]
 const PAIRS: &[(&str, &str, &str)] = &[
     ("file2", "file10", "digit runs by value"),
     ("a1b", "a10b", "a digit run in the middle too"),
@@ -30,12 +31,21 @@ const PAIRS: &[(&str, &str, &str)] = &[
 #[test]
 fn s01_5_pairs_both_directions() {
     for &(small, large, rule) in PAIRS {
-        assert_eq!(natural_cmp(&name(small), &name(large)), Less, "{small:?} < {large:?}: {rule}");
-        assert_eq!(natural_cmp(&name(large), &name(small)), Greater, "{large:?} > {small:?}: {rule}");
+        assert_eq!(
+            natural_cmp(&name(small), &name(large)),
+            Less,
+            "{small:?} < {large:?}: {rule}"
+        );
+        assert_eq!(
+            natural_cmp(&name(large), &name(small)),
+            Greater,
+            "{large:?} > {small:?}: {rule}"
+        );
     }
 }
 
 /// (input, sorted)
+#[rustfmt::skip]
 const SORTS: &[(&[&str], &[&str])] = &[
     (&["file10", "file1", "file20", "file3", "file2"], &["file1", "file2", "file3", "file10", "file20"]),
     (&["readme", "README", "ReadMe"], &["README", "ReadMe", "readme"]),

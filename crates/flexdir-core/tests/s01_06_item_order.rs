@@ -22,8 +22,16 @@ const fn dir(name: &'static str, size: i64) -> Item {
 
 fn entry(&(name, is_dir, size, hours): &Item) -> Arc<Entry> {
     let empty: Arc<str> = Arc::from("");
-    let texts = RowTexts { size: empty.clone(), modified: empty.clone(), type_name: empty };
-    let flags = if is_dir { Flags::DIRECTORY } else { Flags::NONE };
+    let texts = RowTexts {
+        size: empty.clone(),
+        modified: empty.clone(),
+        type_name: empty,
+    };
+    let flags = if is_dir {
+        Flags::DIRECTORY
+    } else {
+        Flags::NONE
+    };
     let modified = hours.map(|h| UtcTicks(BASE + h * HOUR));
     Arc::new(Entry::new(WStr::from(name), size, modified, flags, texts))
 }
@@ -32,8 +40,14 @@ const UP: bool = false;
 const DOWN: bool = true;
 
 /// (items, criteria as (key, descending), folders first, expected order)
-type Row = (&'static [Item], &'static [(SortKey, bool)], bool, &'static [&'static str]);
+type Row = (
+    &'static [Item],
+    &'static [(SortKey, bool)],
+    bool,
+    &'static [&'static str],
+);
 
+#[rustfmt::skip]
 const CASES: &[Row] = &[
     (&[file("a.txt", 0), dir("zz", 0)], &[(Name, UP)], true, &["zz", "a.txt"]),
     (&[file("zz.txt", 0), dir("aa", 0)], &[(Name, DOWN)], true, &["aa", "zz.txt"]),
@@ -60,8 +74,14 @@ const CASES: &[Row] = &[
 ];
 
 fn order(criteria: &[(SortKey, bool)], folders_first: bool) -> ItemOrder {
-    let criteria = criteria.iter().map(|&(key, descending)| Criterion { key, descending }).collect();
-    ItemOrder { sort: SortSpec::new(criteria).expect("non-empty"), folders_first }
+    let criteria = criteria
+        .iter()
+        .map(|&(key, descending)| Criterion { key, descending })
+        .collect();
+    ItemOrder {
+        sort: SortSpec::new(criteria).expect("non-empty"),
+        folders_first,
+    }
 }
 
 fn sorted(items: &[Item], order: &ItemOrder) -> Vec<String> {
@@ -74,15 +94,26 @@ fn sorted(items: &[Item], order: &ItemOrder) -> Vec<String> {
 fn s01_6_item_order() {
     for &(items, criteria, folders_first, expected) in CASES {
         let order = order(criteria, folders_first);
-        assert_eq!(sorted(items, &order), expected, "{criteria:?} folders_first={folders_first}");
+        assert_eq!(
+            sorted(items, &order),
+            expected,
+            "{criteria:?} folders_first={folders_first}"
+        );
         let reversed: Vec<Item> = items.iter().rev().copied().collect();
-        assert_eq!(sorted(&reversed, &order), expected, "{criteria:?} from reversed input");
+        assert_eq!(
+            sorted(&reversed, &order),
+            expected,
+            "{criteria:?} from reversed input"
+        );
     }
 }
 
 #[test]
 fn s01_6_default_order_is_name_ascending_folders_first() {
-    let order = ItemOrder { sort: SortSpec::name_ascending(), folders_first: true };
+    let order = ItemOrder {
+        sort: SortSpec::name_ascending(),
+        folders_first: true,
+    };
     let items = [file("file10.txt", 0), file("file2.txt", 0), dir("sub", 0)];
     assert_eq!(sorted(&items, &order), ["sub", "file2.txt", "file10.txt"]);
 }
