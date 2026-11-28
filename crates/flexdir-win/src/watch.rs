@@ -80,8 +80,8 @@ pub fn changes(records: &[(u32, WStr)]) -> Vec<FolderChange> {
 /// Watches `folder` (not its subfolders) until `cancel`, then returns `Ok(())` without a
 /// word: every folder switch ends a watch, so ending is not an error. A full buffer is an
 /// `Overflow` and the watch goes on. Any other error (the folder deleted, the network
-/// gone) is one `Overflow` too, after which the dead handle is not read again and the
-/// call waits for its cancel. `Err` only when the watch cannot start.
+/// gone) closes the handle and sends one `Overflow`, then the call waits for its cancel, as
+/// the C# stream stayed open after `Error`. `Err` only when the watch cannot start.
 pub fn watch(
     folder: &Location,
     cancel: &Cancel,
@@ -96,6 +96,36 @@ pub fn watch(
         unsafe { CreateEventW(None, true, false, None) }
             .map_err(|e| located(folder, code_of(&e)))?,
     );
+    let ended = follow(&dir, &event, cancel, emit).map_err(|code| located(folder, code))?;
+    // Closed before the Overflow goes out: on SMB an open handle can keep a deleted folder
+    // delete-pending, and the refresh the Overflow asks for would be refused.
+    drop((event, dir));
+    if ended == Ended::Dead && !cancel.is_cancelled() {
+        emit(vec![FolderChange::Overflow]);
+        park(cancel);
+    }
+    Ok(())
+}
+
+/// The split at "the stream has nothing more right now": groups of at most 64, in order.
+pub fn groups(changes: Vec<FolderChange>) -> Vec<Vec<FolderChange>> {
+    changes.chunks(GROUP).map(<[_]>::to_vec).collect()
+}
+
+#[derive(PartialEq, Eq)]
+enum Ended {
+    Cancelled,
+    /// The handle reported an error; it is not read again.
+    Dead,
+}
+
+/// Reads until cancel or error; `Err(code)` only when the very first read cannot start.
+fn follow(
+    dir: &Handle,
+    event: &Handle,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Vec<FolderChange>),
+) -> Result<Ended, u32> {
     let mut buf = vec![0u32; BUFFER / 4];
     let mut first = true;
     loop {
@@ -119,29 +149,26 @@ pub fn watch(
             )
         };
         if let Err(e) = armed {
-            if first {
-                return Err(located(folder, code_of(&e)));
-            }
-            emit(vec![FolderChange::Overflow]);
-            park(cancel);
-            return Ok(());
+            return if first {
+                Err(code_of(&e))
+            } else {
+                Ok(Ended::Dead)
+            };
         }
         first = false;
-        match wait(dir.0, event.0, &ov, cancel) {
-            Wait::Cancelled => return Ok(()),
-            Wait::Failed(code) if code == ERROR_OPERATION_ABORTED => return Ok(()),
-            Wait::Failed(_) => {
-                emit(vec![FolderChange::Overflow]);
-                park(cancel);
-                return Ok(());
+        let read = match wait(dir.0, event.0, &ov, cancel) {
+            Wait::Cancelled => return Ok(Ended::Cancelled),
+            Wait::Failed(ERROR_OPERATION_ABORTED) => return Ok(Ended::Cancelled),
+            Wait::Failed(_) => return Ok(Ended::Dead),
+            Wait::Done(0) => vec![vec![FolderChange::Overflow]],
+            Wait::Done(bytes) => groups(changes(&records(&buf, bytes as usize))),
+        };
+        for group in read {
+            // A cancelled watch sends nothing more, even what it has already read.
+            if cancel.is_cancelled() {
+                return Ok(Ended::Cancelled);
             }
-            Wait::Done(0) => emit(vec![FolderChange::Overflow]),
-            Wait::Done(bytes) => {
-                let all = changes(&records(&buf, bytes as usize));
-                for group in all.chunks(GROUP) {
-                    emit(group.to_vec());
-                }
-            }
+            emit(group);
         }
     }
 }

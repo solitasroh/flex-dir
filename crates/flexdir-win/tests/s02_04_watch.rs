@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use flexdir_core::item::FolderChange;
 use flexdir_core::location::Location;
 use flexdir_core::text::WStr;
-use flexdir_win::watch::{changes, watch, GROUP};
+use flexdir_win::watch::{changes, groups, watch};
 use flexdir_win::{Cancel, Failure};
 use temp::{location, TempDir};
 
@@ -48,6 +48,30 @@ fn s02_4_os_actions_map_to_changes() {
     for (records, expected) in actions() {
         let records: Vec<(u32, WStr)> = records.iter().map(|&(a, n)| (a, w(n))).collect();
         assert_eq!(changes(&records), expected, "{records:?}");
+    }
+}
+
+// (changes read at once, group sizes). The 64 is the spec's value, pinned here.
+#[rustfmt::skip]
+const GROUPS: &[(usize, &[usize])] = &[
+    (0, &[]),
+    (1, &[1]),
+    (64, &[64]),
+    (65, &[64, 1]),
+    (130, &[64, 64, 2]),
+];
+
+#[test]
+fn s02_4_one_read_splits_into_groups_of_64() {
+    for &(n, sizes) in GROUPS {
+        let read: Vec<FolderChange> = (0..n).map(|i| Added(w(&i.to_string()))).collect();
+        let split = groups(read.clone());
+        assert_eq!(
+            split.iter().map(Vec::len).collect::<Vec<_>>(),
+            sizes,
+            "{n} changes"
+        );
+        assert_eq!(split.concat(), read, "{n} changes keep their order");
     }
 }
 
@@ -93,7 +117,7 @@ impl Watching {
 
     fn next(&mut self, wait: Duration) -> Option<Vec<FolderChange>> {
         let g = self.groups.recv_timeout(wait).ok()?;
-        assert!(!g.is_empty() && g.len() <= GROUP, "group of {}", g.len());
+        assert!(!g.is_empty() && g.len() <= 64, "group of {}", g.len());
         self.seen.extend(g.iter().cloned());
         Some(g)
     }
