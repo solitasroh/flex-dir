@@ -14,6 +14,8 @@ mod app {
     use flexdir::ui::Main;
     use flexdir_core::item::UtcTicks;
     use flexdir_win::locale::{self, LocalZone};
+    use flexdir_win::storage::{self, KnownKind};
+    use flexdir_win::Cancel;
     use slint::ComponentHandle;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXDRAG, SM_CYDRAG};
@@ -65,9 +67,16 @@ mod app {
             }),
             double_click_ms,
             drag_threshold: (drag.0 as f32, drag.1 as f32),
-            profile_folder: None,
+            profile_folder: profile_folder(),
             state_folder: flexdir_win::files::state_dir(),
         }
+    }
+
+    /// The user's profile folder, asked once before the window exists.
+    fn profile_folder() -> Option<flexdir_core::location::Location> {
+        let known = storage::known_folders(&Cancel::new()).ok()?;
+        let mut home = known.into_iter().filter(|f| f.kind == KnownKind::Home);
+        home.next()?.at
     }
 
     pub fn run() -> Result<(), slint::PlatformError> {
@@ -80,6 +89,7 @@ mod app {
         }));
         let submit = exec.clone();
         let rt = flexdir::start(&ui, machine, move |effect| submit.submit(effect));
+        let bridge = rt.bridge().clone();
         RUNNING.with(|r| {
             *r.borrow_mut() = Some(Running {
                 rt,
@@ -96,7 +106,15 @@ mod app {
         }
 
         ui.show()?;
+        // The native window exists from here on; hiding it keeps the same handle.
+        match flexdir::window::attach(&ui, &bridge) {
+            Some(hwnd) => exec.set_owner(hwnd),
+            None => eprintln!("flex-dir: no native window to attach to"),
+        }
+        ui.invoke_focus_list();
         slint::run_event_loop_until_quit()?;
+        flexdir::window::detach();
+        drop(bridge);
         RUNNING.with(|r| r.borrow_mut().take());
         exec.shutdown(Duration::from_secs(5));
         Ok(())

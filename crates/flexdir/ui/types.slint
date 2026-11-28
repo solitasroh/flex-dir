@@ -33,7 +33,60 @@ export struct Cell {
     modified: string,
     selected: bool,
     focused: bool,
+    // The rename editor is drawn over the name.
+    renaming: bool,
+    has-icon: bool,
+    icon: image,
     // Group header only.
     count: int,
     collapsed: bool,
+}
+
+// One toolbar item. `index` is its place in the pane's projected toolbar, which a click
+// sends back.
+export struct ToolItem {
+    index: int,
+    id: string,
+    separator: bool,
+    // SVG path data. Stroked on the mockup's 16x16 grid unless `filled`; `fitted` scales a
+    // path of unknown extent to the icon box.
+    path: string,
+    filled: bool,
+    fitted: bool,
+    // Drawn in the icon font when there is no path.
+    glyph: string,
+    tooltip: string,
+    enabled: bool,
+    checked: bool,
+    dropdown: bool,
+}
+
+// A rectangle that may be absent: the marquee, in the item area's viewport coordinates.
+export struct Frame {
+    shown: bool,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+}
+
+// The rename editor: the cell it edits (content coordinates), its text and the range
+// selected when it opens, as UTF-8 byte offsets.
+export struct RenameBox {
+    open: bool,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    text: string,
+    select-from: int,
+    select-to: int,
+}
+
+// Where keyboard focus is, as the key table's zones.
+export enum FocusZone {
+    other,
+    list,
+    address,
+    rename,
 }

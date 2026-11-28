@@ -1,113 +1,150 @@
 import { Theme } from "theme.slint";
-import { Glyphs, Icon, IconButton } from "icons.slint";
-import { Cell, Columns, Crumb, TabChip } from "types.slint";
+import { Glyphs, Icon, ToolButton, ToolSeparator } from "icons.slint";
+import { Cell, Columns, Crumb, FocusZone, Frame, RenameBox, TabChip, ToolItem } from "types.slint";
 import { ItemArea } from "item-area.slint";
 
-// Flat tabs, like an editor's; the row's right end is where the tool icons go.
+// A run of toolbar items, drawn from the model.
+component Tools inherits HorizontalLayout {
+    in property <[ToolItem]> items;
+    // The item's place in the projected toolbar, then where its menu would open.
+    callback clicked(int, length, length);
+
+    alignment: start;
+
+    for item in root.items: VerticalLayout {
+        alignment: center;
+        if item.separator: ToolSeparator { }
+        if !item.separator: ToolButton {
+            item: item;
+            clicked(x, y) => {
+                root.clicked(item.index, x, y);
+            }
+        }
+    }
+}
+
+// Flat tabs, like an editor's; the row's right end carries the tool icons.
 component TabStrip inherits Rectangle {
     in property <[TabChip]> tabs;
+    in property <[ToolItem]> tools;
     in property <bool> active;
+    callback tool(int, length, length);
+    // Width the tools may take, when it changes: the row less `+`, the tabs' minimum share
+    // (a pinned tab, two tabs at their narrowest and the gaps) and the tools' own padding.
+    callback toolbar-width(length);
+
+    out property <length> for-tools: root.width - 28px - 212px - 6px;
 
     height: Theme.tab-height;
+    // The pane's width is the split's to give, not what the tabs and tools would like.
+    min-width: 0px;
+    clip: true;
     background: Theme.tabrow;
 
+    changed for-tools => {
+        root.toolbar-width(root.for-tools);
+    }
+
     HorizontalLayout {
-        spacing: 2px;
-        alignment: start;
+        spacing: 0px;
 
-        for chip in root.tabs: Rectangle {
-            width: chip.pinned ? 28px : chip.width > 0px ? chip.width : Theme.tab-width;
-            background: !chip.active ? Theme.tab-inactive : root.active ? Theme.editor : Theme.editor-inactive;
-            accessible-id: "tab";
-            accessible-role: tab;
-            accessible-label: chip.title;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: start;
 
-            if chip.active && root.active: Rectangle {
-                y: 0px;
-                height: 2px;
-                background: Theme.accent;
-            }
+            for chip in root.tabs: Rectangle {
+                width: chip.pinned ? 28px : chip.width > 0px ? chip.width : Theme.tab-width;
+                background: !chip.active ? Theme.tab-inactive : root.active ? Theme.editor : Theme.editor-inactive;
+                accessible-id: "tab";
+                accessible-role: tab;
+                accessible-label: chip.title;
 
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 4px;
-                spacing: 6px;
+                if chip.active && root.active: Rectangle {
+                    y: 0px;
+                    height: 2px;
+                    background: Theme.accent;
+                }
 
-                VerticalLayout {
-                    alignment: center;
-                    Icon {
-                        commands: Glyphs.folder;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 4px;
+                    spacing: 6px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            commands: Glyphs.folder;
+                        }
+                    }
+
+                    if !chip.pinned: Text {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: chip.title;
+                        color: chip.active ? Theme.text : Theme.text2;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if chip.closable && !chip.pinned: VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            commands: Glyphs.close;
+                            size: 8px;
+                            stroke-width: 1.6px;
+                            ink: Theme.text3;
+                        }
                     }
                 }
+            }
 
-                if !chip.pinned: Text {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    text: chip.title;
-                    color: chip.active ? Theme.text : Theme.text2;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                if chip.closable && !chip.pinned: VerticalLayout {
-                    alignment: center;
+            VerticalLayout {
+                alignment: center;
+                padding-left: 2px;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
                     Icon {
-                        commands: Glyphs.close;
-                        size: 8px;
-                        stroke-width: 1.6px;
+                        commands: Glyphs.plus;
                         ink: Theme.text3;
                     }
                 }
             }
         }
 
-        VerticalLayout {
-            alignment: center;
+        Tools {
             padding-left: 2px;
-            Rectangle {
-                width: 24px;
-                height: 24px;
-                Icon {
-                    commands: Glyphs.plus;
-                }
+            padding-right: 4px;
+            items: root.tools;
+            clicked(i, x, y) => {
+                root.tool(i, x, y);
             }
         }
     }
 }
 
-// Breadcrumb cells, or the edit box while the address is being typed.
+// Breadcrumb cells, or the edit box while the core says the address is being edited.
 component AddressBox inherits Rectangle {
     in property <[Crumb]> crumbs;
     in property <string> text;
-    // The core's own edit state; the box also opens on a click on its empty part.
     in property <bool> editing;
-    out property <bool> has-focus: root.editor-focused;
+    // Counts the core's requests to focus the box; an open box selects all again.
+    in property <int> focus-requests;
     callback edited(string);
     callback accepted(string);
     callback crumb-clicked(int);
-    // The edit box went away; focus belongs to the list again.
-    callback closed();
-
-    property <bool> opened;
-    property <bool> editor-focused;
-    property <bool> showing: root.editing || root.opened;
-
-    public function open() {
-        root.opened = true;
-    }
-
-    function close() {
-        root.opened = false;
-        root.editor-focused = false;
-        root.closed();
-    }
+    // A click on the row's empty part.
+    callback blank-clicked();
+    // The edit box lost focus while it was open.
+    callback blurred();
 
     height: 22px;
     border-radius: 3px;
     border-width: 1px;
-    border-color: root.showing ? Theme.accent : transparent;
-    background: root.showing ? Theme.input : transparent;
+    border-color: root.editing ? Theme.accent : transparent;
+    background: root.editing ? Theme.input : transparent;
 
-    if !root.showing: HorizontalLayout {
+    if !root.editing: HorizontalLayout {
         for crumb[i] in root.crumbs: HorizontalLayout {
             if i > 0: Text {
                 text: "›";
@@ -147,18 +184,18 @@ component AddressBox inherits Rectangle {
             accessible-id: "address-blank";
             accessible-role: button;
             accessible-action-default => {
-                root.open();
+                root.blank-clicked();
             }
 
             TouchArea {
                 clicked => {
-                    root.open();
+                    root.blank-clicked();
                 }
             }
         }
     }
 
-    if root.showing: HorizontalLayout {
+    if root.editing: HorizontalLayout {
         padding-left: 6px;
         padding-right: 6px;
 
@@ -171,15 +208,19 @@ component AddressBox inherits Rectangle {
             vertical-alignment: center;
             single-line: true;
 
-            // `changed has-focus` does not fire for focus taken here, so the mark is set here.
+            property <int> requests: root.focus-requests;
+
             init => {
                 self.focus();
                 self.select-all();
-                root.editor-focused = true;
+            }
+            changed requests => {
+                self.focus();
+                self.select-all();
             }
             changed has-focus => {
-                if (!self.has-focus && root.opened) {
-                    root.close();
+                if (!self.has-focus) {
+                    root.blurred();
                 }
             }
             edited => {
@@ -187,37 +228,28 @@ component AddressBox inherits Rectangle {
             }
             accepted => {
                 root.accepted(self.text);
-                root.close();
-            }
-            key-pressed(event) => {
-                if (event.text == Key.Escape) {
-                    root.close();
-                    return accept;
-                }
-                reject
             }
         }
     }
 }
 
-// Back, forward, up, refresh, then the address, in one thin row.
+// The moving buttons and the known-folder menu, then the address, in one thin row.
 component NavRow inherits Rectangle {
+    in property <[ToolItem]> tools;
     in property <[Crumb]> crumbs;
     in property <string> address-text;
     in property <bool> address-editing;
-    out property <bool> address-has-focus: address.has-focus;
+    in property <int> address-focus-requests;
+    callback tool(int, length, length);
     callback address-edited(string);
     callback address-accepted(string);
+    callback address-blank-clicked();
+    callback address-blurred();
     callback crumb-clicked(int);
-    callback address-closed();
-    // 0 back, 1 forward, 2 up, 3 refresh.
-    callback nav(int);
-
-    public function open-address() {
-        address.open();
-    }
 
     height: Theme.nav-height;
+    min-width: 0px;
+    clip: true;
 
     HorizontalLayout {
         padding-left: 3px;
@@ -225,58 +257,10 @@ component NavRow inherits Rectangle {
         padding-bottom: 1px;
         spacing: 0px;
 
-        VerticalLayout {
-            alignment: center;
-            IconButton {
-                accessible-id: "nav-back";
-                glyph: Glyphs.back;
-                clicked => {
-                    root.nav(0);
-                }
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            IconButton {
-                accessible-id: "nav-forward";
-                glyph: Glyphs.forward;
-                clicked => {
-                    root.nav(1);
-                }
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            IconButton {
-                accessible-id: "nav-up";
-                glyph: Glyphs.up;
-                clicked => {
-                    root.nav(2);
-                }
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            padding-left: 4px;
-            padding-right: 4px;
-            Rectangle {
-                width: 1px;
-                height: 16px;
-                background: Theme.line2;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            IconButton {
-                accessible-id: "nav-refresh";
-                glyph: Glyphs.refresh;
-                clicked => {
-                    root.nav(3);
-                }
+        Tools {
+            items: root.tools;
+            clicked(i, x, y) => {
+                root.tool(i, x, y);
             }
         }
 
@@ -284,10 +268,11 @@ component NavRow inherits Rectangle {
             horizontal-stretch: 1;
             alignment: center;
             padding-left: 4px;
-            address := AddressBox {
+            AddressBox {
                 crumbs: root.crumbs;
                 text: root.address-text;
                 editing: root.address-editing;
+                focus-requests: root.address-focus-requests;
                 edited(text) => {
                     root.address-edited(text);
                 }
@@ -297,8 +282,11 @@ component NavRow inherits Rectangle {
                 crumb-clicked(i) => {
                     root.crumb-clicked(i);
                 }
-                closed => {
-                    root.address-closed();
+                blank-clicked => {
+                    root.address-blank-clicked();
+                }
+                blurred => {
+                    root.address-blurred();
                 }
             }
         }
@@ -316,6 +304,15 @@ component HeaderCell inherits Rectangle {
     in property <bool> right;
     in property <bool> sorted;
     in property <bool> descending;
+    callback clicked();
+
+    background: touch.has-hover ? Theme.hover : transparent;
+    accessible-id: "column";
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
 
     HorizontalLayout {
         padding-left: 8px;
@@ -345,14 +342,24 @@ component HeaderCell inherits Rectangle {
         height: parent.height - 12px;
         background: Theme.line;
     }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
 }
 
 component ColumnHeader inherits Rectangle {
     in property <Columns> columns;
     in property <int> sort-column;
     in property <bool> sort-descending;
+    // 0 name, 1 size, 2 type, 3 modified.
+    callback sort(int);
 
     height: Theme.header-height;
+    min-width: 0px;
+    clip: true;
 
     HorizontalLayout {
         padding-left: Theme.list-inset-x;
@@ -363,6 +370,9 @@ component ColumnHeader inherits Rectangle {
             label: "이름";
             sorted: root.sort-column == 0;
             descending: root.sort-descending;
+            clicked => {
+                root.sort(0);
+            }
         }
 
         HeaderCell {
@@ -371,6 +381,9 @@ component ColumnHeader inherits Rectangle {
             right: true;
             sorted: root.sort-column == 1;
             descending: root.sort-descending;
+            clicked => {
+                root.sort(1);
+            }
         }
 
         HeaderCell {
@@ -378,6 +391,9 @@ component ColumnHeader inherits Rectangle {
             label: "유형";
             sorted: root.sort-column == 2;
             descending: root.sort-descending;
+            clicked => {
+                root.sort(2);
+            }
         }
 
         HeaderCell {
@@ -385,6 +401,9 @@ component ColumnHeader inherits Rectangle {
             label: "수정한 날짜";
             sorted: root.sort-column == 3;
             descending: root.sort-descending;
+            clicked => {
+                root.sort(3);
+            }
         }
     }
 
@@ -395,61 +414,100 @@ component ColumnHeader inherits Rectangle {
     }
 }
 
-// One screen cell: tabs, navigation and address, column headers, the item area.
+// One screen cell: tabs and tools, navigation and address, column headers, the item area.
 export component Pane inherits Rectangle {
     in property <bool> active;
     in property <[TabChip]> tabs;
+    in property <[ToolItem]> tab-tools;
+    in property <[ToolItem]> nav-tools;
     in property <[Crumb]> crumbs;
     in property <string> address-text;
     in property <bool> address-editing;
+    in property <int> address-focus-requests;
     in property <bool> details;
     in property <Columns> columns;
     in property <int> sort-column;
     in property <bool> sort-descending;
     in property <[Cell]> cells;
+    in property <string> template;
+    in property <length> content-width;
     in property <length> content-height;
     in property <string> empty-text;
-    out property <string> focus-zone: nav.address-has-focus ? "address" : area.has-focus ? "list" : "other";
+    in property <Frame> marquee;
+    in property <RenameBox> rename;
+    in property <int> rename-focus-requests;
+    in-out property <length> scroll-x <=> area.scroll-x;
+    in-out property <length> scroll-y <=> area.scroll-y;
+    // The rename editor and the address box hold focus for as long as the core keeps them
+    // open, so the core's own state names the zone.
+    out property <FocusZone> focus-zone: root.rename.open ? FocusZone.rename : root.address-editing ? FocusZone.address : area.has-focus ? FocusZone.list : FocusZone.other;
+    out property <length> view-x: area.view-x;
+    out property <length> view-y: area.view-y;
+    out property <length> view-width: area.view-width;
+    out property <length> view-height: area.view-height;
+    out property <length> tools-width: strip.for-tools;
+    callback tool(int, length, length);
+    callback toolbar-width(length);
     callback address-edited(string);
     callback address-accepted(string);
+    callback address-blank-clicked();
+    callback address-blurred();
     callback crumb-clicked(int);
-    callback nav(int);
+    callback sort(int);
     callback viewport(length, length, length, length);
+    callback pointer(int, int, length, length, bool, bool, bool, bool, bool);
+    callback rename-commit(string);
+    callback rename-lost();
 
     public function focus-list() {
         area.take-focus();
     }
 
-    public function focus-address() {
-        nav.open-address();
-    }
-
     background: root.active ? Theme.editor : Theme.editor-inactive;
 
+    // The box that had focus is gone; the list is where the keyboard goes back to.
+    changed address-editing => {
+        if (!root.address-editing) {
+            area.take-focus();
+        }
+    }
+
     VerticalLayout {
-        TabStrip {
+        strip := TabStrip {
             tabs: root.tabs;
+            tools: root.tab-tools;
             active: root.active;
+            tool(i, x, y) => {
+                root.tool(i, x, y);
+            }
+            toolbar-width(w) => {
+                root.toolbar-width(w);
+            }
         }
 
-        nav := NavRow {
+        NavRow {
+            tools: root.nav-tools;
             crumbs: root.crumbs;
             address-text: root.address-text;
             address-editing: root.address-editing;
+            address-focus-requests: root.address-focus-requests;
+            tool(i, x, y) => {
+                root.tool(i, x, y);
+            }
             address-edited(text) => {
                 root.address-edited(text);
             }
             address-accepted(text) => {
                 root.address-accepted(text);
             }
+            address-blank-clicked => {
+                root.address-blank-clicked();
+            }
+            address-blurred => {
+                root.address-blurred();
+            }
             crumb-clicked(i) => {
                 root.crumb-clicked(i);
-            }
-            address-closed => {
-                area.take-focus();
-            }
-            nav(which) => {
-                root.nav(which);
             }
         }
 
@@ -457,17 +515,34 @@ export component Pane inherits Rectangle {
             columns: root.columns;
             sort-column: root.sort-column;
             sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
         }
 
         area := ItemArea {
             vertical-stretch: 1;
             cells: root.cells;
+            template: root.template;
+            content-width: root.content-width;
             content-height: root.content-height;
             columns: root.columns;
             empty-text: root.empty-text;
             active: root.active;
+            marquee: root.marquee;
+            rename: root.rename;
+            rename-focus-requests: root.rename-focus-requests;
             viewport(x, y, w, h) => {
                 root.viewport(x, y, w, h);
+            }
+            pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus) => {
+                root.pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus);
+            }
+            rename-commit(text) => {
+                root.rename-commit(text);
+            }
+            rename-lost => {
+                root.rename-lost();
             }
         }
     }

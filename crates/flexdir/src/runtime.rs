@@ -72,6 +72,10 @@ impl Runtime {
         })
     }
 
+    pub fn bridge(&self) -> &Rc<Bridge> {
+        &self.bridge
+    }
+
     pub fn dispatch(&self, msg: Msg) {
         self.dispatch_all(Some(msg));
     }

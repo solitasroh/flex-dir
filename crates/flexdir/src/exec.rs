@@ -8,6 +8,8 @@
 //! Staleness is not judged here. A reply that lost a race with its cancel may still be
 //! posted; the reducer drops it by generation.
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -19,11 +21,17 @@ use flexdir_core::item::{format, Entry, RowTexts};
 use flexdir_core::location::Location;
 use flexdir_core::msg::{Msg, TimerId};
 use flexdir_core::persist::{FolderView, ViewStateDoc};
+use flexdir_core::state::Pixels;
 use flexdir_core::text::WStr;
 use flexdir_win::locale::LocalZone;
-use flexdir_win::{files, source, stat, storage, watch, Cancel, Halt};
+use flexdir_win::sta::StaPool;
+use flexdir_win::{
+    activate, clipboard, ctxmenu, fileops, files, shell_info, source, stat, storage, theme, thumbs,
+    tools, watch, Cancel, Halt,
+};
 
 use crate::panics::guarded;
+use crate::pending;
 
 const VIEW_STATE_FILE: &str = "view-state.json";
 
@@ -52,6 +60,62 @@ struct Shared {
     /// is read-modify-write of the whole file, and an open right after a save must see it.
     store: Mutex<Option<Sender<Stored>>>,
     state_folder: Option<Location>,
+    sta: Pools,
+    /// The main window, parent of the dialogs a file operation or a shell verb shows; 0
+    /// until there is one.
+    owner: AtomicIsize,
+}
+
+/// The shell's single-threaded apartments (spec 02 §0.2). The sizes are behavior: four
+/// pictures at a time, a file operation in each of two panes, a menu that holds its worker
+/// for as long as it is up.
+struct Pools {
+    type_names: StaPool,
+    pictures: StaPool,
+    file_ops: StaPool,
+    clipboard: StaPool,
+    activation: StaPool,
+    menus: StaPool,
+}
+
+impl Pools {
+    fn new() -> Pools {
+        let pool = |threads: usize, tag| {
+            StaPool::new(NonZeroUsize::new(threads).unwrap_or(NonZeroUsize::MIN), tag)
+        };
+        Pools {
+            type_names: pool(1, "type names"),
+            pictures: pool(4, "pictures"),
+            file_ops: pool(2, "file operations"),
+            clipboard: pool(1, "clipboard"),
+            activation: pool(2, "activation"),
+            menus: pool(1, "context menu"),
+        }
+    }
+
+    fn shutdown(&self) {
+        let all = [
+            &self.type_names,
+            &self.pictures,
+            &self.file_ops,
+            &self.clipboard,
+            &self.activation,
+            &self.menus,
+        ];
+        for pool in all {
+            pool.shutdown();
+        }
+    }
+}
+
+/// Which apartment a job runs in.
+#[derive(Clone, Copy)]
+enum Sta {
+    Pictures,
+    FileOps,
+    Clipboard,
+    Activation,
+    Menus,
 }
 
 #[derive(Default)]
@@ -97,6 +161,8 @@ impl Exec {
             lifetime: Cancel::new(),
             store: Mutex::new(Some(queue)),
             state_folder,
+            sta: Pools::new(),
+            owner: AtomicIsize::new(0),
         });
         let worker = shared.clone();
         let started = shared.spawn("store", move || {
@@ -119,6 +185,11 @@ impl Exec {
             Effect::Timer { id, after } => self.timer(id, after),
             Effect::Ui(_) => {}
         }
+    }
+
+    /// The main window's handle, once it exists.
+    pub fn set_owner(&self, hwnd: isize) {
+        self.shared.owner.store(hwnd, Ordering::SeqCst);
     }
 
     /// Everything that arrived since the last call, in order.
@@ -144,6 +215,8 @@ impl Exec {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .0;
         }
+        drop(live);
+        shared.sta.shutdown();
         true
     }
 
@@ -155,7 +228,8 @@ impl Exec {
                 self.store(key, move |dir| save_view(dir, &folder, &view))
             }
             Job::Enumerate { folder, prep } => self.launch(key, Cancelled::Nothing, {
-                move |cancel, emit| enumerate(&folder, &prep, cancel, emit)
+                let shared = self.shared.clone();
+                move |cancel, emit| enumerate(&shared, &folder, &prep, cancel, emit)
             }),
             Job::Watch(folder) => self.launch(key, Cancelled::Released, {
                 move |cancel, emit| follow(&folder, cancel, emit)
@@ -165,15 +239,105 @@ impl Exec {
                 names,
                 prep,
             } => self.launch(key, Cancelled::Nothing, {
-                move |cancel, _| reread(&folder, &names, &prep, cancel)
+                let shared = self.shared.clone();
+                move |cancel, _| reread(&shared, &folder, &names, &prep, cancel)
             }),
             Job::Compute(job) => self.launch(key, Cancelled::Nothing, move |_, _| Some(job.run())),
             Job::FreeSpace(at) => self.launch(key, Cancelled::Nothing, {
                 move |cancel, _| free_space(&at, cancel)
             }),
-            // Jobs whose executor is not written yet still end, so nothing waits on them.
-            _ => self.shared.post_reply(key, unsupported()),
+            Job::TypeIcon { ext, dir, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
+                picture(shell_info::type_icon(ext.units(), dir, px, cancel))
+            }),
+            Job::ItemIcon { at, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
+                picture(shell_info::item_icon(&at, px, cancel))
+            }),
+            Job::Thumbnail { at, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
+                picture(thumbs::thumbnail(&at, px, cancel))
+            }),
+            Job::FileOp(op) => {
+                let owner = self.shared.owner.load(Ordering::SeqCst);
+                self.on_sta(key, Sta::FileOps, move |cancel| {
+                    fileops::file_op(&op, owner, cancel).map(|made| match made {
+                        Some(folder) => Reply::Created(folder),
+                        None => Reply::End(Ok(())),
+                    })
+                })
+            }
+            Job::ClipboardSet { paths, cut } => self.on_sta(key, Sta::Clipboard, move |cancel| {
+                clipboard::set(&paths, cut, cancel).map(|()| Reply::End(Ok(())))
+            }),
+            Job::ClipboardGet => self.on_sta(key, Sta::Clipboard, |cancel| {
+                clipboard::get(cancel)
+                    .map(|clipboard::Paste { paths, cut }| Reply::Paste { paths, cut })
+            }),
+            Job::Activate(item) => self.on_sta(key, Sta::Activation, move |cancel| {
+                activate::activate(&item, cancel).map(|()| Reply::End(Ok(())))
+            }),
+            Job::ShellMenu {
+                folder,
+                names,
+                screen,
+                app_items,
+            } => {
+                let owner = self.shared.owner.load(Ordering::SeqCst);
+                let rows = pending::shell_menu_rows(app_items);
+                self.on_sta(key, Sta::Menus, move |cancel| {
+                    ctxmenu::show(&folder, &names, screen, &rows, owner, cancel)
+                        .map(Reply::MenuChoice)
+                })
+            }
+            Job::DetectTools { terminal } => self.launch(key, Cancelled::Nothing, {
+                move |cancel, _| {
+                    let found = tools::detect(&terminal, cancel);
+                    answered(found.map(|(editor, terminal)| Reply::Tools { editor, terminal }))
+                }
+            }),
+            Job::Launch { exe, args, cwd } => self.launch(key, Cancelled::Nothing, {
+                move |cancel, _| {
+                    let args: Vec<u16> = args.encode_utf16().collect();
+                    answered(tools::launch(&exe, &args, &cwd, cancel).map(Reply::Launched))
+                }
+            }),
+            Job::SystemTheme => self.launch(key, Cancelled::Nothing, {
+                |cancel, _| answered(theme::os_is_dark(cancel).map(Reply::Bool))
+            }),
+            // The core has no reply shape for these yet (the tree, known folders, the stores
+            // of settings, favorites and the workspace, the update, the logs). They still
+            // end, so nothing waits on them.
+            Job::KnownFolders
+            | Job::Drives
+            | Job::NetworkPlaces
+            | Job::TreeChildren { .. }
+            | Job::IsFolder(_)
+            | Job::LoadSettings
+            | Job::SaveSettings(_)
+            | Job::LoadFavorites
+            | Job::SaveFavorites(_)
+            | Job::LoadGlobal
+            | Job::SaveGlobal(_)
+            | Job::UpdateCheck
+            | Job::UpdateDownload(_)
+            | Job::UpdateApply(_)
+            | Job::UsageRecord
+            | Job::PerfRecord(_)
+            | Job::ErrorRecord(_) => self.shared.post_reply(key, unsupported()),
         }
+    }
+
+    /// A job on one of the shell's apartments. The request still has a thread of its own,
+    /// which waits for the apartment: a queued job sees its cancel at once, and one that
+    /// panics there still answers.
+    fn on_sta(
+        &self,
+        key: CancelKey,
+        sta: Sta,
+        work: impl FnOnce(&Cancel) -> Result<Reply, Halt> + Send + 'static,
+    ) {
+        let shared = self.shared.clone();
+        self.launch(key, Cancelled::Nothing, move |cancel, _| {
+            answered(shared.in_apartment(sta, cancel, work))
+        });
     }
 
     /// A job on a thread of its own. The pool is "one thread per job in flight": a share
@@ -237,6 +401,26 @@ impl Exec {
 }
 
 impl Shared {
+    fn pool(&self, sta: Sta) -> &StaPool {
+        match sta {
+            Sta::Pictures => &self.sta.pictures,
+            Sta::FileOps => &self.sta.file_ops,
+            Sta::Clipboard => &self.sta.clipboard,
+            Sta::Activation => &self.sta.activation,
+            Sta::Menus => &self.sta.menus,
+        }
+    }
+
+    /// Runs `work` on a worker of that apartment and waits for it, or for the cancel.
+    fn in_apartment<T: Send + 'static>(
+        &self,
+        sta: Sta,
+        cancel: &Cancel,
+        work: impl FnOnce(&Cancel) -> Result<T, Halt> + Send + 'static,
+    ) -> Result<T, Halt> {
+        apartment(self.pool(sta), cancel, work)
+    }
+
     /// Saves already asked for still run: the store's queue is closed, not emptied.
     fn close(&self) {
         {
@@ -376,24 +560,69 @@ fn ended(halt: Halt) -> Option<Reply> {
     }
 }
 
-/// Size and time strings as the list shows them. The type name stays empty until the shell
-/// lookup that fills it exists.
-fn row_texts(prep: &effect::RowPrep) -> impl Fn(&Entry) -> RowTexts + '_ {
-    let blank: Arc<str> = Arc::from("");
+/// The one reply of a call that answers once.
+fn answered(result: Result<Reply, Halt>) -> Option<Reply> {
+    result.map_or_else(ended, Some)
+}
+
+fn apartment<T: Send + 'static>(
+    pool: &StaPool,
+    cancel: &Cancel,
+    work: impl FnOnce(&Cancel) -> Result<T, Halt> + Send + 'static,
+) -> Result<T, Halt> {
+    let token = cancel.clone();
+    let ticket = pool
+        .run(cancel.clone(), move || work(&token))
+        .map_err(|_closed| Halt::Failed(flexdir_win::Failure::Other("종료하는 중입니다".into())))?;
+    ticket.wait()?
+}
+
+/// An icon or thumbnail the shell could not give is no picture, not a failed request: the
+/// cell keeps its blank.
+fn picture(found: Result<Option<Pixels>, Halt>) -> Result<Reply, Halt> {
+    match found {
+        Ok(pixels) => Ok(Reply::Image(pixels)),
+        Err(Halt::Failed(_)) => Ok(Reply::Image(None)),
+        Err(Halt::Cancelled) => Err(Halt::Cancelled),
+    }
+}
+
+/// The shell's name for the entry's type, from the process cache; a miss asks the one
+/// type-name apartment (spec 02 §5). Blank when the shell has none or the listing was
+/// cancelled meanwhile.
+fn type_name(shared: &Shared, e: &Entry, cancel: &Cancel) -> Arc<str> {
+    let (ext, dir) = (e.ext.raw().units(), e.is_dir());
+    if let Some(known) = shell_info::cached_type_name(ext, dir) {
+        return known;
+    }
+    let ext = ext.to_vec();
+    let asked = apartment(&shared.sta.type_names, cancel, move |cancel| {
+        shell_info::type_name(&ext, dir, cancel)
+    });
+    asked.unwrap_or_else(|_| Arc::from(""))
+}
+
+/// Size, time and type strings as the list shows them, built on the listing's own thread.
+fn row_texts<'a>(
+    shared: &'a Shared,
+    prep: &'a effect::RowPrep,
+    cancel: &'a Cancel,
+) -> impl Fn(&Entry) -> RowTexts + 'a {
     move |e| RowTexts {
         size: Arc::from(format::size(e.size, e.is_dir(), &prep.culture)),
         modified: Arc::from(format::modified(e.modified, &LocalZone, &prep.culture)),
-        type_name: blank.clone(),
+        type_name: type_name(shared, e, cancel),
     }
 }
 
 fn enumerate(
+    shared: &Shared,
     folder: &Location,
     prep: &effect::RowPrep,
     cancel: &Cancel,
     emit: &mut dyn FnMut(Reply),
 ) -> Option<Reply> {
-    let texts = row_texts(prep);
+    let texts = row_texts(shared, prep, cancel);
     let rows = source::RowPrep {
         show_hidden: prep.show_hidden,
         order: &prep.order,
@@ -414,12 +643,13 @@ fn follow(folder: &Location, cancel: &Cancel, emit: &mut dyn FnMut(Reply)) -> Op
 }
 
 fn reread(
+    shared: &Shared,
     folder: &Location,
     names: &[WStr],
     prep: &effect::RowPrep,
     cancel: &Cancel,
 ) -> Option<Reply> {
-    let texts = row_texts(prep);
+    let texts = row_texts(shared, prep, cancel);
     let rows = source::RowPrep {
         show_hidden: prep.show_hidden,
         order: &prep.order,

@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { ToolItem } from "types.slint";
 
 // The mockup's 16x16 line icons as SVG path data.
 export global Glyphs {
@@ -10,10 +11,6 @@ export global Glyphs {
     out property <string> minimize: "M2 8 h12";
     out property <string> maximize: "M2.5 2.5 h11 v11 h-11 z";
     out property <string> close: "M3.5 3.5 l9 9 M12.5 3.5 l-9 9";
-    out property <string> back: "M13 8 H3.5 M7.5 4 L3.5 8 l4 4";
-    out property <string> forward: "M3 8 h9.5 M8.5 4 l4 4 -4 4";
-    out property <string> up: "M8 13 V3.5 M4 7.5 l4 -4 4 4";
-    out property <string> refresh: "M13 9 a5 5 0 1 1 -1.3 -4.4 M12.2 2 v3.2 H9";
     out property <string> folder: "M1.8 4.2 c0 -0.6 0.4 -1 1 -1 h3.1 l1.4 1.5 h5.9 c0.6 0 1 0.4 1 1 v6.6 c0 0.6 -0.4 1 -1 1 H2.8 c-0.6 0 -1 -0.4 -1 -1 z";
     out property <string> plus: "M8 3.5 v9 M3.5 8 h9";
     out property <string> chevron-up: "M3.5 10 L8 5.5 l4.5 4.5";
@@ -37,31 +34,116 @@ export component Icon inherits Path {
     accessible-role: none;
 }
 
-// A 26x24 icon button of the tab row and the navigation row.
-export component IconButton inherits Rectangle {
-    in property <string> glyph;
-    in property <bool> enabled: true;
-    callback clicked();
+// The one tooltip of the window: whichever button the pointer rests on fills it.
+export global Tip {
+    in-out property <string> text;
+    // Window coordinates of the point the tooltip hangs below.
+    in-out property <length> x;
+    in-out property <length> y;
+}
 
-    width: Theme.tool-width;
+// A 26x24 icon button of the tab row and the navigation row, drawn from a toolbar item.
+// A dropdown is 34 wide and carries a chevron.
+export component ToolButton inherits Rectangle {
+    in property <ToolItem> item;
+    // Bottom-left corner of the button in window coordinates, where its menu opens.
+    callback clicked(length, length);
+
+    property <brush> ink: !root.item.enabled ? Theme.text3 : root.item.checked ? Theme.accent : touch.has-hover ? Theme.text : Theme.text2;
+
+    width: root.item.dropdown ? 34px : Theme.tool-width;
     height: Theme.tool-height;
     border-radius: 4px;
-    background: touch.has-hover && root.enabled ? Theme.hover : transparent;
+    background: root.item.checked ? Theme.pressed : touch.has-hover && root.item.enabled ? Theme.hover : transparent;
+    accessible-id: root.item.id;
     accessible-role: button;
-    accessible-enabled: root.enabled;
+    accessible-label: root.item.tooltip;
+    accessible-enabled: root.item.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.item.checked;
     accessible-action-default => {
-        root.clicked();
+        if (root.item.enabled) {
+            root.clicked(root.absolute-position.x, root.absolute-position.y + root.height);
+        }
     }
 
-    Icon {
-        commands: root.glyph;
-        ink: !root.enabled ? Theme.text3 : touch.has-hover ? Theme.text : Theme.text2;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 1px;
+
+        VerticalLayout {
+            alignment: center;
+            if root.item.path != "" && !root.item.filled: Icon {
+                commands: root.item.path;
+                ink: root.ink;
+            }
+            if root.item.path != "" && root.item.filled && !root.item.fitted: Path {
+                width: 16px;
+                height: 16px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: root.item.path;
+                fill: root.ink;
+                fill-rule: evenodd;
+                accessible-role: none;
+            }
+            if root.item.path != "" && root.item.fitted: Path {
+                width: 16px;
+                height: 16px;
+                commands: root.item.path;
+                fill: root.ink;
+                accessible-role: none;
+            }
+            if root.item.path == "": Text {
+                text: root.item.glyph;
+                font-family: "Segoe Fluent Icons";
+                font-size: 14px;
+                color: root.ink;
+                accessible-role: none;
+            }
+        }
+
+        if root.item.dropdown: VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: Glyphs.chevron-down;
+                size: 9px;
+                ink: Theme.text3;
+            }
+        }
     }
 
     touch := TouchArea {
-        enabled: root.enabled;
+        enabled: root.item.enabled;
         clicked => {
-            root.clicked();
+            Tip.text = "";
+            root.clicked(root.absolute-position.x, root.absolute-position.y + root.height);
         }
+        changed has-hover => {
+            if (!self.has-hover && Tip.text == root.item.tooltip) {
+                Tip.text = "";
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: touch.has-hover && root.item.tooltip != "" && Tip.text != root.item.tooltip;
+        triggered => {
+            Tip.x = root.absolute-position.x;
+            Tip.y = root.absolute-position.y + root.height;
+            Tip.text = root.item.tooltip;
+        }
+    }
+}
+
+// The 1px rule between toolbar groups.
+export component ToolSeparator inherits Rectangle {
+    width: 9px;
+    height: Theme.tool-height;
+    Rectangle {
+        width: 1px;
+        height: 16px;
+        background: Theme.line2;
     }
 }

@@ -1,52 +1,80 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Cell, Columns, Crumb, TabChip } from "types.slint";
+import { Tip } from "icons.slint";
+import { Cell, Columns, Crumb, FocusZone, Frame, RenameBox, TabChip, ToolItem } from "types.slint";
 import { TitleBar } from "titlebar.slint";
 import { ActivityBar } from "activity-bar.slint";
 import { SidePanel } from "side-panel.slint";
 import { Pane } from "pane.slint";
 import { StatusBar } from "statusbar.slint";
 
-export { Theme, Cell, Columns, Crumb, TabChip }
+export { Theme, Cell, Columns, Crumb, FocusZone, Frame, RenameBox, TabChip, ToolItem }
 
 // The window of mockup d1: title bar, activity bar, side panel, one pane, status bar.
 export component Main inherits Window {
     in property <int> split: 1;
     in property <bool> panel-open: true;
     in property <[TabChip]> tabs;
+    in property <[ToolItem]> tab-tools;
+    in property <[ToolItem]> nav-tools;
     in property <[Crumb]> crumbs;
     in property <string> address-text;
     in property <bool> address-editing;
+    in property <int> address-focus-requests;
     in property <bool> details: true;
     in property <Columns> columns;
     in property <int> sort-column;
     in property <bool> sort-descending;
     in property <[Cell]> cells;
+    in property <string> template: "details-row";
+    in property <length> content-width;
     in property <length> content-height;
     in property <string> empty-text;
+    in property <Frame> marquee;
+    in property <RenameBox> rename;
+    in property <int> rename-focus-requests;
     in property <string> status-left;
     in property <bool> status-error;
     in property <string> status-free;
     in property <string> status-view;
     in property <string> status-split;
-    out property <string> focus-zone: pane.focus-zone;
+    // The item area's scroll offsets as the scroll view holds them: zero or negative.
+    in-out property <length> scroll-x <=> pane.scroll-x;
+    in-out property <length> scroll-y <=> pane.scroll-y;
+    out property <FocusZone> focus-zone: pane.focus-zone;
+    // The item area's viewport in window coordinates.
+    out property <length> view-x: pane.view-x;
+    out property <length> view-y: pane.view-y;
+    out property <length> view-width: pane.view-width;
+    out property <length> view-height: pane.view-height;
+    // Width the tab row has for its tools.
+    out property <length> tools-width: pane.tools-width;
+    // A key press before any element sees it: the zone, the text it made, Ctrl, Alt, Shift.
+    // True when the app took the key.
+    callback key(FocusZone, string, bool, bool, bool) -> bool;
+    // The n-th item of the projected toolbar, and where its menu would open (window
+    // coordinates).
+    callback tool(int, length, length);
+    callback toolbar-width(length);
     callback address-edited(string);
     callback address-accepted(string);
+    callback address-blank-clicked();
+    callback address-blurred();
     callback crumb-clicked(int);
-    // 0 back, 1 forward, 2 up, 3 refresh.
-    callback nav(int);
+    // 0 name, 1 size, 2 type, 3 modified.
+    callback sort(int);
     // Scroll offset (x, y), then the viewport size.
     callback viewport(length, length, length, length);
+    // See `ItemArea.pointer`.
+    callback pointer(int, int, length, length, bool, bool, bool, bool, bool);
+    callback rename-commit(string);
+    callback rename-lost();
     callback title-drag();
     // 0 minimize, 1 maximize or restore, 2 close.
     callback caption(int);
 
     public function focus-list() {
         pane.focus-list();
-    }
-
-    public function focus-address() {
-        pane.focus-address();
     }
 
     property <bool> dark: Theme.dark;
@@ -69,64 +97,119 @@ export component Main inherits Window {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    VerticalLayout {
-        TitleBar {
-            split: root.split;
-            drag => {
-                root.title-drag();
-            }
-            caption(which) => {
-                root.caption(which);
-            }
+    FocusScope {
+        focus-on-click: false;
+
+        capture-key-pressed(e) => {
+            return root.key(root.focus-zone, e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) ? accept : reject;
         }
 
-        HorizontalLayout {
-            vertical-stretch: 1;
-
-            ActivityBar {
-                tree-open: root.panel-open;
+        VerticalLayout {
+            TitleBar {
+                split: root.split;
+                drag => {
+                    root.title-drag();
+                }
+                caption(which) => {
+                    root.caption(which);
+                }
             }
 
-            if root.panel-open: SidePanel { }
+            HorizontalLayout {
+                vertical-stretch: 1;
 
-            pane := Pane {
-                horizontal-stretch: 1;
-                active: true;
-                tabs: root.tabs;
-                crumbs: root.crumbs;
-                address-text: root.address-text;
-                address-editing: root.address-editing;
-                details: root.details;
-                columns: root.columns;
-                sort-column: root.sort-column;
-                sort-descending: root.sort-descending;
-                cells: root.cells;
-                content-height: root.content-height;
-                empty-text: root.empty-text;
-                address-edited(text) => {
-                    root.address-edited(text);
+                ActivityBar {
+                    tree-open: root.panel-open;
                 }
-                address-accepted(text) => {
-                    root.address-accepted(text);
+
+                if root.panel-open: SidePanel { }
+
+                pane := Pane {
+                    horizontal-stretch: 1;
+                    active: true;
+                    tabs: root.tabs;
+                    tab-tools: root.tab-tools;
+                    nav-tools: root.nav-tools;
+                    crumbs: root.crumbs;
+                    address-text: root.address-text;
+                    address-editing: root.address-editing;
+                    address-focus-requests: root.address-focus-requests;
+                    details: root.details;
+                    columns: root.columns;
+                    sort-column: root.sort-column;
+                    sort-descending: root.sort-descending;
+                    cells: root.cells;
+                    template: root.template;
+                    content-width: root.content-width;
+                    content-height: root.content-height;
+                    empty-text: root.empty-text;
+                    marquee: root.marquee;
+                    rename: root.rename;
+                    rename-focus-requests: root.rename-focus-requests;
+                    tool(i, x, y) => {
+                        root.tool(i, x, y);
+                    }
+                    toolbar-width(w) => {
+                        root.toolbar-width(w);
+                    }
+                    address-edited(text) => {
+                        root.address-edited(text);
+                    }
+                    address-accepted(text) => {
+                        root.address-accepted(text);
+                    }
+                    address-blank-clicked => {
+                        root.address-blank-clicked();
+                    }
+                    address-blurred => {
+                        root.address-blurred();
+                    }
+                    crumb-clicked(i) => {
+                        root.crumb-clicked(i);
+                    }
+                    sort(column) => {
+                        root.sort(column);
+                    }
+                    viewport(x, y, w, h) => {
+                        root.viewport(x, y, w, h);
+                    }
+                    pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus) => {
+                        root.pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus);
+                    }
+                    rename-commit(text) => {
+                        root.rename-commit(text);
+                    }
+                    rename-lost => {
+                        root.rename-lost();
+                    }
                 }
-                crumb-clicked(i) => {
-                    root.crumb-clicked(i);
-                }
-                nav(which) => {
-                    root.nav(which);
-                }
-                viewport(x, y, w, h) => {
-                    root.viewport(x, y, w, h);
-                }
+            }
+
+            StatusBar {
+                left: root.status-left;
+                error: root.status-error;
+                free: root.status-free;
+                view: root.status-view;
+                split: root.status-split;
             }
         }
+    }
 
-        StatusBar {
-            left: root.status-left;
-            error: root.status-error;
-            free: root.status-free;
-            view: root.status-view;
-            split: root.status-split;
+    if Tip.text != "": Rectangle {
+        x: min(Tip.x, root.width - self.width - 4px);
+        y: Tip.y + 6px;
+        width: tip.preferred-width + 16px;
+        height: 24px;
+        border-width: 1px;
+        border-radius: 4px;
+        border-color: Theme.line2;
+        background: Theme.side;
+
+        tip := Text {
+            text: Tip.text;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
         }
     }
 

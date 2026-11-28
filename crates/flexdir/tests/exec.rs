@@ -9,19 +9,21 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flexdir::exec::Exec;
-use flexdir_core::command::Command;
+use flexdir_core::command::{Command, Mods};
 use flexdir_core::effect::{
-    CancelKey, Effect, Failure, IoReply, IoRequest, Job, Owner, Reply, Slot,
+    CancelKey, Effect, Failure, FileOp, IoReply, IoRequest, Job, LaunchOutcome, Owner, Reply, Slot,
 };
+use flexdir_core::error::ErrorKind;
 use flexdir_core::item::{Culture, TimeZone, UtcTicks};
 use flexdir_core::location::Location;
-use flexdir_core::msg::{Input, Msg, Target, TimerId};
-use flexdir_core::settings::Settings;
+use flexdir_core::msg::{Button, DropEffect, DropPoint, Input, Msg, PointerEv, Target, TimerId};
+use flexdir_core::settings::{Settings, TerminalChoice};
 use flexdir_core::sort::SortKey;
 use flexdir_core::state::{App, TabId};
+use flexdir_core::text::WStr;
 use flexdir_core::update::{self, Env};
-use flexdir_core::view::{self, AppView, CellKind};
-use flexdir_core::viewmode::Viewport;
+use flexdir_core::view::{self, AppView, CellKind, CellView};
+use flexdir_core::viewmode::{Point, Viewport};
 
 const LIMIT: Duration = Duration::from_secs(20);
 const TAB: TabId = TabId(2);
@@ -361,7 +363,7 @@ fn a_view_saved_for_a_folder_is_read_back_by_the_next_open() {
 }
 
 #[test]
-fn a_job_with_no_executor_yet_answers_failure() {
+fn a_job_the_core_has_no_reply_shape_for_still_answers() {
     let rig = Rig::new(None);
     let asked = key(Slot::KnownFolders, 0);
     rig.exec.submit(Effect::Io(IoRequest {
@@ -441,5 +443,239 @@ fn the_ui_thread_is_woken_once_per_emptied_mailbox() {
     }
     assert_eq!(arrived, 8);
     assert_eq!(rig.wakes.load(Ordering::SeqCst), rounds);
+    rig.close();
+}
+
+impl Rig {
+    fn click(&mut self, x: f32, y: f32) {
+        let at = Point { x, y };
+        let mods = Mods::default();
+        for ev in [
+            PointerEv::Down {
+                at,
+                button: Button::Left,
+                mods,
+                list_had_focus: true,
+            },
+            PointerEv::Up {
+                at,
+                button: Button::Left,
+                mods,
+                screen: (0, 0),
+            },
+        ] {
+            self.send(Msg::Input(Input::Pointer { tab: TAB, ev }));
+        }
+    }
+
+    fn drop_files(&mut self, files: &[&Path], effect: DropEffect) {
+        use std::os::windows::ffi::OsStrExt;
+        let paths = files.iter().map(|p| p.as_os_str().encode_wide().collect());
+        // Below the last row: the folder itself is the target.
+        let at = DropPoint::Item {
+            tab: TAB,
+            at: Point { x: 400.0, y: 400.0 },
+        };
+        self.send(Msg::Input(Input::FilesDropped {
+            paths: paths.collect(),
+            at,
+            effect,
+        }));
+    }
+
+    fn cells(&self) -> Vec<CellView> {
+        self.view().panes.remove(0).area.cells
+    }
+}
+
+#[test]
+fn rename_new_folder_copy_and_move_happen_on_disk_and_the_watch_lists_them() {
+    let dir = TempDir::new("ops");
+    std::fs::write(dir.0.join("old.txt"), b"x").expect("write");
+    let other = TempDir::new("ops-source");
+    std::fs::write(other.0.join("copied.txt"), b"c").expect("write");
+    std::fs::write(other.0.join("moved.txt"), b"m").expect("write");
+    let mut rig = Rig::new(None);
+    rig.open(&dir.text());
+    rig.pump_until("the listing completes", |r| r.status() == "항목 1개");
+
+    rig.click(10.0, 10.0);
+    rig.send(Msg::Command {
+        cmd: Command::BeginRename,
+        target: Target::Tab(TAB),
+    });
+    assert!(rig.view().panes[0].area.rename.is_some());
+    rig.send(Msg::Input(Input::RenameCommit {
+        tab: TAB,
+        text: "new.txt".into(),
+    }));
+    rig.pump_until("the renamed file is listed", |r| r.names() == ["new.txt"]);
+    assert!(dir.0.join("new.txt").exists() && !dir.0.join("old.txt").exists());
+
+    rig.send(Msg::Command {
+        cmd: Command::NewFolder,
+        target: Target::Tab(TAB),
+    });
+    rig.pump_until("the new folder is listed", |r| r.names().len() == 2);
+    assert_eq!(rig.names(), ["새 폴더", "new.txt"]);
+    assert!(dir.0.join("새 폴더").is_dir());
+    rig.pump_until("its rename editor opens", |r| {
+        r.view().panes[0].area.rename.is_some()
+    });
+    rig.send(Msg::Input(Input::RenameFocusLost { tab: TAB }));
+
+    rig.drop_files(&[&other.0.join("copied.txt")], DropEffect::Copy);
+    rig.pump_until("the copy is listed", |r| r.names().len() == 3);
+    assert!(dir.0.join("copied.txt").exists() && other.0.join("copied.txt").exists());
+
+    rig.drop_files(&[&other.0.join("moved.txt")], DropEffect::Move);
+    rig.pump_until("the moved file is listed", |r| r.names().len() == 4);
+    assert!(dir.0.join("moved.txt").exists() && !other.0.join("moved.txt").exists());
+    assert_eq!(
+        rig.names(),
+        ["새 폴더", "copied.txt", "moved.txt", "new.txt"]
+    );
+    rig.close();
+}
+
+#[test]
+fn every_row_carries_the_shells_type_name() {
+    let dir = TempDir::new("types");
+    std::fs::create_dir(dir.0.join("sub")).expect("create");
+    std::fs::write(dir.0.join("a.txt"), b"x").expect("write");
+    std::fs::write(dir.0.join("b.flexdir-no-such-type"), b"x").expect("write");
+    let mut rig = Rig::new(None);
+    rig.open(&dir.text());
+    rig.pump_until("the listing completes", |r| r.status() == "항목 3개");
+
+    let types: Vec<(String, String)> = rig
+        .cells()
+        .into_iter()
+        .map(|c| (c.name, c.type_name))
+        .collect();
+    assert!(
+        types.iter().all(|(_, kind)| !kind.trim().is_empty()),
+        "{types:?}"
+    );
+    let kind = |name: &str| {
+        types
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, k)| k.clone())
+    };
+    assert_ne!(kind("sub"), kind("a.txt"), "a folder is not a text file");
+
+    // A file made later gets its type on the watch's own read.
+    std::fs::write(dir.0.join("later.txt"), b"x").expect("write");
+    rig.pump_until("the new file appears", |r| r.status() == "항목 4개");
+    let later = rig.cells().into_iter().find(|c| c.name == "later.txt");
+    assert_eq!(later.map(|c| c.type_name), kind("a.txt"));
+    rig.close();
+}
+
+/// Sends one job on its own and waits for its one answer.
+fn ask(rig: &Rig, slot: Slot, job: Job) -> Reply {
+    let asked = key(slot, 7);
+    rig.exec.submit(Effect::Io(IoRequest { key: asked, job }));
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        assert!(Instant::now() < deadline, "no answer within {LIMIT:?}");
+        let _ = rig.woke.recv_timeout(Duration::from_millis(50));
+        let mut mail = rig.exec.take_mail();
+        if let Some(Msg::Io(reply)) = mail.pop() {
+            assert_eq!(reply.key, asked);
+            assert!(mail.is_empty(), "one request, one answer");
+            return reply.body;
+        }
+    }
+}
+
+#[test]
+fn a_type_icon_comes_back_as_premultiplied_pixels_the_screen_takes() {
+    let rig = Rig::new(None);
+    let job = Job::TypeIcon {
+        ext: WStr::from("txt"),
+        dir: false,
+        px: 16,
+    };
+    let Reply::Image(Some(pixels)) = ask(&rig, Slot::Visuals, job) else {
+        panic!("the shell has an icon for text files");
+    };
+    assert_eq!((pixels.w, pixels.h), (16, 16));
+    assert_eq!(pixels.rgba.len(), 16 * 16 * 4);
+    assert!(
+        pixels.rgba.chunks(4).any(|p| p[3] != 0),
+        "something is drawn"
+    );
+    assert!(
+        pixels
+            .rgba
+            .chunks(4)
+            .all(|p| p[..3].iter().all(|c| *c <= p[3])),
+        "colour never exceeds alpha in premultiplied pixels"
+    );
+
+    let mut images = flexdir::bridge::images::Images::default();
+    let image = images.of(&pixels).expect("the screen takes these pixels");
+    assert_eq!((image.size().width, image.size().height), (16, 16));
+    rig.close();
+}
+
+#[test]
+fn a_thumbnail_of_a_file_without_one_is_no_picture_and_not_a_failure() {
+    let dir = TempDir::new("thumb");
+    let file = dir.0.join("plain.flexdir-no-such-type");
+    std::fs::write(&file, b"x").expect("write");
+    let rig = Rig::new(None);
+    let job = Job::Thumbnail {
+        at: location(&file),
+        px: 96,
+    };
+    assert!(matches!(ask(&rig, Slot::Visuals, job), Reply::Image(None)));
+    rig.close();
+}
+
+#[test]
+fn the_os_theme_the_tools_and_a_launch_answer_in_their_own_shapes() {
+    let rig = Rig::new(None);
+    assert!(matches!(
+        ask(&rig, Slot::Store, Job::SystemTheme),
+        Reply::Bool(_)
+    ));
+    let detect = Job::DetectTools {
+        terminal: TerminalChoice::Custom {
+            exe: Some("  ".into()),
+            args: None,
+        },
+    };
+    assert!(matches!(
+        ask(&rig, Slot::Tools, detect),
+        Reply::Tools { terminal: None, .. }
+    ));
+    // A blank executable is refused before anything starts.
+    let launch = Job::Launch {
+        exe: " ".into(),
+        args: String::new(),
+        cwd: location(&std::env::temp_dir()),
+    };
+    assert!(matches!(
+        ask(&rig, Slot::Tools, launch),
+        Reply::Launched(LaunchOutcome::Failed(ErrorKind::NotFound))
+    ));
+    rig.close();
+}
+
+#[test]
+fn a_file_operation_that_cannot_run_answers_its_failure() {
+    let dir = TempDir::new("op-fail");
+    let rig = Rig::new(None);
+    let job = Job::FileOp(FileOp::Rename {
+        item: location(&dir.0.join("not-there.txt")),
+        new_name: "x.txt".encode_utf16().collect(),
+    });
+    assert!(matches!(
+        ask(&rig, Slot::FileOp, job),
+        Reply::End(Err(Failure::Location { .. }))
+    ));
     rig.close();
 }

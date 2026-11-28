@@ -1,0 +1,47 @@
+import { Theme } from "../theme.slint";
+import { CellFace } from "details-row.slint";
+
+component Line inherits Text {
+    x: 52px;
+    height: 14px;
+    color: Theme.text2;
+    font-size: Theme.small-font-size;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// One Tiles cell, 56 high and as wide as the row's share: a 32px icon, then name, type and
+// size in three lines.
+export component TileCell inherits CellFace {
+    property <length> text-width: max(0px, root.width - 62px);
+
+    border-radius: 3px;
+
+    if root.cell.has-icon: Image {
+        x: 10px;
+        width: 32px;
+        height: 32px;
+        source: root.cell.icon;
+    }
+
+    if !root.cell.renaming: Line {
+        y: 6px;
+        width: root.text-width;
+        height: 16px;
+        text: root.cell.name;
+        color: Theme.text;
+        font-size: Theme.font-size;
+    }
+
+    Line {
+        y: 22px;
+        width: root.text-width;
+        text: root.cell.kind;
+    }
+
+    Line {
+        y: 36px;
+        width: root.text-width;
+        text: root.cell.size;
+    }
+}

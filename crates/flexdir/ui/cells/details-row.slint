@@ -2,6 +2,27 @@ import { Theme } from "../theme.slint";
 import { Cell, Columns } from "../types.slint";
 import { Glyphs, Icon } from "../icons.slint";
 
+// The face every view mode gives an item: selection, hover and the focus border, and what
+// UI Automation reads. `hot` comes from the item area, whose one touch area lies over all
+// cells.
+export component CellFace inherits Rectangle {
+    in property <Cell> cell;
+    in property <bool> active;
+    in property <bool> hot;
+    callback invoke();
+
+    border-width: 1px;
+    border-color: root.cell.focused && root.active ? Theme.focus : transparent;
+    background: !root.cell.selected ? (root.hot ? Theme.hover : transparent) : !root.active ? Theme.sel-inactive : root.hot ? Theme.sel-hover : Theme.sel;
+    accessible-id: "row";
+    accessible-role: list-item;
+    accessible-label: root.cell.name;
+    accessible-item-selected: root.cell.selected;
+    accessible-action-default => {
+        root.invoke();
+    }
+}
+
 component Column inherits Text {
     color: Theme.text2;
     vertical-alignment: center;
@@ -9,24 +30,20 @@ component Column inherits Text {
 }
 
 // One Details row: name, size, type, modified, at the pane's column widths.
-export component DetailsRow inherits Rectangle {
-    in property <Cell> cell;
+export component DetailsRow inherits CellFace {
     in property <Columns> columns;
-    in property <bool> active;
 
     border-radius: 2px;
-    border-width: 1px;
-    border-color: root.cell.focused && root.active ? Theme.focus : transparent;
-    background: !root.cell.selected ? (touch.has-hover ? Theme.hover : transparent) : !root.active ? Theme.sel-inactive : touch.has-hover ? Theme.sel-hover : Theme.sel;
-    accessible-id: "row";
-    accessible-role: list-item;
-    accessible-label: root.cell.name;
-    accessible-item-selected: root.cell.selected;
-
-    touch := TouchArea { }
 
     // 16px on the left of the name is the icon's place.
-    Column {
+    if root.cell.has-icon: Image {
+        x: 7px;
+        width: 16px;
+        height: 16px;
+        source: root.cell.icon;
+    }
+
+    if !root.cell.renaming: Column {
         x: 30px;
         width: max(0px, root.columns.name - 38px);
         text: root.cell.name;
@@ -56,10 +73,16 @@ export component DetailsRow inherits Rectangle {
 // Group header of grouped Details: label, entry count, a rule to the right edge.
 export component GroupRow inherits Rectangle {
     in property <Cell> cell;
+    callback invoke();
 
     accessible-id: "group";
-    accessible-role: text;
+    accessible-role: button;
     accessible-label: root.cell.name;
+    accessible-expandable: true;
+    accessible-expanded: !root.cell.collapsed;
+    accessible-action-default => {
+        root.invoke();
+    }
 
     HorizontalLayout {
         padding-left: 4px;

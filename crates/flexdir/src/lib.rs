@@ -17,9 +17,10 @@ pub mod bridge;
 #[cfg(windows)]
 pub mod exec;
 mod panics;
+mod pending;
 pub mod runtime;
 pub mod ui;
-mod window;
+pub mod window;
 
 use bridge::Bridge;
 use runtime::{Machine, Runtime};
@@ -41,5 +42,6 @@ pub fn start(ui: &ui::Main, machine: Machine, submit: impl Fn(Effect) + 'static)
         }
     });
     rt.dispatch_all(None);
+    bridge.report_toolbar_width();
     rt
 }

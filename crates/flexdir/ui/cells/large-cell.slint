@@ -1,0 +1,29 @@
+import { Theme } from "../theme.slint";
+import { CellFace } from "details-row.slint";
+
+// One Large icons cell, 116x140: a 96px picture, then the name on up to two lines.
+export component LargeCell inherits CellFace {
+    border-radius: 3px;
+
+    if root.cell.has-icon: Image {
+        x: 10px;
+        y: 6px;
+        width: 96px;
+        height: 96px;
+        source: root.cell.icon;
+        image-fit: contain;
+    }
+
+    if !root.cell.renaming: Text {
+        x: 6px;
+        y: 106px;
+        width: 104px;
+        height: 28px;
+        text: root.cell.name;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+        wrap: char-wrap;
+        overflow: elide;
+    }
+}

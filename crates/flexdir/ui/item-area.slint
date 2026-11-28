@@ -1,59 +1,215 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Cell, Columns } from "types.slint";
+import { Cell, Columns, Frame, RenameBox } from "types.slint";
 import { DetailsRow, GroupRow } from "cells/details-row.slint";
+import { ListCell } from "cells/list-cell.slint";
+import { TileCell } from "cells/tile-cell.slint";
+import { LargeCell } from "cells/large-cell.slint";
 
-// The core owns scroll position and virtualization: it gives the content size and the cells
-// of the visible window, each at its place; this reports the viewport back.
+// The core owns scroll position, virtualization and what the mouse means: it gives the
+// content size and the cells of the visible window, each at its place; this reports the
+// viewport and the raw pointer back.
 export component ItemArea inherits Rectangle {
     in property <[Cell]> cells;
+    // The view mode's cell template, by the name the core's view mode table gives it.
+    in property <string> template;
+    in property <length> content-width;
     in property <length> content-height;
     in property <Columns> columns;
     in property <string> empty-text;
     in property <bool> active;
+    in property <Frame> marquee;
+    in property <RenameBox> rename;
+    // Counts the core's requests to focus the rename editor; an open editor takes focus again.
+    in property <int> rename-focus-requests;
+    // The scroll view's own offsets (zero or negative); the core moves them too.
+    in-out property <length> scroll-x <=> items.content-x;
+    in-out property <length> scroll-y <=> items.content-y;
     out property <bool> has-focus: scope.has-focus;
+    // The viewport in window coordinates, for drops and screen points.
+    out property <length> view-x: items.absolute-position.x;
+    out property <length> view-y: items.absolute-position.y;
+    out property <length> view-width: items.visible-width;
+    out property <length> view-height: items.visible-height;
     // Scroll offset (x, y), then the viewport size.
     callback viewport(length, length, length, length);
+    // Kind (0 down, 1 up, 2 move, 3 capture lost), button (0 other, 1 left, 2 right,
+    // 3 middle, 4 back, 5 forward), the point in viewport coordinates, Ctrl, Shift, Alt,
+    // whether the left button is down, whether the list had focus.
+    callback pointer(int, int, length, length, bool, bool, bool, bool, bool);
+    callback rename-commit(string);
+    callback rename-lost();
+
+    // Pointer position in content coordinates, for the hover face of the cell under it.
+    property <length> hot-x: touch.mouse-x - items.content-x;
+    property <length> hot-y: touch.mouse-y - items.content-y;
 
     public function take-focus() {
         scope.focus();
     }
 
+    function report() {
+        root.viewport(-items.content-x, -items.content-y, items.visible-width, items.visible-height);
+    }
+
+    // What UI Automation's Invoke on a cell does: a plain click on its middle.
+    function click-cell(c: Cell) {
+        root.pointer(0, 1, c.x + c.w / 2 + items.content-x, c.y + c.h / 2 + items.content-y, false, false, false, true, scope.has-focus);
+        root.pointer(1, 1, c.x + c.w / 2 + items.content-x, c.y + c.h / 2 + items.content-y, false, false, false, false, scope.has-focus);
+    }
+
     scope := FocusScope {
+        focus-on-click: false;
+
         items := ScrollView {
             x: Theme.list-inset-x;
             y: Theme.list-inset-y;
             width: parent.width - Theme.list-inset-x;
             height: parent.height - Theme.list-inset-y;
-            content-width: self.visible-width;
+            content-width: max(self.visible-width, root.content-width);
             content-height: root.content-height;
 
+            changed content-x => {
+                root.report();
+            }
             changed content-y => {
-                root.viewport(-self.content-x, -self.content-y, self.visible-width, self.visible-height);
+                root.report();
             }
             changed visible-width => {
-                root.viewport(-self.content-x, -self.content-y, self.visible-width, self.visible-height);
+                root.report();
             }
             changed visible-height => {
-                root.viewport(-self.content-x, -self.content-y, self.visible-width, self.visible-height);
+                root.report();
             }
 
             for c in root.cells: Rectangle {
+                property <bool> hot: touch.has-hover && root.hot-x >= c.x && root.hot-x < c.x + c.w && root.hot-y >= c.y && root.hot-y < c.y + c.h;
+
                 x: c.x;
                 y: c.y;
                 width: c.w;
                 height: c.h;
 
-                if !c.header: DetailsRow {
+                if c.header: GroupRow {
+                    cell: c;
+                    invoke => {
+                        root.click-cell(c);
+                    }
+                }
+                if !c.header && root.template == "details-row": DetailsRow {
                     cell: c;
                     columns: root.columns;
                     active: root.active;
+                    hot: parent.hot;
+                    invoke => {
+                        root.click-cell(c);
+                    }
                 }
-                if c.header: GroupRow {
+                if !c.header && root.template == "list-cell": ListCell {
                     cell: c;
+                    active: root.active;
+                    hot: parent.hot;
+                    invoke => {
+                        root.click-cell(c);
+                    }
+                }
+                if !c.header && root.template == "tile-cell": TileCell {
+                    cell: c;
+                    active: root.active;
+                    hot: parent.hot;
+                    invoke => {
+                        root.click-cell(c);
+                    }
+                }
+                if !c.header && root.template == "large-cell": LargeCell {
+                    cell: c;
+                    active: root.active;
+                    hot: parent.hot;
+                    invoke => {
+                        root.click-cell(c);
+                    }
+                }
+            }
+
+            // Over the cells and inside the scroll view's content, so a press on a scroll
+            // bar never comes here. It keeps to the visible part: its points are viewport
+            // coordinates.
+            touch := TouchArea {
+                x: -items.content-x;
+                y: -items.content-y;
+                width: items.visible-width;
+                height: items.visible-height;
+
+                pointer-event(e) => {
+                    root.pointer(
+                        e.kind == PointerEventKind.down ? 0 : e.kind == PointerEventKind.up ? 1 : e.kind == PointerEventKind.move ? 2 : 3,
+                        e.button == PointerEventButton.left ? 1 : e.button == PointerEventButton.right ? 2 : e.button == PointerEventButton.middle ? 3 : e.button == PointerEventButton.back ? 4 : e.button == PointerEventButton.forward ? 5 : 0,
+                        self.mouse-x, self.mouse-y,
+                        e.modifiers.control, e.modifiers.shift, e.modifiers.alt,
+                        self.pressed, scope.has-focus);
+                }
+                // The List view runs sideways, and so does the wheel over it.
+                scroll-event(e) => {
+                    if (root.template == "list-cell" && e.delta-y != 0px) {
+                        items.content-x = max(min(0px, items.content-x + e.delta-y), min(0px, items.visible-width - items.content-width));
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            // Over the touch area: a press inside the editor is the text box's own.
+            if root.rename.open: Rectangle {
+                x: root.rename.x + (root.template == "details-row" ? 26px : root.template == "list-cell" ? 24px : root.template == "tile-cell" ? 48px : 3px);
+                y: root.rename.y + (root.template == "tile-cell" ? 4px : root.template == "large-cell" ? 104px : (root.rename.h - self.height) / 2);
+                width: max(40px, root.template == "details-row" ? root.columns.name - 30px : root.template == "list-cell" ? root.rename.w - 26px : root.template == "tile-cell" ? root.rename.w - 54px : root.rename.w - 6px);
+                height: 20px;
+                border-width: 1px;
+                border-radius: 3px;
+                border-color: Theme.accent;
+                background: Theme.input;
+
+                editor := TextInput {
+                    x: 3px;
+                    width: parent.width - 6px;
+                    accessible-id: "rename";
+                    text: root.rename.text;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: Theme.on-accent;
+                    vertical-alignment: center;
+                    single-line: true;
+
+                    property <int> requests: root.rename-focus-requests;
+
+                    init => {
+                        self.focus();
+                        self.set-selection-offsets(root.rename.select-from, root.rename.select-to);
+                    }
+                    changed requests => {
+                        self.focus();
+                    }
+                    changed has-focus => {
+                        if (!self.has-focus) {
+                            root.rename-lost();
+                        }
+                    }
+                    accepted => {
+                        root.rename-commit(self.text);
+                    }
                 }
             }
         }
+    }
+
+    if root.marquee.shown: Rectangle {
+        x: Theme.list-inset-x + root.marquee.x;
+        y: Theme.list-inset-y + root.marquee.y;
+        width: root.marquee.w;
+        height: root.marquee.h;
+        border-width: 1px;
+        border-color: Theme.focus;
+        background: Theme.hover;
     }
 
     if root.empty-text != "": Text {

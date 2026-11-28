@@ -1,266 +1,26 @@
 //! The screen, the bridge and the real reducer on the windowless Slint test backend. The test
 //! plays the executor: it takes the effects the core asked for and feeds the replies back.
 //! Every assertion reads what reached the screen, through `accessible-id`.
+mod input;
+mod screen;
+#[cfg(windows)]
+mod wired;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
 
-use flexdir::runtime::{Machine, Now, Runtime};
-use flexdir::ui::Main;
-use flexdir_core::effect::{CancelKey, Effect, IoReply, Job, Reply, Slot};
-use flexdir_core::item::{Culture, Entry, FolderChange, TimeZone, UtcTicks};
+use flexdir::runtime::{Now, Runtime};
+use flexdir::ui::{FocusZone, Main};
+use flexdir_core::command::Vk;
+use flexdir_core::effect::{Effect, Job, Reply, Slot};
+use flexdir_core::item::{FolderChange, UtcTicks};
 use flexdir_core::msg::{Input, Life, Msg};
 use flexdir_core::testing::{dir, file};
 use flexdir_core::text::WStr;
-use i_slint_backend_testing::{ElementHandle, ElementRoot, TestingBackend, TestingBackendOptions};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalSize, SharedString};
-use std::sync::Arc;
+use slint::ComponentHandle;
 
-struct Utc;
-impl TimeZone for Utc {
-    fn offset_minutes_at(&self, _utc: UtcTicks) -> i32 {
-        0
-    }
-}
-
-fn culture() -> Culture {
-    Culture {
-        group_separator: ",".into(),
-        decimal_separator: ".".into(),
-        date_separator: "-".into(),
-        time_separator: ":".into(),
-        short_date: "yyyy-MM-dd".into(),
-        short_time: "tt h:mm".into(),
-        am: "오전".into(),
-        pm: "오후".into(),
-    }
-}
-
-fn machine(clock: impl Fn() -> Now + 'static) -> Machine {
-    Machine {
-        culture: culture(),
-        tz: Box::new(Utc),
-        clock: Box::new(clock),
-        double_click_ms: 500,
-        drag_threshold: (4.0, 4.0),
-        profile_folder: None,
-        state_folder: None,
-    }
-}
-
-fn fixed_clock() -> Now {
-    Now {
-        utc: UtcTicks(639_028_224_000_000_000),
-        mono_ms: 1_000_000,
-    }
-}
-
-fn tick() {
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
-}
-
-/// The window with the runtime behind it and the test in the executor's seat.
-struct Screen {
-    ui: Main,
-    rt: Rc<Runtime>,
-    asked: Rc<RefCell<Vec<Effect>>>,
-}
-
-fn screen_with(clock: impl Fn() -> Now + 'static) -> Screen {
-    slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
-        mock_time: true,
-        threading: false,
-        renderer_name: Some("software".into()),
-    })))
-    .expect("one backend per test thread");
-    let ui = Main::new().expect("the window builds");
-    let asked = Rc::new(RefCell::new(Vec::new()));
-    let sink = asked.clone();
-    let rt = flexdir::start(&ui, machine(clock), move |e| sink.borrow_mut().push(e));
-    // A zero-sized item area would never ask for cells.
-    ui.window().set_size(LogicalSize::new(1000.0, 600.0));
-    ui.show().expect("the window shows");
-    tick();
-    tick();
-    Screen { ui, rt, asked }
-}
-
-fn screen() -> Screen {
-    screen_with(fixed_clock)
-}
-
-impl Screen {
-    fn by_id(&self, id: &str) -> ElementHandle {
-        self.all(id)
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| panic!("no element with accessible-id {id}"))
-    }
-
-    fn all(&self, id: &str) -> Vec<ElementHandle> {
-        let id = id.to_string();
-        self.ui
-            .root_element()
-            .query_descendants()
-            .match_predicate(move |e| e.accessible_id().as_deref() == Some(id.as_str()))
-            .find_all()
-    }
-
-    fn label(&self, id: &str) -> String {
-        self.by_id(id)
-            .accessible_label()
-            .unwrap_or_default()
-            .to_string()
-    }
-
-    fn status(&self) -> String {
-        self.label("status-left")
-    }
-
-    fn items(&self) -> ElementHandle {
-        self.ui
-            .root_element()
-            .query_descendants()
-            .match_id("ItemArea::items")
-            .find_first()
-            .expect("the item area's scroll view")
-    }
-
-    /// Names of the rows inside the item area's viewport, top to bottom.
-    fn rows(&self) -> Vec<String> {
-        let items = self.items();
-        let top = items.absolute_position().y;
-        let bottom = top + items.size().height;
-        let mut rows: Vec<(f32, String)> = self
-            .all("row")
-            .into_iter()
-            .map(|r| {
-                let (y, h) = (r.absolute_position().y, r.size().height);
-                let name = r.accessible_label().unwrap_or_default().to_string();
-                (y, h, name)
-            })
-            .filter(|(y, h, _)| y + h > top && *y < bottom)
-            .map(|(y, _, name)| (y, name))
-            .collect();
-        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-        rows.into_iter().map(|(_, name)| name).collect()
-    }
-
-    fn key(&self, pressed: SharedString) {
-        let window = self.ui.window();
-        window.dispatch_event(WindowEvent::KeyPressed {
-            text: pressed.clone(),
-        });
-        window.dispatch_event(WindowEvent::KeyReleased { text: pressed });
-        tick();
-    }
-
-    fn type_text(&self, text: &str) {
-        for c in text.chars() {
-            self.key(c.to_string().into());
-        }
-    }
-
-    fn click(&self, id: &str) {
-        self.by_id(id).mock_single_click(PointerEventButton::Left);
-        tick();
-    }
-
-    /// Clicks the empty part of the address row, types `path` and presses Enter.
-    fn submit_address(&self, path: &str) {
-        self.click("address-blank");
-        self.type_text(path);
-        self.key(Key::Return.into());
-    }
-
-    fn wheel(&self, notches: u32) {
-        let items = self.items();
-        for _ in 0..notches {
-            items.scroll(0.0, -120.0);
-            tick();
-        }
-    }
-
-    /// The latest request the core made in `slot`; everything asked so far is consumed.
-    fn take(&self, slot: Slot) -> (CancelKey, Job) {
-        let asked = std::mem::take(&mut *self.asked.borrow_mut());
-        asked
-            .into_iter()
-            .rev()
-            .find_map(|e| match e {
-                Effect::Io(r) if r.key.slot == slot => Some((r.key, r.job)),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("the core asked for no {slot:?}"))
-    }
-
-    fn count(&self, slot: Slot) -> usize {
-        let asked = self.asked.borrow();
-        let io = asked.iter().filter(|e| match e {
-            Effect::Io(r) => r.key.slot == slot,
-            _ => false,
-        });
-        io.count()
-    }
-
-    fn reply(&self, key: CancelKey, body: Reply) {
-        self.rt.dispatch(Msg::Io(IoReply { key, body }));
-        tick();
-    }
-
-    /// Answers the open in progress the way the executor does: no remembered view, batches
-    /// of 1 then 256, the end, then the sort the core asks a worker for.
-    fn serve(&self, entries: Vec<Arc<Entry>>) -> Opened {
-        let watch = self.peek(Slot::Watch);
-        let (view, _) = self.take(Slot::ViewState);
-        self.reply(view, Reply::FolderView(None));
-        let (listing, _) = self.take(Slot::Enumerate);
-        let mut rest = entries.as_slice();
-        let mut size = 1;
-        while !rest.is_empty() {
-            let (batch, tail) = rest.split_at(size.min(rest.len()));
-            self.reply(listing, Reply::Batch(batch.to_vec()));
-            rest = tail;
-            size = 256;
-        }
-        self.reply(listing, Reply::End(Ok(())));
-        self.settle();
-        Opened { watch }
-    }
-
-    /// Key of the latest request in `slot`, left in place.
-    fn peek(&self, slot: Slot) -> CancelKey {
-        let asked = self.asked.borrow();
-        let key = asked.iter().rev().find_map(|e| match e {
-            Effect::Io(r) if r.key.slot == slot => Some(r.key),
-            _ => None,
-        });
-        key.unwrap_or_else(|| panic!("the core asked for no {slot:?}"))
-    }
-
-    /// Runs the pure job the core handed to a worker, if it asked for one.
-    fn settle(&self) {
-        if self.count(Slot::Compute) == 0 {
-            return;
-        }
-        let (key, job) = self.take(Slot::Compute);
-        let Job::Compute(job) = job else {
-            panic!("the compute slot carries a compute job");
-        };
-        self.reply(key, job.run());
-    }
-}
-
-struct Opened {
-    watch: CancelKey,
-}
-
-fn files(prefix: &str, n: usize) -> Vec<Arc<Entry>> {
-    (0..n)
-        .map(|i| file(&format!("{prefix}{i:04}.txt"), 10))
-        .collect()
-}
+use screen::{files, fixed_clock, machine, screen, screen_with, testing_backend, tick};
 
 #[test]
 fn typing_an_address_and_enter_fills_the_list_progressively() {
@@ -423,15 +183,14 @@ fn a_rejected_address_shows_its_reason_and_escape_leaves_the_edit_box() {
     assert_eq!(s.count(Slot::ViewState), 0);
     assert!(!s.status().is_empty());
 
-    s.click("address-blank");
-    assert_eq!(s.ui.get_focus_zone(), "address");
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::Address);
     assert_eq!(
         s.by_id("address").accessible_value().as_deref(),
         Some("not a path"),
         "the typed text is kept so the typo can be fixed"
     );
-    s.key(Key::Escape.into());
-    assert_eq!(s.ui.get_focus_zone(), "list");
+    s.press(&[], Vk::ESCAPE, Key::Escape);
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
     assert!(s.all("address").is_empty());
 }
 
@@ -462,12 +221,7 @@ fn the_title_bar_close_button_hides_the_window_too() {
 
 #[test]
 fn a_message_sent_while_one_is_being_handled_waits_its_turn() {
-    slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
-        mock_time: true,
-        threading: false,
-        renderer_name: Some("software".into()),
-    })))
-    .expect("one backend per test thread");
+    testing_backend();
     let ui = Main::new().expect("the window builds");
     let slot: Rc<RefCell<Option<Rc<Runtime>>>> = Rc::new(RefCell::new(None));
     let view_reads = Rc::new(RefCell::new(Vec::new()));
