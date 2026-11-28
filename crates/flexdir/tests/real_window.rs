@@ -1,6 +1,6 @@
 //! The built `flexdir.exe` with its real window, on a desktop of its own: what UI Automation
-//! reads, whether the window paints, and that closing hides it. The user's desktop is never
-//! touched and its foreground window stays where it was.
+//! reads and invokes, whether the window paints in the OS theme, and that closing hides it.
+//! The user's desktop is never touched and its foreground window stays where it was.
 #![cfg(windows)]
 
 mod desktop;
@@ -8,23 +8,31 @@ mod desktop;
 use std::time::Duration;
 
 use desktop::{wait_for, Desktop, Uia, Window};
+use flexdir_win::{theme, Cancel};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 const EXE: &str = env!("CARGO_BIN_EXE_flexdir");
 const STEP: Duration = Duration::from_secs(20);
 const WHOLE: Duration = Duration::from_secs(90);
 
+/// `Theme.editor` of `ui/theme.slint`, the face of the item area: dark, light.
+const EDITOR_DARK: u32 = 0x1f2226;
+const EDITOR_LIGHT: u32 = 0xffffff;
+
 struct Seen {
     status: Vec<String>,
     rows: Vec<String>,
     crumbs: Vec<String>,
+    invoked: bool,
+    status_after_invoke: Option<Vec<String>>,
+    background: Option<u32>,
     colors: usize,
     hidden_after_close: bool,
     window_after_close: bool,
 }
 
 #[test]
-fn the_real_window_shows_the_folder_paints_and_hides_on_close() {
+fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides_on_close() {
     let folder = std::env::temp_dir().join(format!("flexdir-window-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("sub")).expect("create the folder");
     std::fs::write(folder.join("a.txt"), b"a").expect("write");
@@ -37,6 +45,8 @@ fn the_real_window_shows_the_folder_paints_and_hides_on_close() {
     // The software renderer needs no GPU surface, which a desktop nobody looks at may lack.
     let app = desk.launch(EXE, &[&path], &[("SLINT_BACKEND", "winit-software")]);
     let pid = app.pid;
+    let os_dark = theme::os_is_dark(&Cancel::new()).expect("the theme setting reads");
+    let background = if os_dark { EDITOR_DARK } else { EDITOR_LIGHT };
 
     let seen = desk.on(WHOLE, move || -> Result<Seen, String> {
         let window = wait_for(STEP, || Window::of(pid, "flex-dir")).ok_or("no window")?;
@@ -51,12 +61,31 @@ fn the_real_window_shows_the_folder_paints_and_hides_on_close() {
             uia.names("crumb"),
         );
 
+        let invoked = uia.invoke("row", "a.txt");
+        let selected = |uia: &Uia| {
+            let status = uia.names("status-left");
+            let one = status.iter().any(|s| s.starts_with("3개 중 1개 선택"));
+            one.then_some(status)
+        };
+        let status_after_invoke = wait_for(STEP, || selected(&uia));
+        // The empty part of the item area, below the three rows; the theme is read off
+        // the UI thread, so it may arrive a moment after the first frame.
+        let painted = |window: Window| {
+            let colour = window.colour_from_corner(60, 120);
+            colour.filter(|c| *c == background)
+        };
+        let seen_background =
+            wait_for(STEP, || painted(window)).or_else(|| window.colour_from_corner(60, 120));
+
         window.post_close();
         let hidden = wait_for(STEP, || (!window.is_visible()).then_some(())).is_some();
         Ok(Seen {
             status: seen_open.0,
             rows: seen_open.1,
             crumbs: seen_open.2,
+            invoked,
+            status_after_invoke,
+            background: seen_background,
             colors: colors.unwrap_or(1),
             hidden_after_close: hidden,
             window_after_close: window.exists(),
@@ -79,6 +108,17 @@ fn the_real_window_shows_the_folder_paints_and_hides_on_close() {
     assert!(
         seen.colors > 1,
         "the window painted more than one flat colour"
+    );
+    assert!(seen.invoked, "the row takes UI Automation's Invoke");
+    assert!(
+        seen.status_after_invoke.is_some(),
+        "invoking a row selects it and the status bar says so"
+    );
+    assert_eq!(
+        seen.background.map(|c| format!("{c:06x}")),
+        Some(format!("{background:06x}")),
+        "the item area is painted in the {} theme the OS is set to",
+        if os_dark { "dark" } else { "light" }
     );
     assert!(seen.hidden_after_close, "WM_CLOSE hides the window");
     assert!(seen.window_after_close, "the same window is still there");

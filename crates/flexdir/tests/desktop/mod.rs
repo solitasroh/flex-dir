@@ -28,8 +28,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
+    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_InvokePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
@@ -236,6 +236,23 @@ impl Window {
 
     /// How many different colours `PrintWindow` captures: 1 means nothing was painted.
     pub fn distinct_colors(self) -> usize {
+        let (_, _, mut pixels) = self.capture();
+        pixels.sort_unstable();
+        pixels.dedup();
+        pixels.len()
+    }
+
+    /// The colour (`0xRRGGBB`) `PrintWindow` captures at a point counted from the window's
+    /// bottom-right corner.
+    pub fn colour_from_corner(self, left_of: i32, above: i32) -> Option<u32> {
+        let (w, h, pixels) = self.capture();
+        let (x, y) = (w - left_of, h - above);
+        let inside = x >= 0 && y >= 0 && x < w && y < h;
+        inside.then(|| pixels[(y * w + x) as usize])
+    }
+
+    /// Width, height and the pixels of the window as `PrintWindow` draws it, row by row.
+    fn capture(self) -> (i32, i32, Vec<u32>) {
         // SAFETY: GDI objects made here are released here; `bits` is valid for `w * h`
         // pixels while the bitmap lives.
         unsafe {
@@ -261,18 +278,15 @@ impl Window {
                 .expect("a bitmap to print into");
             let previous = SelectObject(dc, bitmap.into());
             let _ = PrintWindow(self.hwnd(), dc, FULL_CONTENT);
-            let mut pixels: Vec<u32> =
-                std::slice::from_raw_parts(bits as *const u32, (w * h) as usize)
-                    .iter()
-                    .map(|p| p & 0x00ff_ffff)
-                    .collect();
+            let pixels: Vec<u32> = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize)
+                .iter()
+                .map(|p| p & 0x00ff_ffff)
+                .collect();
             SelectObject(dc, previous);
             let _ = DeleteObject(bitmap.into());
             let _ = DeleteDC(dc);
             ReleaseDC(None, screen);
-            pixels.sort_unstable();
-            pixels.dedup();
-            pixels.len()
+            (w, h, pixels)
         }
     }
 }
@@ -295,8 +309,8 @@ impl Uia {
         }
     }
 
-    /// Names of every element whose AutomationId is `id`, top to bottom on screen.
-    pub fn names(&self, id: &str) -> Vec<String> {
+    /// Every element whose AutomationId is `id` with its name, top to bottom on screen.
+    fn found(&self, id: &str) -> Vec<(String, IUIAutomationElement)> {
         // SAFETY: COM calls with live arguments; a failed call reads as "nothing there".
         unsafe {
             let wanted = VARIANT::from(BSTR::from(id));
@@ -309,15 +323,37 @@ impl Uia {
             let Ok(found) = self.root.FindAll(TreeScope_Descendants, &condition) else {
                 return Vec::new();
             };
-            let mut named: Vec<(i32, String)> = (0..found.Length().unwrap_or(0))
-                .filter_map(|i| found.GetElement(i).ok())
-                .filter_map(|e| {
-                    let top = e.CurrentBoundingRectangle().ok()?.top;
-                    Some((top, e.CurrentName().ok()?.to_string()))
-                })
-                .collect();
-            named.sort();
-            named.into_iter().map(|(_, name)| name).collect()
+            let mut named: Vec<(i32, String, IUIAutomationElement)> =
+                (0..found.Length().unwrap_or(0))
+                    .filter_map(|i| found.GetElement(i).ok())
+                    .filter_map(|e| {
+                        let top = e.CurrentBoundingRectangle().ok()?.top;
+                        Some((top, e.CurrentName().ok()?.to_string(), e))
+                    })
+                    .collect();
+            named.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+            named.into_iter().map(|(_, name, e)| (name, e)).collect()
+        }
+    }
+
+    /// Names of every element whose AutomationId is `id`, top to bottom on screen.
+    pub fn names(&self, id: &str) -> Vec<String> {
+        self.found(id).into_iter().map(|(name, _)| name).collect()
+    }
+
+    /// UI Automation's Invoke on the element `id` named `name`: the element's own default
+    /// action, with no input sent. False when there is no such element or it cannot be
+    /// invoked.
+    pub fn invoke(&self, id: &str, name: &str) -> bool {
+        let Some((_, element)) = self.found(id).into_iter().find(|(n, _)| n == name) else {
+            return false;
+        };
+        // SAFETY: COM calls on a live element.
+        unsafe {
+            element
+                .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                .and_then(|pattern| pattern.Invoke())
+                .is_ok()
         }
     }
 }
