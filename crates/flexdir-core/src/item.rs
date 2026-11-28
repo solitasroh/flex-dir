@@ -61,7 +61,8 @@ pub struct Entry {
     pub modified: Option<UtcTicks>,
     pub flags: Flags,
     /// Lowercased, no dot; empty for directories and `.bashrc` (spec 01 §3.1). A `Name` so the
-    /// type order and the type group label use its folded key without folding per compare.
+    /// type order compares its folded key without folding per compare. The type group label is
+    /// `text::upper(ext.raw())`, not `folded()`: the two tables differ (`ſ`).
     pub ext: Name,
     pub texts: RowTexts,
 }
