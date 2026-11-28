@@ -217,8 +217,11 @@ fn read(format: u32) -> Option<Vec<u8>> {
         let bytes = GetClipboardData(format).ok().and_then(|h| {
             let global = HGLOBAL(h.0);
             let size = GlobalSize(global);
+            if size == 0 {
+                return None;
+            }
             let source = GlobalLock(global).cast::<u8>();
-            if size == 0 || source.is_null() {
+            if source.is_null() {
                 return None;
             }
             let copy = std::slice::from_raw_parts(source, size).to_vec();
