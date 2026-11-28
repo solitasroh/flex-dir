@@ -106,12 +106,14 @@ mod app {
         }
 
         ui.show()?;
-        // The native window exists from here on; hiding it keeps the same handle.
-        match flexdir::window::attach(&ui, &bridge) {
-            Some(hwnd) => exec.set_owner(hwnd),
-            None => eprintln!("flex-dir: no native window to attach to"),
-        }
-        ui.invoke_focus_list();
+        // Hiding the window keeps its handle, so this happens once.
+        let (owner, weak) = (exec.clone(), ui.as_weak());
+        flexdir::window::attach_when_shown(&ui, &bridge, move |hwnd| {
+            owner.set_owner(hwnd);
+            if let Some(ui) = weak.upgrade() {
+                ui.invoke_focus_list();
+            }
+        });
         slint::run_event_loop_until_quit()?;
         flexdir::window::detach();
         drop(bridge);

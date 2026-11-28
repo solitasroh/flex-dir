@@ -19,12 +19,18 @@ const WHOLE: Duration = Duration::from_secs(90);
 const EDITOR_DARK: u32 = 0x1f2226;
 const EDITOR_LIGHT: u32 = 0xffffff;
 
+/// Virtual key and scan code.
+const F2: (u16, u8) = (0x71, 0x3C);
+const ESCAPE: (u16, u8) = (0x1B, 0x01);
+
 struct Seen {
     status: Vec<String>,
     rows: Vec<String>,
     crumbs: Vec<String>,
     invoked: bool,
     status_after_invoke: Option<Vec<String>>,
+    editor_after_f2: bool,
+    editor_gone_after_escape: bool,
     background: Option<u32>,
     colors: usize,
     hidden_after_close: bool,
@@ -68,6 +74,14 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
             one.then_some(status)
         };
         let status_after_invoke = wait_for(STEP, || selected(&uia));
+
+        // The window procedure's virtual key is what makes F2 a command: Slint's own key
+        // event carries no key the command table could match.
+        let editor = |uia: &Uia| !uia.names("rename").is_empty();
+        window.post_key(F2.0, F2.1);
+        let editor_after_f2 = wait_for(STEP, || editor(&uia).then_some(())).is_some();
+        window.post_key(ESCAPE.0, ESCAPE.1);
+        let editor_gone_after_escape = wait_for(STEP, || (!editor(&uia)).then_some(())).is_some();
         // The empty part of the item area, below the three rows; the theme is read off
         // the UI thread, so it may arrive a moment after the first frame.
         let painted = |window: Window| {
@@ -85,6 +99,8 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
             crumbs: seen_open.2,
             invoked,
             status_after_invoke,
+            editor_after_f2,
+            editor_gone_after_escape,
             background: seen_background,
             colors: colors.unwrap_or(1),
             hidden_after_close: hidden,
@@ -113,6 +129,14 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
     assert!(
         seen.status_after_invoke.is_some(),
         "invoking a row selects it and the status bar says so"
+    );
+    assert!(
+        seen.editor_after_f2,
+        "F2 from the window procedure opens the rename editor"
+    );
+    assert!(
+        seen.editor_gone_after_escape,
+        "Escape closes the rename editor"
     );
     assert_eq!(
         seen.background.map(|c| format!("{c:06x}")),

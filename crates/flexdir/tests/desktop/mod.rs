@@ -33,7 +33,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
-    WM_CLOSE,
+    WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
 };
 
 /// GENERIC_ALL: the test creates windows' owner process there and reads them.
@@ -232,6 +232,26 @@ impl Window {
         // SAFETY: a posted message with no pointers.
         unsafe { PostMessageW(Some(self.hwnd()), WM_CLOSE, WPARAM(0), LPARAM(0)) }
             .expect("post WM_CLOSE");
+    }
+
+    /// A key press and release as messages in the window's own queue, the way its window
+    /// procedure gets them from the keyboard. Not `SendInput`: nothing reaches the input
+    /// desktop.
+    pub fn post_key(self, vk: u16, scan_code: u8) {
+        let down = 1 | isize::from(scan_code) << 16;
+        let up = down | 1 << 30 | 1 << 31;
+        // SAFETY: posted messages with no pointers.
+        unsafe {
+            for (msg, lparam) in [(WM_KEYDOWN, down), (WM_KEYUP, up)] {
+                PostMessageW(
+                    Some(self.hwnd()),
+                    msg,
+                    WPARAM(usize::from(vk)),
+                    LPARAM(lparam),
+                )
+                .expect("post a key message");
+            }
+        }
     }
 
     /// How many different colours `PrintWindow` captures: 1 means nothing was painted.

@@ -29,12 +29,13 @@ pub(crate) fn begin_move(window: &slint::Window) {
 pub(crate) fn begin_move(_window: &slint::Window) {}
 
 #[cfg(windows)]
-pub use os::{attach, detach, drop_target};
+pub use os::{attach_when_shown, detach, drop_target};
 
 #[cfg(windows)]
 mod os {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::time::Duration;
 
     use flexdir_core::command::{Command, Mods};
     use flexdir_core::msg::DropEffect;
@@ -63,9 +64,14 @@ mod os {
     const THEME_AREA: &str = "ImmersiveColorSet";
     const SUBCLASS_ID: usize = 1;
 
+    /// How often the native window is looked for until it exists.
+    const LOOK_AGAIN: Duration = Duration::from_millis(10);
+
     thread_local! {
         /// The UI thread's bridge, for the window procedure, which gets no closure.
         static BRIDGE: RefCell<Option<Rc<Bridge>>> = const { RefCell::new(None) };
+        /// Looks for the native window until `attach` finds it.
+        static LOOKING: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     }
 
     pub(super) fn handle(window: &slint::Window) -> Option<isize> {
@@ -225,10 +231,34 @@ mod os {
         menu_commands(&menu.rows).get(index).copied()
     }
 
-    /// Puts the bridge behind the shown window: keys and theme changes from its window
-    /// procedure, native menus, drags out and file drops in. Answers the window's handle,
-    /// `None` when there is no native window to attach to.
-    pub fn attach(ui: &ui::Main, bridge: &Rc<Bridge>) -> Option<isize> {
+    /// Attaches once the native window exists and then calls `attached` with its handle.
+    /// Showing the window only asks for one: the windowing library makes it inside the
+    /// event loop, so there is none yet when `show` returns.
+    pub fn attach_when_shown(
+        ui: &ui::Main,
+        bridge: &Rc<Bridge>,
+        attached: impl Fn(isize) + 'static,
+    ) {
+        let (weak, bridge) = (ui.as_weak(), bridge.clone());
+        let look = slint::Timer::default();
+        look.start(slint::TimerMode::Repeated, LOOK_AGAIN, move || {
+            let found = weak.upgrade().and_then(|ui| attach(&ui, &bridge));
+            if let Some(hwnd) = found {
+                LOOKING.with(|l| {
+                    if let Some(look) = &*l.borrow() {
+                        look.stop();
+                    }
+                });
+                attached(hwnd);
+            }
+        });
+        LOOKING.with(|l| *l.borrow_mut() = Some(look));
+    }
+
+    /// Puts the bridge behind the window: keys and theme changes from its window procedure,
+    /// native menus, drags out and file drops in. Answers the window's handle, `None` while
+    /// there is no native window.
+    fn attach(ui: &ui::Main, bridge: &Rc<Bridge>) -> Option<isize> {
         let hwnd = handle(ui.window())?;
         BRIDGE.with(|b| *b.borrow_mut() = Some(bridge.clone()));
         // SAFETY: OLE is initialized on this thread before a window of it registers for
@@ -265,6 +295,7 @@ mod os {
 
     /// Lets go of the bridge once the event loop has ended.
     pub fn detach() {
+        LOOKING.with(|l| l.borrow_mut().take());
         BRIDGE.with(|b| b.borrow_mut().take());
     }
 }
