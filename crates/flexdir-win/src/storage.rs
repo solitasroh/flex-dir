@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::{
 
 use flexdir_core::location::Location;
 
-use crate::{known_folder, os_path, until_nul, Cancel, Halt};
+use crate::{known_folder, known_folder_unverified, os_path, until_nul, Cancel, Halt};
 
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
@@ -195,6 +195,13 @@ pub fn free_space(at: &Location, cancel: &Cancel) -> Result<Option<(u64, u64)>, 
     .is_ok();
     cancel.check()?;
     Ok(ok.then_some((free, total)))
+}
+
+/// The profile folder alone, the fallback a pane opens with nothing remembered. Asked on
+/// the UI thread before the window exists, so it is one folder and not the five of
+/// `known_folders`, and the disk is not asked whether it is there.
+pub fn profile() -> Option<Location> {
+    known_folder_unverified(&FOLDERID_Profile)
 }
 
 /// Always five, in menu order. A folder that is unset or does not parse keeps its slot.

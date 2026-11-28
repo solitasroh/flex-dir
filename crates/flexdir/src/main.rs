@@ -20,7 +20,7 @@ mod app {
     use flexdir_core::persist::PerfPoint;
     use flexdir_win::instance::{self, Gate, Primary};
     use flexdir_win::locale::{self, LocalZone};
-    use flexdir_win::storage::{self, KnownKind};
+    use flexdir_win::storage;
     use flexdir_win::tray::{Tray, TrayEvent};
     use flexdir_win::{files, update, Cancel};
     use slint::ComponentHandle;
@@ -126,16 +126,9 @@ mod app {
             }),
             double_click_ms,
             drag_threshold: (drag.0 as f32, drag.1 as f32),
-            profile_folder: profile_folder(),
+            profile_folder: storage::profile(),
             state_folder: state_folder(),
         }
-    }
-
-    /// The user's profile folder, asked once before the window exists.
-    fn profile_folder() -> Option<Location> {
-        let known = storage::known_folders(&Cancel::new()).ok()?;
-        let mut home = known.into_iter().filter(|f| f.kind == KnownKind::Home);
-        home.next()?.at
     }
 
     /// How long this process has existed, by the creation time the OS recorded: what was

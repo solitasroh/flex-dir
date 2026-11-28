@@ -147,13 +147,28 @@ pub(crate) fn until_nul(units: &[u16]) -> &[u16] {
     &units[..end]
 }
 
-/// `SHGetKnownFolderPath(id, 0, NULL)` as a location; `None` when unset or unparsable.
+/// `SHGetKnownFolderPath(id, 0, NULL)` as a location; `None` when unset or unparsable. The
+/// shell checks that the folder is there, which for a redirected one is a trip to the
+/// network.
 pub(crate) fn known_folder(id: &windows::core::GUID) -> Option<Location> {
+    known_folder_with(id, windows::Win32::UI::Shell::KF_FLAG_DEFAULT)
+}
+
+/// Where a known folder is set to be, without asking the disk whether it is there: for the
+/// UI thread, which must not wait on storage.
+pub(crate) fn known_folder_unverified(id: &windows::core::GUID) -> Option<Location> {
+    known_folder_with(id, windows::Win32::UI::Shell::KF_FLAG_DONT_VERIFY)
+}
+
+fn known_folder_with(
+    id: &windows::core::GUID,
+    flags: windows::Win32::UI::Shell::KNOWN_FOLDER_FLAG,
+) -> Option<Location> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    use windows::Win32::UI::Shell::SHGetKnownFolderPath;
     // SAFETY: on success the shell hands over a NUL-terminated string we free right here.
     let units = unsafe {
-        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(id, flags, None).ok()?;
         let units = p.as_wide().to_vec();
         CoTaskMemFree(Some(p.0 as *const _));
         units

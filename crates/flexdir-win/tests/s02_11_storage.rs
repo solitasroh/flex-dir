@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use flexdir_core::location::Location;
 use flexdir_win::storage::{
-    drive_label, drive_type_name, drives, free_space, known_folders, server_of_remote, space_root,
-    KnownKind,
+    drive_label, drive_type_name, drives, free_space, known_folders, profile, server_of_remote,
+    space_root, KnownKind,
 };
 use flexdir_win::{Cancel, Halt};
 use temp::{location, TempDir};
@@ -197,6 +197,13 @@ fn s02_14_home_is_the_profile_and_every_path_reparses_to_itself() {
         }
     }
     assert_eq!(known_folders(&Cancel::new()).unwrap(), list);
+}
+
+#[test]
+fn s02_14_the_profile_asked_alone_is_the_home_of_the_five() {
+    let list = known_folders(&Cancel::new()).unwrap();
+    assert_eq!(profile(), list[0].at);
+    assert!(profile().is_some());
 }
 
 #[test]

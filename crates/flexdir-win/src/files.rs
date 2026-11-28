@@ -8,13 +8,14 @@ use windows::Win32::UI::Shell::FOLDERID_RoamingAppData;
 
 use flexdir_core::location::Location;
 
-use crate::{code_of, io_failure, known_folder, located, os_path, std_path, Failure};
+use crate::{code_of, io_failure, known_folder_unverified, located, os_path, std_path, Failure};
 
 /// `%APPDATA%\flex-dir`, read through the known folder as .NET `ApplicationData` does. Not
 /// `%LOCALAPPDATA%`: Velopack owns that folder and an update or uninstall may clear it.
-/// Asking does not create it; each save does.
+/// Asking does not create it, each save does; nor does it look at the disk, since the UI
+/// thread asks before the window exists and a roaming folder may be on the network.
 pub fn state_dir() -> Option<Location> {
-    let roaming = known_folder(&FOLDERID_RoamingAppData)?;
+    let roaming = known_folder_unverified(&FOLDERID_RoamingAppData)?;
     roaming
         .child(&"flex-dir".encode_utf16().collect::<Vec<_>>())
         .ok()
