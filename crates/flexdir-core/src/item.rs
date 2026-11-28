@@ -93,8 +93,12 @@ impl Entry {
     pub fn content_risky(&self) -> bool {
         self.flags.contains(Flags::OFFLINE) || self.flags.contains(Flags::CLOUD)
     }
-    pub fn same_content(&self, _other: &Entry) -> bool {
-        todo!("name raw, size, modified, flags")
+    /// Ordinal on the name: a case-only rename is a content change.
+    pub fn same_content(&self, other: &Entry) -> bool {
+        self.name.raw() == other.name.raw()
+            && self.size == other.size
+            && self.modified == other.modified
+            && self.flags == other.flags
     }
 }
 
@@ -197,6 +201,8 @@ pub struct Reconciled {
 }
 
 /// Edit script so the visible window updates without a reset (scroll anchor kept).
+/// Ops apply in order and each index is into the list as edited so far; `Insert(i)` and
+/// `Replace(i)` put the new list's row `i` there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListOp {
     Remove(usize),
@@ -207,20 +213,103 @@ pub enum ListOp {
 
 /// renames -> removals -> rereads, then full sort (spec 01 §12). Runs on a worker
 /// (`Job::Compute`) because sorting 100k names on the UI thread is a visible stall.
+/// Renames go first or the old name would stay as a second row for the same file. A row
+/// whose content did not change keeps its old `Arc`, so the merge does not replace it.
 pub fn reconcile(
-    _current: &[Arc<Entry>],
-    _selection: &[Name],
-    _reread: Vec<Arc<Entry>>,
-    _removals: &[WStr],
-    _renames: &[(WStr, WStr)],
-    _order: &ItemOrder,
+    current: &[Arc<Entry>],
+    selection: &[Name],
+    reread: Vec<Arc<Entry>>,
+    removals: &[WStr],
+    renames: &[(WStr, WStr)],
+    order: &ItemOrder,
 ) -> Reconciled {
-    todo!()
+    let mut items: HashMap<Name, Arc<Entry>> = current
+        .iter()
+        .map(|e| (e.name.clone(), e.clone()))
+        .collect();
+    let mut selected: HashSet<Name> = selection.iter().cloned().collect();
+    for (old, new) in renames {
+        let (old, new) = (Name::new(old.clone()), Name::new(new.clone()));
+        // Not waiting for the new name's reread: without one the old name must still go.
+        if let Some(e) = items.remove(&old) {
+            let renamed = Entry::new(
+                new.raw().clone(),
+                e.size,
+                e.modified,
+                e.flags,
+                e.texts.clone(),
+            );
+            items.insert(new.clone(), Arc::new(renamed));
+        }
+        if selected.remove(&old) {
+            selected.insert(new);
+        }
+    }
+    for gone in removals {
+        let gone = Name::new(gone.clone());
+        items.remove(&gone);
+        selected.remove(&gone);
+    }
+    for e in reread {
+        items.insert(e.name.clone(), e);
+    }
+    let prior: HashMap<&Name, &Arc<Entry>> = current.iter().map(|e| (&e.name, e)).collect();
+    let mut entries: Vec<Arc<Entry>> = items
+        .into_values()
+        .map(|e| match prior.get(&e.name) {
+            Some(&old) if old.same_content(&e) => old.clone(),
+            _ => e,
+        })
+        .collect();
+    order.sort(&mut entries);
+    let selection = entries
+        .iter()
+        .filter(|e| selected.contains(&e.name))
+        .map(|e| e.name.clone())
+        .collect();
+    let ops = diff(current, &entries);
+    Reconciled {
+        entries,
+        selection,
+        ops,
+    }
 }
 
 /// Edit script from old to new order (spec 03 §2.4 merge path). Pure and tested alone.
-pub fn diff(_old: &[Arc<Entry>], _new: &[Arc<Entry>]) -> Vec<ListOp> {
-    todo!()
+/// Removes vanished names from the back, then walks the new list: a name not found at or
+/// after `i` is inserted at `i` (its sorted place), one found later moves to `i`, and a
+/// different instance at `i` is replaced. Leftover case duplicates are removed at the end.
+pub fn diff(old: &[Arc<Entry>], new: &[Arc<Entry>]) -> Vec<ListOp> {
+    let keep: HashSet<&Name> = new.iter().map(|e| &e.name).collect();
+    let mut rows: Vec<&Arc<Entry>> = old.iter().collect();
+    let mut ops = Vec::new();
+    for i in (0..rows.len()).rev() {
+        if !keep.contains(&rows[i].name) {
+            rows.remove(i);
+            ops.push(ListOp::Remove(i));
+        }
+    }
+    for (i, row) in new.iter().enumerate() {
+        let Some(found) = rows[i..].iter().position(|r| r.name == row.name) else {
+            rows.insert(i, row);
+            ops.push(ListOp::Insert(i));
+            continue;
+        };
+        if found != 0 {
+            let moved = rows.remove(i + found);
+            rows.insert(i, moved);
+            ops.push(ListOp::Move {
+                from: i + found,
+                to: i,
+            });
+        }
+        if !Arc::ptr_eq(rows[i], row) {
+            rows[i] = row;
+            ops.push(ListOp::Replace(i));
+        }
+    }
+    ops.extend((new.len()..rows.len()).rev().map(ListOp::Remove));
+    ops
 }
 
 /// Group header label (spec 01 §7.2). `now` and `tz` are arguments, never read here.
