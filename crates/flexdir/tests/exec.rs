@@ -1,0 +1,445 @@
+//! The executor with the real reducer against real folders under the temp directory. No
+//! window: the test is the UI thread, woken through the executor's mailbox like the app is.
+#![cfg(windows)]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use flexdir::exec::Exec;
+use flexdir_core::command::Command;
+use flexdir_core::effect::{
+    CancelKey, Effect, Failure, IoReply, IoRequest, Job, Owner, Reply, Slot,
+};
+use flexdir_core::item::{Culture, TimeZone, UtcTicks};
+use flexdir_core::location::Location;
+use flexdir_core::msg::{Input, Msg, Target, TimerId};
+use flexdir_core::settings::Settings;
+use flexdir_core::sort::SortKey;
+use flexdir_core::state::{App, TabId};
+use flexdir_core::update::{self, Env};
+use flexdir_core::view::{self, AppView, CellKind};
+use flexdir_core::viewmode::Viewport;
+
+const LIMIT: Duration = Duration::from_secs(20);
+const TAB: TabId = TabId(2);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(test: &str) -> TempDir {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!("flexdir-{}-{n}-{test}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("create temp dir");
+        TempDir(path)
+    }
+
+    fn with_files(test: &str, prefix: &str, n: usize) -> TempDir {
+        let dir = TempDir::new(test);
+        for i in 0..n {
+            std::fs::write(dir.0.join(format!("{prefix}{i:04}.txt")), b"x").expect("write");
+        }
+        dir
+    }
+
+    fn text(&self) -> String {
+        self.0.display().to_string()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn location(p: &Path) -> Location {
+    use std::os::windows::ffi::OsStrExt;
+    let units: Vec<u16> = p.as_os_str().encode_wide().collect();
+    Location::parse(&units).expect("temp paths parse")
+}
+
+struct Utc;
+impl TimeZone for Utc {
+    fn offset_minutes_at(&self, _utc: UtcTicks) -> i32 {
+        0
+    }
+}
+
+fn culture() -> Culture {
+    Culture {
+        group_separator: ",".into(),
+        decimal_separator: ".".into(),
+        date_separator: "-".into(),
+        time_separator: ":".into(),
+        short_date: "yyyy-MM-dd".into(),
+        short_time: "tt h:mm".into(),
+        am: "오전".into(),
+        pm: "오후".into(),
+    }
+}
+
+/// The reducer with the executor behind it. `pump` is the UI thread's wake.
+struct Rig {
+    app: App,
+    exec: Exec,
+    woke: Receiver<()>,
+    wakes: Arc<AtomicUsize>,
+    culture: Culture,
+    started: Instant,
+    /// Sizes of the listing batches that arrived, with the generation that asked.
+    batches: Vec<(u32, usize)>,
+    /// Everything that arrived and was not a listing batch.
+    others: Vec<IoReply>,
+    timers: Vec<TimerId>,
+}
+
+impl Rig {
+    fn new(state: Option<&TempDir>) -> Rig {
+        let (tx, woke) = mpsc::channel();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let count = wakes.clone();
+        let exec = Exec::new(state.map(|d| location(&d.0)), move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            let _ = tx.send(());
+        });
+        let mut rig = Rig {
+            app: App::new(Settings::default()),
+            exec,
+            woke,
+            wakes,
+            culture: culture(),
+            started: Instant::now(),
+            batches: Vec::new(),
+            others: Vec::new(),
+            timers: Vec::new(),
+        };
+        rig.send(Msg::Input(Input::Viewport {
+            tab: TAB,
+            viewport: Viewport {
+                size: (800.0, 480.0),
+                offset: (0.0, 0.0),
+            },
+        }));
+        rig
+    }
+
+    fn send(&mut self, msg: Msg) {
+        let env = Env {
+            now: UtcTicks(639_028_224_000_000_000),
+            mono_ms: self.started.elapsed().as_millis() as u64,
+            tz: &Utc,
+            culture: &self.culture,
+            double_click_ms: 500,
+            drag_threshold: (4.0, 4.0),
+            profile_folder: None,
+            state_folder: None,
+            version: "0.0.0-test",
+        };
+        for effect in update::step(&mut self.app, msg, &env) {
+            self.exec.submit(effect);
+        }
+    }
+
+    fn open(&mut self, path: &str) {
+        self.send(Msg::Input(Input::AddressSubmit {
+            tab: TAB,
+            text: path.into(),
+        }));
+    }
+
+    fn view(&self) -> AppView {
+        view::project(&self.app)
+    }
+
+    fn status(&self) -> String {
+        self.view().status.left
+    }
+
+    fn names(&self) -> Vec<String> {
+        let cells = self.view().panes.remove(0).area.cells;
+        cells
+            .into_iter()
+            .filter(|c| c.kind == CellKind::Entry)
+            .map(|c| c.name)
+            .collect()
+    }
+
+    /// One wake: everything in the mailbox goes through the reducer.
+    fn pump(&mut self, wait: Duration) {
+        if self.woke.recv_timeout(wait).is_err() {
+            return;
+        }
+        for msg in self.exec.take_mail() {
+            match &msg {
+                Msg::Io(IoReply {
+                    key,
+                    body: Reply::Batch(b),
+                }) => self.batches.push((key.gen, b.len())),
+                Msg::Io(r) => self.others.push(IoReply {
+                    key: r.key,
+                    body: copy(&r.body),
+                }),
+                Msg::Timer(id) => self.timers.push(*id),
+                _ => {}
+            }
+            self.send(msg);
+        }
+    }
+
+    fn pump_until(&mut self, what: &str, done: impl Fn(&Rig) -> bool) {
+        let deadline = Instant::now() + LIMIT;
+        while !done(self) {
+            assert!(
+                Instant::now() < deadline,
+                "{what}: not within {LIMIT:?}; status {:?}",
+                self.status()
+            );
+            self.pump(Duration::from_millis(50));
+        }
+    }
+
+    fn pump_for(&mut self, time: Duration) {
+        let deadline = Instant::now() + time;
+        while Instant::now() < deadline {
+            self.pump(Duration::from_millis(20));
+        }
+    }
+
+    fn close(self) {
+        assert!(
+            self.exec.shutdown(Duration::from_secs(5)),
+            "every executor thread ends within the limit"
+        );
+    }
+}
+
+/// The replies the tests look at, without the listings they carry.
+fn copy(body: &Reply) -> Reply {
+    match body {
+        Reply::Released => Reply::Released,
+        Reply::End(r) => Reply::End(r.clone()),
+        Reply::FreeSpace(s) => Reply::FreeSpace(*s),
+        Reply::FolderView(v) => Reply::FolderView(v.clone()),
+        _ => Reply::Bool(true),
+    }
+}
+
+fn key(slot: Slot, gen: u32) -> CancelKey {
+    CancelKey {
+        owner: Owner::Tab(TAB),
+        slot,
+        gen,
+    }
+}
+
+#[test]
+fn a_folder_of_300_arrives_as_1_256_43_and_ends_sorted_with_free_space() {
+    let dir = TempDir::with_files("fill", "f", 300);
+    let mut rig = Rig::new(None);
+    rig.open(&dir.text());
+    rig.pump_until("the listing completes", |r| r.status() == "항목 300개");
+    rig.pump_until("free space answers", |r| !r.view().status.right.is_empty());
+
+    let sizes: Vec<usize> = rig.batches.iter().map(|(_, n)| *n).collect();
+    assert_eq!(sizes, [1, 256, 43]);
+    assert_eq!(rig.names()[..3], ["f0000.txt", "f0001.txt", "f0002.txt"]);
+    assert!(rig.view().status.right.starts_with("여유 공간 "));
+    let first = rig.view().panes.remove(0).area.cells.remove(0);
+    assert_eq!(first.size, "1 KB");
+    assert!(first.modified.starts_with("20"), "{:?}", first.modified);
+    rig.close();
+}
+
+#[test]
+fn opening_another_folder_mid_listing_shows_only_the_second() {
+    let big = TempDir::with_files("first", "a", 3000);
+    let small = TempDir::with_files("second", "b", 5);
+    let mut rig = Rig::new(None);
+    rig.open(&big.text());
+    rig.pump_until("the first batch of the big folder", |r| {
+        !r.batches.is_empty()
+    });
+    rig.open(&small.text());
+    rig.pump_until("the second folder completes", |r| r.status() == "항목 5개");
+    rig.pump_for(Duration::from_millis(300));
+
+    assert_eq!(rig.status(), "항목 5개");
+    assert!(
+        rig.names().iter().all(|n| n.starts_with('b')),
+        "{:?}",
+        rig.names()
+    );
+    let from_first: usize = rig
+        .batches
+        .iter()
+        .filter(|(gen, _)| *gen == 1)
+        .map(|(_, n)| n)
+        .sum();
+    assert!(
+        from_first < 3000,
+        "the first listing was cut short, {from_first} rows came"
+    );
+    rig.close();
+}
+
+#[test]
+fn files_created_and_deleted_outside_show_up_through_the_watch() {
+    let dir = TempDir::with_files("watch", "w", 2);
+    let mut rig = Rig::new(None);
+    rig.open(&dir.text());
+    rig.pump_until("the listing completes", |r| r.status() == "항목 2개");
+
+    std::fs::write(dir.0.join("new.txt"), b"hello").expect("write");
+    rig.pump_until("the new file appears", |r| r.status() == "항목 3개");
+    assert_eq!(rig.names(), ["new.txt", "w0000.txt", "w0001.txt"]);
+
+    std::fs::remove_file(dir.0.join("w0000.txt")).expect("remove");
+    rig.pump_until("the deleted file goes", |r| r.status() == "항목 2개");
+    assert_eq!(rig.names(), ["new.txt", "w0001.txt"]);
+    rig.close();
+}
+
+#[test]
+fn a_folder_that_is_not_there_fails_the_open_instead_of_reading_forever() {
+    let dir = TempDir::new("gone");
+    let mut rig = Rig::new(None);
+    rig.open(&format!("{}\\nope\\deeper", dir.text()));
+    rig.pump_until("the open gives up", |r| {
+        let v = r.view();
+        v.status.error && !v.status.left.contains("읽는 중")
+    });
+    rig.close();
+}
+
+#[test]
+fn a_cancelled_watch_answers_released_and_nothing_else() {
+    let dir = TempDir::new("released");
+    let mut rig = Rig::new(None);
+    let watch = key(Slot::Watch, 7);
+    rig.exec.submit(Effect::Io(IoRequest {
+        key: watch,
+        job: Job::Watch(location(&dir.0)),
+    }));
+    rig.pump_for(Duration::from_millis(200));
+    rig.exec.submit(Effect::Cancel(watch));
+    rig.pump_until("the watch lets go", |r| !r.others.is_empty());
+    rig.pump_for(Duration::from_millis(200));
+
+    assert_eq!(rig.others.len(), 1);
+    assert_eq!(rig.others[0].key, watch);
+    assert!(matches!(rig.others[0].body, Reply::Released));
+    rig.close();
+}
+
+#[test]
+fn a_view_saved_for_a_folder_is_read_back_by_the_next_open() {
+    let state = TempDir::new("state");
+    let dir = TempDir::with_files("view", "v", 3);
+    let mut rig = Rig::new(Some(&state));
+    rig.open(&dir.text());
+    rig.pump_until("the listing completes", |r| r.status() == "항목 3개");
+    assert_eq!(rig.view().panes[0].sort_indicator, Some((0, false)));
+    rig.send(Msg::Command {
+        cmd: Command::SortBy(SortKey::Size),
+        target: Target::Tab(TAB),
+    });
+    rig.pump_until("the save answers", |r| {
+        r.others.iter().any(|o| o.key.slot == Slot::Store)
+    });
+    rig.close();
+    assert!(state.0.join("view-state.json").exists());
+
+    let mut again = Rig::new(Some(&state));
+    again.open(&dir.text());
+    again.pump_until("the listing completes", |r| r.status() == "항목 3개");
+    assert_eq!(again.view().panes[0].sort_indicator, Some((1, false)));
+    again.close();
+}
+
+#[test]
+fn a_job_with_no_executor_yet_answers_failure() {
+    let rig = Rig::new(None);
+    let asked = key(Slot::KnownFolders, 0);
+    rig.exec.submit(Effect::Io(IoRequest {
+        key: asked,
+        job: Job::KnownFolders,
+    }));
+    rig.woke.recv_timeout(LIMIT).expect("the answer");
+    let mut mail = rig.exec.take_mail();
+    assert_eq!(mail.len(), 1);
+    let Some(Msg::Io(reply)) = mail.pop() else {
+        panic!("a reply");
+    };
+    assert_eq!(reply.key, asked);
+    assert!(matches!(reply.body, Reply::End(Err(Failure::Other(_)))));
+    rig.close();
+}
+
+#[test]
+fn a_timer_comes_back_after_its_delay() {
+    let mut rig = Rig::new(None);
+    let id = TimerId::Backoff(TAB, 0);
+    let asked = Instant::now();
+    rig.exec.submit(Effect::Timer {
+        id,
+        after: Duration::from_millis(80),
+    });
+    rig.pump_until("the timer fires", |r| !r.timers.is_empty());
+    assert_eq!(rig.timers, [id]);
+    assert!(asked.elapsed() >= Duration::from_millis(80));
+    rig.close();
+}
+
+#[test]
+fn shutdown_ends_listings_watches_and_long_timers_within_the_limit() {
+    let big = TempDir::with_files("shutdown", "s", 2000);
+    let mut rig = Rig::new(None);
+    rig.open(&big.text());
+    rig.exec.submit(Effect::Timer {
+        id: TimerId::Backoff(TAB, 0),
+        after: Duration::from_secs(600),
+    });
+    rig.pump_until("the listing is under way", |r| !r.batches.is_empty());
+
+    let asked = Instant::now();
+    assert!(rig.exec.shutdown(Duration::from_secs(5)));
+    assert!(asked.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn the_ui_thread_is_woken_once_per_emptied_mailbox() {
+    let dir = TempDir::with_files("wake", "k", 1500);
+    let rig = Rig::new(None);
+    let listing = key(Slot::Enumerate, 3);
+    let prep = flexdir_core::effect::RowPrep {
+        show_hidden: false,
+        order: flexdir_core::sort::ItemOrder {
+            sort: flexdir_core::sort::SortSpec::name_ascending(),
+            folders_first: true,
+        },
+        culture: Arc::new(culture()),
+    };
+    rig.exec.submit(Effect::Io(IoRequest {
+        key: listing,
+        job: Job::Enumerate {
+            folder: location(&dir.0),
+            prep,
+        },
+    }));
+    // 7 batches and the end: each wake is one emptied mailbox filling again, never more.
+    let (mut rounds, mut arrived) = (0, 0);
+    while arrived < 8 {
+        rig.woke
+            .recv_timeout(LIMIT)
+            .expect("a wake while replies are due");
+        rounds += 1;
+        arrived += rig.exec.take_mail().len();
+    }
+    assert_eq!(arrived, 8);
+    assert_eq!(rig.wakes.load(Ordering::SeqCst), rounds);
+    rig.close();
+}
