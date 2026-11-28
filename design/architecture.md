@@ -80,7 +80,9 @@ UI 스레드는 `Vec<Arc<Entry>>` 를 덧붙이기만 한다.
 ```rust
 // crates/flexdir/src/bridge/input.rs  (Slint -> Msg, no decisions here)
 ui.on_key(move |zone, pane, ev| -> bool {
-    let (zone, chord, text) = (zone_of(zone), chord_of(&ev), first_char(&ev));
+    // The chord is the virtual key the window subclass saw in WM_KEYDOWN, not Slint's text
+    // (5.4: Ctrl+Shift+1 arrives as '!'); the text is kept for type-ahead only.
+    let (zone, chord, text) = (zone_of(zone), last_virtual_key(), first_char(&ev));
     // Slint needs accept/reject now, but dispatch may only queue (modal loop re-entry),
     // so "handled?" is the pure lookup, answered synchronously before dispatching.
     let handled = command::handles(zone, pane.is_some(), chord, text); // route() hit, or List-zone printable char (type-ahead)
@@ -90,17 +92,18 @@ ui.on_key(move |zone, pane, ev| -> bool {
     handled
 });
 
-// crates/flexdir-core/src/update/workspace.rs
-pub fn copy_to_other(ws: &Workspace, out: &mut Out) {
-    let Some(other) = ws.other_pane() else { return };           // MRU rule, spec 04 §2.3
-    let Some(dest) = other.active_tab().nav.folder.clone() else { return }; // current folder only
-    let src = ws.active_pane().active_tab();
-    let items = src.selected_in_screen_order();                   // spec 03 §14 공통
-    if items.is_empty() { return }
-    out.push(Effect::Io(IoRequest {
-        key: CancelKey { owner: Owner::Tab(src.id), slot: Slot::FileOp, gen: 0 },
-        job: Job::FileOp(FileOp::Copy { sources: items, dest }),
-    }));
+// crates/flexdir-core/src/update/files.rs
+pub fn to_other_pane(app: &mut App, cmd: Command, out: &mut Out) {
+    let Some(dest) = app.ws.other_pane()                          // MRU rule, spec 04 §2.3
+        .and_then(|p| p.active_tab().nav.folder.clone()) else { return }; // current folder only
+    let src = app.ws.active_pane().active_tab();
+    let moving = cmd == Command::MoveToOther;
+    if moving && src.nav.folder.as_ref() == Some(&dest) { return } // a move in place is nothing
+    let sources = selected_in_screen_order(src);                  // spec 03 §14 공통
+    if sources.is_empty() { return }
+    let op = if moving { FileOp::Move { sources, dest } } else { FileOp::Copy { sources, dest } };
+    // Its own key; the reply releases the command for the next run (non-reentrant).
+    send(app, src.id, Slot::FileOp, Some(cmd), FollowUp::None, Job::FileOp(op), out);
 }
 ```
 
@@ -111,27 +114,33 @@ pub fn copy_to_other(ws: &Workspace, out: &mut Out) {
 ### 1.4 (c) 외부 변경이 선택을 유지한 채 반영되는 흐름
 
 ```rust
-// crates/flexdir-core/src/update/watch.rs  (sketch: update::nav::on_changes / apply_reconciled)
-pub fn on_changes(tab: &mut Tab, gen: u32, changes: Vec<FolderChange>, env: &Env, out: &mut Out) {
-    if gen != tab.nav.gen.0 { return }                                 // stale watch
-    match tab.nav.phase {
-        OpenPhase::Enumerating { .. } | OpenPhase::LoadingView { .. } => { tab.watch.held.extend(changes); return }
-        _ if tab.chrome.status == Status::Error => { stop_watch(tab, out); return } // spec 03 §4.3-2
-        _ => {}
+// crates/flexdir-core/src/update/watch.rs
+// A reply of an older generation never gets here: update::io drops it by `key.gen`.
+pub fn on_changes(tab: &mut Tab, show_hidden: bool, changes: Vec<FolderChange>, env: &Env, out: &mut Out) {
+    // Not active: this watch's own open failed (fail_open stopped it) or it ended. The
+    // folder's later state, such as a rejected address's error status, does not matter.
+    if !tab.watch.active || tab.watch.reread_due { return }            // an overflow reread covers it
+    if tab.nav.phase != OpenPhase::Idle || tab.watch.applying.is_some() {
+        tab.watch.held.extend(changes);                                // spec 03 §4.3-1, applied after
+        return;
     }
-    let batch = ChangeBatch::from(&changes);                           // pure, spec 01 §11.2
-    if batch.full_refresh { return overflow(tab, env, out) }           // WatchBackoff, spec 03 §4.4
-    out.push(stat(tab, batch));                                        // Job::Stat -> Reply::Stat
+    apply(tab, show_hidden, &changes, env, out);
 }
 
-// Reply::Stat arrives -> Job::Compute(Reconcile { rev, entries, selection, .. }) off the UI thread
-// Reply::Reconciled arrives:
-pub fn apply_reconciled(tab: &mut Tab, rev: u64, r: Reconciled, out: &mut Out) {
-    if rev != tab.content.rev { return recompute(tab, out) }           // list moved meanwhile
-    tab.content.entries = r.entries;                                    // one swap
-    tab.inter.selection.replace(r.selection);                           // renames carry selection
-    tab.content.rev += 1;
-    tab.inter.viewport.offset = viewmode::anchor_after(&r.ops, ..);    // first visible item stays
+fn apply(tab: &mut Tab, show_hidden: bool, changes: &[FolderChange], env: &Env, out: &mut Out) {
+    let batch = ChangeBatch::from(changes);                            // pure, spec 01 §11.2
+    if batch.full_refresh { return overflow(tab, env, out) }           // WatchBackoff, spec 03 §4.4
+    out.io(tab.id, Slot::Stat, tab.nav.gen.0, Job::Stat { .. });       // -> Reply::Stat
+}
+
+// Reply::Stat arrives -> Job::Compute(Reconcile { rev, entries, selection, .. }) off the UI thread.
+// Reply::Reconciled arrives; update::listing drops it and asks again if `rev` moved meanwhile:
+pub(crate) fn apply_reconciled(tab: &mut Tab, show_hidden: bool, result: Reconciled, env: &Env, out: &mut Out) {
+    tab.content.entries = result.entries;                              // one swap
+    listing::list_changed(tab, &result.ops, env);                      // rev += 1, offset kept by anchor_after
+    tab.inter.selection.replace(result.selection);                     // renames carry selection
+    nav::refresh_status(tab, env.culture);
+    flush_held(tab, show_hidden, env, out);
 }
 ```
 
@@ -144,7 +153,7 @@ pub fn apply_reconciled(tab: &mut Tab, rev: u64, r: Reconciled, out: &mut Out) {
 ```rust
 // crates/flexdir-core/src/command.rs
 pub const KEYMAP: &[Binding] = &[
-    Binding { zone: Zone::Window, chord: alt(Key::Up), cmd: Command::GoUp },        // key
+    b(W, ALT, Vk::UP, Command::GoUp),                                                 // key
     /* … */
 ];
 pub const TOOLBAR: &[ToolbarEntry] = &[
@@ -161,12 +170,13 @@ pub const MORE_MENU: &[(u8, BarItem)] = &[
 
 | 입구 | 경로 |
 |---|---|
-| 키 | Slint 의 영역별 `FocusScope` → `Input::Key{zone, chord}` → `command::route(zone, chord)` → `commands::run(cmd)` |
-| 툴바 버튼 | `view::project` 가 `TOOLBAR` 로 `ButtonView{cmd, tooltip, enabled}` 목록을 만든다 → Slint 가 `for` 로 그림 → 클릭은 "그 목록의 몇 번째" 로 돌아옴 → bridge 가 `Command` 로 되돌림 → `commands::run` |
-| 메뉴 항목 | `UiAction::ShowMenu{ menu: view::menu(..) }` → bridge 가 Win32 `TrackPopupMenuEx` (UI 스레드 모달, 시제품에서 확인됨) → 고른 행 → `Msg::Command` → `commands::run` |
+| 키 | Slint 의 영역별 `FocusScope` → `Input::Key{zone, chord}` (chord = 가상 키 + 수정키) → `command::route_from(zone, in_pane, chord)` → `commands::run(cmd, target)` |
+| 툴바 버튼 | `view::project` 가 `TOOLBAR` 로 `ToolItemView` 목록(`ButtonView{action, tooltip, enabled, checked}` 과 구분선)을 만든다 → Slint 가 `for` 로 그림 → 클릭은 "그 목록의 몇 번째" 로 돌아옴 → bridge 가 `ButtonAction` 으로 되돌림 → 명령이면 `commands::run`, 드롭다운이면 `Input::OpenMenu` |
+| 메뉴 항목 | `Input::OpenMenu` → `UiAction::ShowMenu{ menu: view::menu(..) }` → bridge 가 Win32 `TrackPopupMenuEx` (UI 스레드 모달, 시제품에서 확인됨) → 고른 행 → `Msg::Command{cmd, target: menu.target}` → `commands::run` |
 
-`commands::run` 은 실행 순간 `spec(cmd).enabled(app)` 를 다시 본다(명세 03 §25). 툴팁 `상위 폴더 (Alt+↑)` 는
-`KEYMAP` 에서 만들어지므로 단축키를 바꾸면 툴팁이 따라간다.
+`commands::run` 은 실행 순간 `command::enabled(app, cmd, target)` 를 다시 본다(명세 03 §25): 활성 조건과,
+재진입 금지 명령이 아직 돌고 있지 않은가. 툴팁 `상위 폴더 (Alt+↑)` 는 `KEYMAP` 에서 만들어지므로 단축키를 바꾸면
+툴팁이 따라간다.
 
 ---
 
@@ -410,6 +420,8 @@ pub struct App {
     pub(crate) icons: HashMap<(WStr, bool, u32), IconState>,   // (ext, dir, px): shared, survives navigation
     pub(crate) busy: HashSet<(Scope, Command)>,                 // non-reentrant commands in flight
     pub(crate) last_saved: Option<GlobalViewState>,
+    pub(crate) pointer: Pointer,         // the one mouse: press session, deferred click, re-click rename wait, click count
+    pub(crate) inflight: HashMap<CancelKey, Pending>,           // file requests and what their last reply owes
     /* … */
 }
 
@@ -420,7 +432,7 @@ pub struct Tab { id: TabId, nav: Nav, content: Content, inter: Interaction, watc
 
 pub struct Nav     { folder, pending, history, gen: Gen, phase: OpenPhase, address_edit, address_editing, free_space }
 pub struct Content { entries: Vec<Arc<Entry>>, rev: u64, view: FolderView, reread_buffer, slots_cache }
-pub struct Interaction { selection, focus: Option<Name>, renaming, typeahead, viewport: Viewport, pointer: PointerState, reveal_pending }
+pub struct Interaction { selection, focus: Option<Name>, renaming, typeahead, viewport: Viewport, reveal_pending }
 ```
 
 - `OpenPhase` 가 열기의 진행 단계를 담는다: `LoadingView{target, moving, reason}` → `Enumerating{moving, batches, shown}`
@@ -486,21 +498,25 @@ god object 방지 장치 두 가지:
 pub struct CommandSpec {
     pub label: &'static str,
     pub icon: Icon,                       // Glyph(char) | Path(svg commands) | None
-    pub enabled: fn(&App) -> bool,
+    pub enabled: fn(&App, Target) -> bool, // per tab: each pane's toolbar asks for its own tab
     pub non_reentrant: bool,              // AsyncRelayCommand default, spec 03 §2.8 / 04 §13
 }
 pub fn spec(cmd: Command) -> CommandSpec;          // exhaustive match: a variant without a spec does not compile
-pub const KEYMAP: &[Binding];                       // (Zone, Chord, Command)
+pub const KEYMAP: &[Binding];                       // (zones, virtual key, ModsMatch, Command)
 pub const TOOLBAR: &[ToolbarEntry];                 // BarItem (Cmd | Separator | Dropdown | ViewModes | GroupKeys | …), fold_rank, align_right
 pub fn handles(zone: Zone, in_pane: bool, chord: Chord, text: Option<char>) -> bool;  // sync "key accepted?" for Slint
 pub fn route(zone: Zone, in_pane: bool, chord: Chord) -> Option<Command>;
 pub fn tooltip(cmd: Command) -> String;             // label + first chord from KEYMAP
+pub fn enabled(app: &App, cmd: Command, target: Target) -> bool; // spec().enabled and not busy
 ```
 
+- `Chord` 는 Windows 가상 키 코드와 수정키다. 창·페인·목록 행은 수정키가 정확히 같아야 맞고(`ModsMatch::Exactly`),
+  이름 편집기 행은 수정키와 무관하게(`Any`), `Ctrl+Space` 만 Ctrl 이 있을 때(`WithCtrl`) 맞는다(`RenameEditor.cs:97-111`).
 - 키 라우팅 순서: 포커스가 있는 영역 → (페인 안이면) `Zone::Pane` → `Zone::Window`. 글자를 만드는 키는 표에 없으므로
   `None` → bridge 가 "처리 안 함" 을 돌려 텍스트 상자가 받는다(명세 03 §12.2 함정).
-- 이름 편집기에서 삼키는 키 목록(Enter·Esc·방향키·Home·End·PageUp/Down·Tab·Delete·Backspace·F2·F5·Ctrl+Space)은
-  `Zone::RenameEditor` 의 `Command::Swallow` 행들이다.
+- 이름 편집기 셋(목록 항목·탭 제목·즐겨찾기)은 한 표를 쓴다. 삼키는 키 목록(Enter·Esc·방향키·Home·End·PageUp/Down·Tab·
+  Delete·Backspace·F2·F5·Ctrl+Space)은 `EDITORS` 영역의 `Command::Swallow` 행들이고, Esc 만 편집기마다 취소 명령이 다르다.
+  삼키지 않는 키가 페인·창으로 가는지는 `policy::name_editor_lets_shortcuts_through` 하나가 정한다.
 - Slint 로 넘어가는 것은 `Command` 가 아니라 "이번 투영 목록의 몇 번째" 다. bridge 가 직전 투영의 목록으로 되돌린다.
   그래서 `Command` ↔ 정수 변환 표를 따로 두지 않는다(손으로 맞추는 목록이 하나 줄어든다).
 
@@ -725,6 +741,7 @@ Key/Button/Menu ──> Command ──> commands::run ──> update/<area>.rs �
 | 파일 | 하는 일 |
 |---|---|
 | `crates/flexdir-core/src/command.rs` | `Command` 변형, `spec()` 갈래(라벨·아이콘·활성 조건·재진입), `KEYMAP` 행, `TOOLBAR` 행(접힘 순번), `MORE_MENU`/`TAB_MENU` 행 |
+| `crates/flexdir-core/src/update/commands.rs` | 빠짐없는 `match` 에 그 변형의 갈래 하나 |
 | `crates/flexdir-core/src/update/files.rs` (그 명령의 영역) | `commands::run` 에서 부르는 처리 함수 |
 | (새 종류의 입출력이 필요할 때만) `core/src/effect.rs`, `flexdir-win/src/<x>.rs`, `flexdir/src/exec.rs` | `Job`/`Reply` 한 쌍, 실행 함수, 배치 표 한 줄 |
 
@@ -779,12 +796,13 @@ Key/Button/Menu ──> Command ──> commands::run ──> update/<area>.rs �
 | 현재 앱의 상태표시줄이 늘 비어 있음 (`design/behavior-decisions.md` A-1) | `view::status_bar` 한 함수 |
 | 03 불확실 1·2·9 · 늦춤이 새로 고침으로 안 풀림 / 여유 공간 안 지움 / 이름변경 대상이 폴더 이동 후에도 남음 | `update::nav::begin_open` 의 `OpenReason` 별 초기화 목록 |
 | 03 불확실 3 · 주소 파싱 오류의 `Error` 상태가 눌러붙음 | `update::nav::on_address_rejected` |
-| 03 불확실 4 · 접힌 그룹을 건너뛰는 조작과 안 건너뛰는 조작 | `update::input::item_scope(op)` — 조작마다 "밟을 수 있는 항목" / "목록 전체" 를 고르는 표 |
+| 03 불확실 4 · 접힌 그룹을 건너뛰는 조작과 안 건너뛰는 조작 | `policy::only_arrow_moves_skip_collapsed_groups` — `update::input` 의 방향키 이동은 "밟을 수 있는 항목", 나머지 조작은 이 함수가 고른 범위를 쓴다 |
 | 03 불확실 8 · 감시 적용 중 사용자 선택이 덮임 | `update::watch::apply_reconciled` |
-| 03 불확실 13 · 잘라내기 후 같은 폴더 붙여넣기 | `update::files::paste` 의 대상 검사 한 줄 |
+| 03 불확실 13 · 잘라내기 후 같은 폴더 붙여넣기 | `policy::paste_of_cut_into_its_own_folder_runs` (`update::files` 의 붙여넣기 응답이 부른다) |
 | 03 불확실 19 · 같은 폴더 다시 읽기가 주소 입력을 닫음 | `begin_open` 의 초기화 목록(위와 같은 자리) |
-| **예외** 05 불확실 1 · 스크롤바 누름이 빈 곳 클릭으로 읽힘 | 구조상 스크롤바 누름은 항목 영역 `TouchArea` 에 오지 않는다(주석의 결정). 현재 코드 동작을 원하면 `update::input::pointer_down` 에 영역 갈래 하나 |
-| 05 불확실 2 · 이름 편집 중 `Ctrl+L`·`Alt+D`·창 단축키가 샘 | `command::KEYMAP` 의 `Zone::RenameEditor` 행들 |
+| **예외** 05 불확실 1 · 스크롤바 누름이 빈 곳 클릭으로 읽힘 | 구조상 스크롤바 누름은 항목 영역 입력(`Input::Pointer`)으로 오지 않는다(주석의 결정, `Input::Pointer` 문서 주석). 뷰포트 밖 점은 `update::input::hit` 이 `Outside` 로 버린다. 현재 코드 동작을 원하면 그 갈래 하나 |
+| 05 불확실 2 · 이름 편집 중 `Ctrl+L`·`Alt+D`·창 단축키가 샘 | `policy::name_editor_lets_shortcuts_through` (`command::route_from` 이 부른다) |
+| 05 불확실 6 · 주소 편집 Esc 가 친 글자를 되돌리지 않음 | `policy::address_escape_restores_path` (`update::input::end_address_edit`) |
 | 05 불확실 8·10 · 설정 화면에서 Esc·창 단축키·Tab | `KEYMAP` 의 `Zone::Settings`·`Zone::Address` 행들 |
 | 05 불확실 4 · 탭 줄 휠의 정수 나눗셈 | `tabstrip::wheel` |
 | **예외** 05 불확실 13 · 트리를 접은 채 페인 스플리터를 끌면 트리 폭 120 | 구조상 생기지 않는다(트리 폭은 트리 스플리터 끝에서만 `Input::TreeWidth` 로 온다). 재현을 원하면 `update::workspace::splitter_end` 한 줄 |
