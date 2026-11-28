@@ -48,8 +48,8 @@ pub fn command(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut
             check_update(app, true, busy, out);
         }
         Command::OpenStateFolder => {
-            app.settings.open = false;
             if let Some(folder) = env.state_folder.clone() {
+                app.settings.open = false;
                 open_in_active_tab(app, folder, out);
             }
         }
