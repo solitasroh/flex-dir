@@ -526,3 +526,22 @@ fn s03_4_6_a_pending_tab_opens_on_first_activation() {
         matches!(fx.job(tab, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\later"))
     );
 }
+
+/// §4.5, §4.6: a watch that could not start ends on its own, and nothing more comes from
+/// it. A tab that came in front just before that end was handled waits for that watch, and
+/// opens when the end arrives.
+#[test]
+fn s03_4_6_a_watch_that_ended_by_itself_lets_the_coming_tab_open() {
+    let mut h = Harness::new();
+    h.open("C:\\w", vec![file("a", 1)]);
+    let watch = h.watch_key();
+    h.take_effects();
+    h.command(Command::NewTab, Target::Active);
+    let coming = h.active_tab();
+    assert_eq!(h.take_effects().count(coming, Slot::ViewState), 0);
+    h.reply(
+        watch,
+        Reply::End(Err(Failure::Other("not supported".into()))),
+    );
+    assert_eq!(h.take_effects().count(coming, Slot::ViewState), 1);
+}
