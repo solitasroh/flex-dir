@@ -26,6 +26,7 @@ pub mod storage;
 pub mod theme;
 pub mod thumbs;
 pub mod tools;
+pub mod tray;
 pub mod update;
 pub mod watch;
 pub mod window;

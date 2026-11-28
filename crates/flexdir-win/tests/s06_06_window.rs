@@ -4,6 +4,8 @@
 
 #[path = "common/desktop.rs"]
 mod desktop;
+#[path = "common/hidden_window.rs"]
+mod hidden_window;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -204,7 +206,7 @@ fn primary_work_area() -> ScreenRect {
     )
 }
 
-fn rect_of(w: &desktop::Window) -> ScreenRect {
+fn rect_of(w: &hidden_window::Window) -> ScreenRect {
     let mut rect = RECT::default();
     // SAFETY: our own window; the out pointer is a local.
     unsafe { GetWindowRect(w.hwnd(), &mut rect) }.unwrap();
@@ -218,7 +220,7 @@ fn rect_of(w: &desktop::Window) -> ScreenRect {
 
 type Seen = Rc<RefCell<Vec<Event>>>;
 
-fn hooked(w: &desktop::Window, caption: i32) -> Seen {
+fn hooked(w: &hidden_window::Window, caption: i32) -> Seen {
     let seen: Seen = Rc::default();
     let sink = seen.clone();
     window::attach(
@@ -232,7 +234,7 @@ fn hooked(w: &desktop::Window, caption: i32) -> Seen {
     seen
 }
 
-fn send(w: &desktop::Window, msg: u32, wparam: usize, lparam: isize) -> isize {
+fn send(w: &hidden_window::Window, msg: u32, wparam: usize, lparam: isize) -> isize {
     // SAFETY: a message to our own window on this thread; pointer arguments outlive it.
     unsafe { SendMessageW(w.hwnd(), msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
 }
@@ -241,7 +243,7 @@ fn send(w: &desktop::Window, msg: u32, wparam: usize, lparam: isize) -> isize {
 fn s05_window_subclass_reports_theme_keys_and_session_end() {
     let desk = Desktop::new("subclass");
     let seen = desk.on(LIMIT, || {
-        let w = desktop::Window::new(100, 100, 1000, 700);
+        let w = hidden_window::Window::new(100, 100, 1000, 700);
         let seen = hooked(&w, 32);
         let name = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let immersive = name("ImmersiveColorSet");
@@ -278,7 +280,7 @@ fn s05_window_subclass_reports_theme_keys_and_session_end() {
 fn s05_window_subclass_answers_hit_tests_and_takes_the_maximize_click() {
     let desk = Desktop::new("hittest");
     let (codes, events, swallowed) = desk.on(LIMIT, || {
-        let w = desktop::Window::new(100, 200, 1000, 700);
+        let w = hidden_window::Window::new(100, 200, 1000, 700);
         let seen = hooked(&w, 32);
         let at = |x: i32, y: i32| (((y as u16 as u32) << 16) | x as u16 as u32) as isize;
         let codes = [
@@ -307,11 +309,11 @@ fn s05_window_subclass_answers_hit_tests_and_takes_the_maximize_click() {
 fn s06_07_present_shows_without_restoring_a_minimized_window() {
     let desk = Desktop::new("present");
     let (shown, still_minimized) = desk.on(LIMIT, || {
-        let hidden = desktop::Window::new(100, 100, 400, 300);
+        let hidden = hidden_window::Window::new(100, 100, 400, 300);
         window::present(hidden.0);
         // SAFETY: our own windows on this thread.
         let shown = unsafe { IsWindowVisible(hidden.hwnd()) }.as_bool();
-        let minimized = desktop::Window::new(100, 100, 400, 300);
+        let minimized = hidden_window::Window::new(100, 100, 400, 300);
         unsafe {
             let _ = ShowWindow(minimized.hwnd(), SW_SHOWMINNOACTIVE);
         }
@@ -328,9 +330,9 @@ fn s06_06_5_an_offscreen_window_comes_to_the_primary_work_area() {
     let desk = Desktop::new("onscreen");
     let work = primary_work_area();
     let (moved, rect, kept, kept_rect) = desk.on(LIMIT, move || {
-        let lost = desktop::Window::new(-30000, -30000, 800, 600);
+        let lost = hidden_window::Window::new(-30000, -30000, 800, 600);
         let moved = window::bring_onscreen(lost.0);
-        let on = desktop::Window::new(work.x, work.y, 400, 300);
+        let on = hidden_window::Window::new(work.x, work.y, 400, 300);
         let kept = window::bring_onscreen(on.0);
         (moved, rect_of(&lost), kept, rect_of(&on))
     });
@@ -345,7 +347,7 @@ fn s06_06_3_placement_round_trips_in_screen_pixels() {
     let desk = Desktop::new("placement");
     let work = primary_work_area();
     let (read, applied) = desk.on(LIMIT, move || {
-        let w = desktop::Window::new(0, 0, 100, 100);
+        let w = hidden_window::Window::new(0, 0, 100, 100);
         // SAFETY: our own window on this thread.
         unsafe {
             SetWindowPos(
@@ -373,7 +375,7 @@ fn s05_window_frame_metrics_are_the_content_and_its_monitors_work_area() {
     let desk = Desktop::new("frame");
     let work = primary_work_area();
     let (content, area) = desk.on(LIMIT, move || {
-        let w = desktop::Window::new(work.x + 10, work.y + 10, 640, 480);
+        let w = hidden_window::Window::new(work.x + 10, work.y + 10, 640, 480);
         window::frame_metrics(w.0).expect("metrics")
     });
     assert_eq!(content, r(work.x + 10, work.y + 10, 640, 480));
@@ -384,7 +386,7 @@ fn s05_window_frame_metrics_are_the_content_and_its_monitors_work_area() {
 fn s05_window_resize_border_is_positive() {
     let desk = Desktop::new("border");
     let (x, y) = desk.on(LIMIT, || {
-        let w = desktop::Window::new(0, 0, 100, 100);
+        let w = hidden_window::Window::new(0, 0, 100, 100);
         window::resize_border(w.0)
     });
     assert!(x > 0 && y > 0, "{x} {y}");
