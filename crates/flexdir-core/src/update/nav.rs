@@ -237,7 +237,8 @@ pub fn on_batch(tab: &mut Tab, batch: Vec<Arc<Entry>>, env: &Env, out: &mut Out)
     if !moving {
         tab.content.reread_buffer.extend(batch);
     } else if first {
-        tab.content.entries = batch;
+        let folder = tab.nav.folder.as_ref().expect("a listing has a folder");
+        tab.content.replace(folder, batch);
         tab.inter.viewport.offset = (0.0, 0.0);
         listing::list_changed(tab, Labels::Carried(Vec::new()), &[], env);
     } else {
@@ -289,7 +290,8 @@ pub fn on_end(
         Err(failure) => fail_open(tab, failure, env, out),
         Ok(()) if moving && batches <= 1 => {
             if shown == 0 {
-                tab.content.entries.clear();
+                let folder = tab.nav.folder.as_ref().expect("a listing has a folder");
+                tab.content.replace(folder, Vec::new());
                 listing::list_changed(tab, Labels::Kept, &[], env);
                 tab.nav.first_item_since = None;
             }
@@ -343,7 +345,7 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
         Failure::Other(_) => (ErrorKind::Unknown, folder.clone()),
     };
     let reason = error::describe(kind, &at);
-    tab.content.entries.clear();
+    tab.content.replace(&folder, Vec::new());
     tab.content.reread_buffer.clear();
     listing::list_changed(tab, Labels::Kept, &[], env);
     tab.chrome.status = Status::Error;

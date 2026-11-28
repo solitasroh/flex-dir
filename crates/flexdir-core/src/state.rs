@@ -11,7 +11,7 @@ use crate::effect::{CancelKey, Drive};
 use crate::history::History;
 use crate::item::{ChangeBatch, Entry, FolderChange, UtcTicks};
 use crate::layout::TREE_DEFAULT_WIDTH;
-use crate::location::Location;
+use crate::location::{ChildNameError, Location};
 use crate::msg::Target;
 use crate::persist::{FolderView, GlobalViewState, WindowPlacement, DEFAULT_COLUMNS};
 use crate::selection::Selection;
@@ -358,6 +358,7 @@ impl Tab {
                 free_space: String::new(),
             },
             content: Content {
+                of: None,
                 entries: Vec::new(),
                 rev: 0,
                 view: FolderView::default(),
@@ -475,6 +476,10 @@ pub enum OpenReason {
 }
 
 pub struct Content {
+    /// The folder `entries` were read from. While another folder is being opened it is not
+    /// the tab's folder: the previous rows stay on screen until the first batch arrives.
+    /// Private, so a row's path can only be made through this list (spec 03 §2.3-4).
+    of: Option<Location>,
     pub(crate) entries: Vec<Arc<Entry>>,
     /// Bumped on every list or order change; compute jobs carry it and are dropped when it moved.
     pub(crate) rev: u64,
@@ -484,6 +489,29 @@ pub struct Content {
     /// Headers and slots of grouped Details; `None` while the list is drawn flat.
     pub(crate) slots_cache: Option<GroupedSlots>,
     pub(crate) groups: Groups,
+}
+
+impl Content {
+    /// The folder the rows on screen belong to; none before the first list.
+    pub(crate) fn folder(&self) -> Option<&Location> {
+        self.of.as_ref()
+    }
+
+    /// Where the row called `name` is. The one way from a row to a path.
+    pub(crate) fn path(&self, name: &Name) -> Option<Location> {
+        self.of.as_ref()?.child_of_listing(name)
+    }
+
+    /// Where a row would be under a name the user typed; `None` without a list.
+    pub(crate) fn sibling(&self, typed: &[u16]) -> Option<Result<Location, ChildNameError>> {
+        Some(self.of.as_ref()?.child(typed))
+    }
+
+    /// The list becomes `folder`'s.
+    pub(crate) fn replace(&mut self, folder: &Location, entries: Vec<Arc<Entry>>) {
+        self.of = Some(folder.clone());
+        self.entries = entries;
+    }
 }
 
 /// The group label of every entry, kept beside the list so a list change labels only the

@@ -120,7 +120,10 @@ pub fn on_reconciled(
         return;
     }
     if tab.nav.phase == (OpenPhase::Settling { moving: false }) {
-        tab.content.entries = result.entries;
+        // A reread started before the folder's first batch merges into the previous
+        // folder's rows; what comes out is this folder's list all the same.
+        let folder = tab.nav.folder.as_ref().expect("a listing has a folder");
+        tab.content.replace(folder, result.entries);
         tab.content.reread_buffer.clear();
         list_changed(tab, Labels::Carried(labels), &result.ops, env);
         nav::finish_open(tab, show_hidden, env, out);

@@ -1,9 +1,7 @@
 //! Spec 01 §12: merging external changes into the list while keeping the selection.
 use std::sync::Arc;
 
-use flexdir_core::item::{
-    diff, entry_location, reconcile, Entry, Flags, ListOp, RowTexts, UtcTicks,
-};
+use flexdir_core::item::{diff, reconcile, Entry, Flags, ListOp, RowTexts, UtcTicks};
 use flexdir_core::location::Location;
 use flexdir_core::sort::{ItemOrder, SortSpec};
 use flexdir_core::text::{Name, WStr};
@@ -151,7 +149,7 @@ fn s01_12_renamed_entry_takes_the_new_extension_and_location() {
     let e = &r.entries[0];
     assert_eq!(e.ext.raw().to_display(), "md");
     let docs = Location::parse(w("C:\\Docs").units()).expect("valid");
-    let at = entry_location(&docs, e).expect("child");
+    let at = docs.child_of_listing(&e.name).expect("child");
     assert_eq!(at.display().to_display(), "C:\\Docs\\report.md");
 }
 

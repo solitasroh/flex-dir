@@ -240,6 +240,20 @@ fn s03_17_a_thumbnail_is_asked_for_the_row_where_it_was_read() {
     assert_eq!(asked, ["C:\\a\\x.txt"]);
 }
 
+/// A row's path comes from the list it is in, never from the tab's folder: no reducer
+/// module joins a folder and a name itself.
+#[test]
+fn s03_02_no_reducer_joins_a_folder_and_a_row_name_itself() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/update");
+    for file in std::fs::read_dir(dir).expect("the reducer modules") {
+        let path = file.expect("a module").path();
+        let text = std::fs::read_to_string(&path).expect("readable");
+        for joins in ["child_of_listing", ".child("] {
+            assert!(!text.contains(joins), "{} uses {joins}", path.display());
+        }
+    }
+}
+
 /// A refresh pressed before the first batch rereads the new folder as a same-folder merge;
 /// the list that comes out of it is the new folder's.
 #[test]

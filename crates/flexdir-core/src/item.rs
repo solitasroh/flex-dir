@@ -2,7 +2,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::location::Location;
 use crate::sort::{Criterion, ItemOrder, SortKey, SortSpec};
 use crate::text::{lower, upper, Name, WStr};
 
@@ -673,9 +672,4 @@ pub mod format {
             }
         }
     }
-}
-
-/// Parent of an entry's location, for activation and shell calls.
-pub fn entry_location(folder: &Location, e: &Entry) -> Option<Location> {
-    folder.child_of_listing(&e.name)
 }

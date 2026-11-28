@@ -76,7 +76,13 @@ pub(crate) fn flush_held(tab: &mut Tab, show_hidden: bool, env: &Env, out: &mut 
 }
 
 fn apply(tab: &mut Tab, show_hidden: bool, changes: &[FolderChange], env: &Env, out: &mut Out) {
-    let Some(folder) = tab.nav.folder.clone().filter(|_| !changes.is_empty()) else {
+    // The answers are merged into the rows, so the rows' folder is the one read.
+    let Some(folder) = tab
+        .content
+        .folder()
+        .cloned()
+        .filter(|_| !changes.is_empty())
+    else {
         return;
     };
     let batch = ChangeBatch::from(changes);

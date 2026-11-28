@@ -6,7 +6,6 @@
 use crate::command::{self, Command, Mods};
 use crate::effect::{CancelKey, Effect, Failure, FileOp, Job, Owner, Reply, Slot, UiAction};
 use crate::error;
-use crate::item::entry_location;
 use crate::location::Location;
 use crate::msg::{DropEffect, DropPoint, Target};
 use crate::policy;
@@ -38,19 +37,16 @@ fn send(
 /// Spec 03 §14 공통: the selection walked in screen order; a selected name no longer listed
 /// is left out.
 fn selected_in_screen_order(tab: &Tab) -> Vec<Location> {
-    let Some(folder) = &tab.nav.folder else {
-        return Vec::new();
-    };
     tab.content
         .entries
         .iter()
         .filter(|e| tab.inter.selection.contains(&e.name))
-        .filter_map(|e| entry_location(folder, e))
+        .filter_map(|e| tab.content.path(&e.name))
         .collect()
 }
 
-/// Every selected name under the folder: listed ones in screen order, then the rest.
-fn all_selected(tab: &Tab, folder: &Location) -> Vec<Location> {
+/// Every selected name under the rows' folder: listed ones in screen order, then the rest.
+fn all_selected(tab: &Tab) -> Vec<Location> {
     let listed = tab
         .content
         .entries
@@ -64,7 +60,7 @@ fn all_selected(tab: &Tab, folder: &Location) -> Vec<Location> {
         .filter(|n| !tab.content.entries.iter().any(|e| e.name == **n));
     listed
         .chain(unlisted)
-        .filter_map(|n| folder.child_of_listing(n))
+        .filter_map(|n| tab.content.path(n))
         .collect()
 }
 
@@ -164,7 +160,7 @@ pub fn to_other_pane(app: &mut App, cmd: Command, out: &mut Out) {
     };
     let src = app.ws.active_pane().active_tab();
     let moving = cmd == Command::MoveToOther;
-    if moving && src.nav.folder.as_ref() == Some(&dest) {
+    if moving && src.content.folder() == Some(&dest) {
         return;
     }
     let sources = selected_in_screen_order(src);
@@ -195,12 +191,7 @@ pub fn activate(app: &mut App, id: TabId, index: usize, out: &mut Out) {
         return;
     };
     let entry = tab.content.entries[index].clone();
-    let Some(at) = tab
-        .nav
-        .folder
-        .as_ref()
-        .and_then(|f| entry_location(f, &entry))
-    else {
+    let Some(at) = tab.content.path(&entry.name) else {
         return;
     };
     if entry.is_dir() {
@@ -225,10 +216,16 @@ pub fn context_menu(app: &mut App, id: TabId, screen: (i32, i32), out: &mut Out)
     let Some(tab) = app.tab(Target::Tab(id)) else {
         return;
     };
-    let Some(folder) = tab.nav.folder.clone() else {
+    let targets = all_selected(tab);
+    // The selection is of the rows; with none the menu is the folder's own.
+    let of = if targets.is_empty() {
+        tab.nav.folder.as_ref()
+    } else {
+        tab.content.folder()
+    };
+    let Some(folder) = of.cloned() else {
         return;
     };
-    let targets = all_selected(tab, &folder);
     let names = targets.iter().map(|l| l.name()).collect();
     let pins = if targets.is_empty() {
         vec![folder.clone()]
@@ -258,10 +255,7 @@ pub fn drag_out(app: &mut App, id: TabId, out: &mut Out) -> bool {
     let Some(tab) = app.tab(Target::Tab(id)) else {
         return false;
     };
-    let Some(folder) = &tab.nav.folder else {
-        return false;
-    };
-    let paths = all_selected(tab, folder);
+    let paths = all_selected(tab);
     if paths.is_empty() {
         return false;
     }
@@ -288,7 +282,7 @@ fn drop_target(tab: &Tab, at: Point) -> Option<Location> {
     let folder = tab.nav.folder.as_ref()?;
     match input::hit(tab, at) {
         input::Hit::Entry(i) if tab.content.entries[i].is_dir() => {
-            entry_location(folder, &tab.content.entries[i])
+            tab.content.path(&tab.content.entries[i].name)
         }
         _ => Some(folder.clone()),
     }
@@ -386,9 +380,6 @@ pub fn commit_rename(app: &mut App, id: TabId, text: &str, out: &mut Out) {
         return;
     };
     out.push(Effect::Ui(UiAction::FocusList(id)));
-    let Some(folder) = tab.nav.folder.clone() else {
-        return;
-    };
     let Some(name) = tab.inter.renaming.take() else {
         return;
     };
@@ -397,11 +388,11 @@ pub fn commit_rename(app: &mut App, id: TabId, text: &str, out: &mut Out) {
     if text.trim().is_empty() || Name::new(WStr::from_units(&units)) == name {
         return;
     }
-    if let Err(e) = folder.child(&units) {
+    if let Some(Err(e)) = tab.content.sibling(&units) {
         tab.chrome.message = Some(error::name_error(e, text));
         return;
     }
-    let Some(item) = folder.child_of_listing(&name) else {
+    let Some(item) = tab.content.path(&name) else {
         return;
     };
     let job = Job::FileOp(FileOp::Rename {

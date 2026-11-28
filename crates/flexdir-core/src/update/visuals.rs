@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::effect::{Job, Owner, Reply, Slot};
-use crate::item::{entry_location, Entry};
+use crate::item::Entry;
 use crate::state::{App, FollowUp, IconState, Tab, ThumbKey, ThumbState};
 use crate::text::{Name, WStr};
 use crate::update::{io, listing, Out};
@@ -78,7 +78,7 @@ pub(crate) fn refresh(app: &mut App, out: &mut Out) {
 /// of rows that stay: a cancelled request is no verdict, so the new generation asks again.
 /// A row that left gives its picture back and keeps its verdict.
 fn reschedule(tab: &mut Tab, rows: &[Arc<Entry>], keys: Vec<ThumbKey>, px: u32, out: &mut Out) {
-    let visuals = &mut tab.visuals;
+    let (visuals, content) = (&mut tab.visuals, &tab.content);
     out.cancel(tab.id, Slot::Visuals, visuals.gen);
     visuals.gen += 1;
     visuals.px = px;
@@ -91,14 +91,13 @@ fn reschedule(tab: &mut Tab, rows: &[Arc<Entry>], keys: Vec<ThumbKey>, px: u32, 
             *state = ThumbState::Done(None);
         }
     }
-    let folder = tab.nav.folder.clone();
     for (entry, key) in rows.iter().zip(&keys) {
         if visuals.thumbs.contains_key(key) {
             continue;
         }
         // Folders have no thumbnail, and touching a cloud placeholder or an offline file
         // starts a download: their verdict is "none" without asking.
-        let at = folder.as_ref().and_then(|f| entry_location(f, entry));
+        let at = content.path(&entry.name);
         match at.filter(|_| !entry.is_dir() && !entry.content_risky()) {
             Some(at) => {
                 visuals.thumbs.insert(key.clone(), ThumbState::Asked);
