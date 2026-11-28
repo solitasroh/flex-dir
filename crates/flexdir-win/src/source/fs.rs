@@ -169,20 +169,22 @@ fn records(buf: &[u64]) -> Vec<Found> {
     let mut out = Vec::new();
     let mut offset = 0usize;
     loop {
-        // SAFETY: offsets come from the OS's own chain inside the FETCH bytes it filled;
-        // each record is 8-aligned and its name lies within the buffer.
+        // SAFETY: offsets come from the OS's own chain inside the FETCH bytes it filled, and
+        // each record's name lies within the buffer. A record is not always on an 8-byte
+        // boundary, so nothing is read through a reference to it.
         let (info, name) = unsafe {
-            let info = &*base.add(offset).cast::<FILE_FULL_DIR_INFO>();
-            let name = std::slice::from_raw_parts(
-                info.FileName.as_ptr(),
-                info.FileNameLength as usize / 2,
-            );
+            let at = base.add(offset).cast::<FILE_FULL_DIR_INFO>();
+            let info = at.read_unaligned();
+            let first = std::ptr::addr_of!((*at).FileName).cast::<u16>();
+            let name: Vec<u16> = (0..info.FileNameLength as usize / 2)
+                .map(|i| first.add(i).read_unaligned())
+                .collect();
             (info, name)
         };
         if name != [u16::from(b'.')] && name != [u16::from(b'.'), u16::from(b'.')] {
             let flags = Flags::from_win32(info.FileAttributes);
             out.push(Found {
-                name: WStr::from_units(name),
+                name: WStr::from_units(&name),
                 size: if flags.contains(Flags::DIRECTORY) {
                     0
                 } else {
@@ -196,5 +198,38 @@ fn records(buf: &[u64]) -> Vec<Found> {
             return out;
         }
         offset += info.NextEntryOffset as usize;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::records;
+
+    const NAME_AT: usize = 68;
+
+    /// One `FILE_FULL_DIR_INFO` at `at`: the offset to the next one and the name.
+    fn put(bytes: &mut [u8], at: usize, next: u32, name: &str) {
+        let name: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        bytes[at..at + 4].copy_from_slice(&next.to_le_bytes());
+        bytes[at + 60..at + 64].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        bytes[at + NAME_AT..at + NAME_AT + name.len()].copy_from_slice(&name);
+    }
+
+    /// The root of a drive was seen to chain a record at an offset that is no multiple of
+    /// eight, whatever the documentation says.
+    #[test]
+    fn a_record_the_os_chained_off_the_eight_byte_grid_is_read_all_the_same() {
+        let mut bytes = [0u8; 256];
+        put(&mut bytes, 0, 74, "ab");
+        put(&mut bytes, 74, 0, "c.txt");
+        let mut words = [0u64; 32];
+        for (word, eight) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *word = u64::from_ne_bytes(*eight);
+        }
+        let names: Vec<String> = records(&words)
+            .iter()
+            .map(|found| found.name.to_display())
+            .collect();
+        assert_eq!(names, ["ab", "c.txt"]);
     }
 }
