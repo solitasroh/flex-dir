@@ -17,6 +17,7 @@ pub mod location;
 pub mod persist;
 pub mod policy;
 pub mod selection;
+pub mod settings;
 pub mod sort;
 pub mod tabstrip;
 pub mod text;

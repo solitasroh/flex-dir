@@ -4,4 +4,16 @@
 //!
 //! Goal for writing: the C# app (rollback) can read what we write. Byte-identical output is
 //! kept where cheap (golden tests), not pursued for its own sake.
+pub(crate) mod fields;
 pub mod json;
+
+mod settings;
+
+pub use settings::{decode_settings, encode_settings};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Decoded<T> {
+    Ok(T),
+    /// Not JSON, or the wrong JSON type somewhere: the store moves the file to `.bak`.
+    Corrupt,
+}
