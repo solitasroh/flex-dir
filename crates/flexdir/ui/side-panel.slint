@@ -104,8 +104,10 @@ component TreeLine inherits Rectangle {
     }
 }
 
-// The rows of one panel, with the keys a tree answers to: up and down move the selection,
-// right opens a node, left folds it.
+// The rows of one panel, with the keys a tree answers to. Up and down move the selection;
+// right opens a node and, on an open one, goes to its first child; left folds a node and,
+// on one that is not open, goes to its parent; Home, End, PageUp and PageDown go to the
+// ends and a screenful up or down.
 component TreeBody inherits Rectangle {
     in property <[TreeRow]> rows;
     in property <int> panel;
@@ -117,32 +119,60 @@ component TreeBody inherits Rectangle {
         scope.focus();
     }
 
+    property <int> last: root.rows.length - 1;
+    // A screenful, less the row that stays in view.
+    property <int> page: max(1, floor(view.visible-height / Theme.tree-row-height) - 1);
+
+    // Selects the row at a place, kept inside the list; the row already selected stays.
+    function go(place: int) -> EventResult {
+        if (root.last >= 0 && clamp(place, 0, root.last) != root.selected) {
+            Wire.tree-select(root.panel, clamp(place, 0, root.last));
+        }
+        accept
+    }
+
     scope := FocusScope {
         focus-on-click: false;
 
         key-pressed(e) => {
             if (e.text == Key.DownArrow && root.selected + 1 < root.rows.length) {
-                Wire.tree-select(root.panel, root.selected + 1);
-                return accept;
+                return root.go(root.selected + 1);
             }
             if (e.text == Key.UpArrow && root.selected > 0) {
-                Wire.tree-select(root.panel, root.selected - 1);
-                return accept;
+                return root.go(root.selected - 1);
+            }
+            if (e.text == Key.Home) {
+                return root.go(0);
+            }
+            if (e.text == Key.End) {
+                return root.go(root.last);
+            }
+            if (e.text == Key.PageUp) {
+                return root.go(max(0, root.selected) - root.page);
+            }
+            if (e.text == Key.PageDown) {
+                return root.go(max(0, root.selected) + root.page);
             }
             if (root.selected >= 0 && root.selected < root.rows.length) {
                 if (e.text == Key.RightArrow && root.rows[root.selected].expandable && !root.rows[root.selected].expanded) {
                     Wire.tree-expand(root.panel, root.selected);
                     return accept;
                 }
+                if (e.text == Key.RightArrow && root.selected < root.last && root.rows[root.selected + 1].parent == root.selected) {
+                    return root.go(root.selected + 1);
+                }
                 if (e.text == Key.LeftArrow && root.rows[root.selected].expanded) {
                     Wire.tree-expand(root.panel, root.selected);
                     return accept;
+                }
+                if (e.text == Key.LeftArrow && root.rows[root.selected].parent >= 0) {
+                    return root.go(root.rows[root.selected].parent);
                 }
             }
             reject
         }
 
-        ScrollView {
+        view := ScrollView {
             content-width: self.visible-width;
             content-height: root.rows.length * Theme.tree-row-height + 8px;
 

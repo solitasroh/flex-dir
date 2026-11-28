@@ -137,6 +137,8 @@ export struct PaneData {
 // One row of the folder tree or of the favorites panel.
 export struct TreeRow {
     depth: int,
+    // The place of the row this one hangs under, -1 at the top level.
+    parent: int,
     label: string,
     // 0 folder, 1 network place, 2 server, 3 favorite.
     icon: int,

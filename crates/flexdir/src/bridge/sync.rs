@@ -126,8 +126,14 @@ fn tree_icon(glyph: char) -> i32 {
 }
 
 fn tree_rows(rows: &[TreeRowView]) -> Vec<ui::TreeRow> {
-    let row = |r: &TreeRowView| ui::TreeRow {
+    // Rows come depth first, so a row's parent is the nearest one above it that is less deep.
+    let parent = |at: usize| {
+        let above = rows[..at].iter().rposition(|r| r.depth < rows[at].depth);
+        above.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1)
+    };
+    let row = |(at, r): (usize, &TreeRowView)| ui::TreeRow {
         depth: i32::from(r.depth),
+        parent: parent(at),
         label: r.label.as_str().into(),
         icon: tree_icon(r.glyph),
         accent: r.accent,
@@ -138,7 +144,7 @@ fn tree_rows(rows: &[TreeRowView]) -> Vec<ui::TreeRow> {
         editing: r.editing.is_some(),
         edit_text: r.editing.as_deref().unwrap_or_default().into(),
     };
-    rows.iter().map(row).collect()
+    rows.iter().enumerate().map(row).collect()
 }
 
 fn selected(rows: &[TreeRowView]) -> i32 {
