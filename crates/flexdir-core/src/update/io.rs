@@ -49,6 +49,11 @@ pub fn route(app: &mut App, reply: IoReply, env: &Env, out: &mut Out) {
     if matches!(body, Reply::Released) {
         return released(app, key, out);
     }
+    // A watch that ended on its own is over just the same, and no `Released` follows it:
+    // a tab that was told to wait for it would wait for good.
+    if key.slot == Slot::Watch && matches!(body, Reply::End(_)) {
+        released(app, key, out);
+    }
     if let Some(pending) = app.inflight.remove(&key) {
         if let Some(running) = pending.busy {
             app.busy.remove(&running);
