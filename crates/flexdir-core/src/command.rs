@@ -193,6 +193,10 @@ pub enum ModsMatch {
     Exactly(Mods),
     Any,
     WithCtrl,
+    /// Any chord but one held with Alt and without Ctrl. WPF reported such a key as the
+    /// system key, which a name editor's key list never held: the editor neither acted on
+    /// it nor swallowed it, and the window's own shortcut took it (`RenameEditor.cs:219-239`).
+    NotWithAltAlone,
 }
 
 impl ModsMatch {
@@ -201,6 +205,7 @@ impl ModsMatch {
             ModsMatch::Exactly(m) => m == mods,
             ModsMatch::Any => true,
             ModsMatch::WithCtrl => mods.ctrl,
+            ModsMatch::NotWithAltAlone => mods.ctrl || !mods.alt,
         }
     }
 }
@@ -222,6 +227,7 @@ const ALT: ModsMatch = mods(false, false, true);
 const CTRL_SHIFT: ModsMatch = mods(true, true, false);
 const CTRL_ALT: ModsMatch = mods(true, false, true);
 const ANY: ModsMatch = ModsMatch::Any;
+const EDITING: ModsMatch = ModsMatch::NotWithAltAlone;
 
 const W: &[Zone] = &[Zone::Window];
 const P: &[Zone] = &[Zone::Pane];
@@ -311,23 +317,23 @@ pub const KEYMAP: &[Binding] = &[
     // 주소 상자 (Enter arrives as `Input::AddressSubmit` from the box itself)
     b(A, ANY, Vk::ESCAPE, Command::EndAddressEdit),
     // 이름 편집기: Enter arrives as the commit input from the box itself; the rest are swallowed
-    b(&[Zone::RenameEditor], ANY, Vk::ESCAPE, Command::CancelRename),
-    b(&[Zone::TabTitleEditor], ANY, Vk::ESCAPE, Command::CancelTitleEdit),
-    b(&[Zone::FavoriteEditor], ANY, Vk::ESCAPE, Command::FavCancelRename),
-    b(E, ANY, Vk::RETURN, Command::Swallow),
-    b(E, ANY, Vk::UP, Command::Swallow),
-    b(E, ANY, Vk::DOWN, Command::Swallow),
-    b(E, ANY, Vk::LEFT, Command::Swallow),
-    b(E, ANY, Vk::RIGHT, Command::Swallow),
-    b(E, ANY, Vk::HOME, Command::Swallow),
-    b(E, ANY, Vk::END, Command::Swallow),
-    b(E, ANY, Vk::PRIOR, Command::Swallow),
-    b(E, ANY, Vk::NEXT, Command::Swallow),
-    b(E, ANY, Vk::TAB, Command::Swallow),
-    b(E, ANY, Vk::DELETE, Command::Swallow),
-    b(E, ANY, Vk::BACK, Command::Swallow),
-    b(E, ANY, Vk::f(2), Command::Swallow),
-    b(E, ANY, Vk::f(5), Command::Swallow),
+    b(&[Zone::RenameEditor], EDITING, Vk::ESCAPE, Command::CancelRename),
+    b(&[Zone::TabTitleEditor], EDITING, Vk::ESCAPE, Command::CancelTitleEdit),
+    b(&[Zone::FavoriteEditor], EDITING, Vk::ESCAPE, Command::FavCancelRename),
+    b(E, EDITING, Vk::RETURN, Command::Swallow),
+    b(E, EDITING, Vk::UP, Command::Swallow),
+    b(E, EDITING, Vk::DOWN, Command::Swallow),
+    b(E, EDITING, Vk::LEFT, Command::Swallow),
+    b(E, EDITING, Vk::RIGHT, Command::Swallow),
+    b(E, EDITING, Vk::HOME, Command::Swallow),
+    b(E, EDITING, Vk::END, Command::Swallow),
+    b(E, EDITING, Vk::PRIOR, Command::Swallow),
+    b(E, EDITING, Vk::NEXT, Command::Swallow),
+    b(E, EDITING, Vk::TAB, Command::Swallow),
+    b(E, EDITING, Vk::DELETE, Command::Swallow),
+    b(E, EDITING, Vk::BACK, Command::Swallow),
+    b(E, EDITING, Vk::f(2), Command::Swallow),
+    b(E, EDITING, Vk::f(5), Command::Swallow),
     b(E, ModsMatch::WithCtrl, Vk::SPACE, Command::Swallow),
     // 트리, 설정 화면: no rows (the tree widget's own keys; spec 05 트리·설정 화면)
 ];
