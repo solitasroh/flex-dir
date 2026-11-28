@@ -251,11 +251,15 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 
 | 모듈 | 아는 것 |
 |---|---|
-| `main` | 진입 순서(velopack → 단일 인스턴스 → 상주), 종료 순서 |
-| `runtime` | `App` 소유, 받은 편지함(inbox), `dispatch`, panic 잡기, 투영 한 번 |
-| `exec` | `Effect` → 실행기 배치 표, 취소 등록부, 끝 응답 불변식, 결과 우편함 |
-| `bridge/{sync,input,menus,images}` | 투영 → Slint 속성·작은 `VecModel`, Slint 콜백 → `Msg`, Win32 앱 메뉴, 픽셀 → `slint::Image` |
-| `ui/*.slint` | `main`, `titlebar`, `activity-bar`, `side-panel`, `tree`, `favorites`, `pane`, `item-area`, `cells/{details-row,list-cell,tile-cell,large-cell}`, `settings`, `notices`, `statusbar`, `theme` |
+| `main` | 진입 순서(velopack 훅 → 단일 인스턴스 → 상주), 첫 `Life::Activate`, 두 번째 실행의 인자를 받는 스레드, 트레이 아이콘, 종료 순서, 시험 전용 격리 스위치(8.2) |
+| `runtime` | `App` 소유, 받은 편지함(inbox), `dispatch`, panic 잡기, 투영 한 번. `UiAction` 은 창 호스트(`set_host`)가 먼저 받고, 호스트가 돌려준 것만 bridge 로 간다 |
+| `exec` | `Effect` → 실행기 배치 표(`run`), 취소 등록부, 끝 응답 불변식, 결과 우편함, 종료(`shutdown`) |
+| `exec/jobs` | 작업 하나가 스레드 위에서 하는 일: OS 층 호출과 응답의 모양. 스레드·열쇠·우편함을 모른다 |
+| `window` | 창 호스트 `Host`: `PresentWindow`·`HideWindow`·`ApplyPlacement`·`Fatal`·트레이 메뉴를 수행하고, 창 서브클래스가 본 것(가상 키, 테마 변경, 세션 종료, 놓인 자리, 비활성, 최대화 버튼, 마우스 뒤로/앞으로)을 `Msg` 로 바꾼다. 캡션 버튼, 타이틀바 hit test 에 넘길 사각형, 저장된 자리와 픽셀 사이의 변환, 드롭 타깃 |
+| `menu` | 코어의 메뉴 행 → Win32 팝업 메뉴(행의 그림은 `MIIM_BITMAP`)와 그 모달 루프 |
+| `panics` | panic 을 문구와 시작 줄로 바꾸기 (reducer step 과 실행기 작업 둘이 쓴다) |
+| `bridge/{mod,sync,input,panel,tabdrag,images,icons}` | 투영 → Slint 속성·작은 `VecModel`(`sync`), Slint 콜백 → `Msg`(`input`), 설정 패널의 줄 나누기(`panel`), 탭 끌기 중의 화면 쪽 상태(`tabdrag`), 픽셀 → `slint::Image`(`images`), 툴바 버튼의 선 아이콘과 이름(`icons`). 창 호스트가 붙는 자리: 메뉴·끌어내기·캡션 버튼 호스트 |
+| `ui/*.slint` | `main`(창과 페인 자리 넷 `pane0`‥`pane3`), `wire`(화면의 모든 콜백을 모은 전역 `Wire`), `types`, `theme`, `icons`, `titlebar`, `activity-bar`, `side-panel`, `pane`, `item-area`, `editor`, `cells/{details-row,list-cell,tile-cell,large-cell}`, `settings`, `notices`, `statusbar` |
 
 **화면 구성** (시안 `design/mockups/d1.html`). 개발 도구형이다: 왼쪽 **활동 막대**(아이콘 줄)가 고르는 바뀌는 **사이드 패널**(폴더 트리 · 즐겨찾기, 맨 아래 설정), 납작한 탭, 탭 줄 오른쪽 끝의 도구 아이콘, **자체 그리기 타이틀바**, 어두운 테마가 기본, 창 아래 **조각난 상태표시줄**. 열린 패널의 활동 막대 아이콘을 다시 누르면 패널이 접힌다(명세의 트리 토글). 즐겨찾기 패널은 트리의 즐겨찾기 그룹 자식을 따로 보이는 보기이고, 상태표시줄의 뷰 모드·분할 수 조각은 보이기만 하는 추가 표시다. 타이틀바는 자체 그리기다: 테두리 없는 창에서 `win::window` 가 `WM_NCHITTEST` 를 서브클래스해 빈 자리는 캡션, 버튼 자리는 클라이언트, 최대화 버튼은 `HTMAXBUTTON`(Windows 11 Snap 팝업)으로 돌려주고, 최대화 여백을 보정한다. 높이·폭·색 같은 수치는 시안과 그 디자인 노트를 본다(이 문서에 옮기지 않는다).
 
@@ -638,22 +642,25 @@ core 는 시계를 읽지 않는다. `Env` 가 매 step 에 `now`(UTC)와 `mono_
 
 ### 4.5 종료 순서
 
-`완전 종료` → `Life::Quit` → core 가 `Job::SaveGlobal` 과 `UiAction::QuitEventLoop` 를 낸다 → 이벤트 루프가 끝난 뒤
-`main` 이 차례로:
+`완전 종료`(`Command::Quit`) → core 가 전역 상태 저장을 내고 `UiAction::QuitEventLoop` 를 낸다 → 이벤트 루프가 끝난 뒤
+`main::resident` 가 차례로:
 
-1. 수명 취소(파이프 받기 루프·업데이트 확인·`ColdStart` 기록). 2. 진행 중 `FirstItem` 기록을 기다린다.
-3. **`SaveGlobal` 의 끝 응답을 기다린다**(최대 5초, 실행기의 완료 채널로). 페인을 접기 전이다.
-4. 모든 탭의 열쇠에 `Cancel` 을 보내고 열거·감시·썸네일이 끝나기를 기다린다. 5. STA 풀 7개를 02 §1·06 §10.2 순서로
-닫는다(각 2초 합류). 6. 트레이 아이콘 해제. 7. 뮤텍스를 마지막에 놓는다.
+1. 창을 숨긴다. 2. 수명 취소로 두 번째 실행의 인자를 받던 스레드를 끝내고 합류한다. 3. 창 호스트가 창 찾기를 멈춘다.
+4. `Exec::shutdown`(단계마다 최대 5초): 업데이트 확인을 놓는다 → **상태 파일의 읽기·쓰기가 다 끝나기를 기다린다**
+   (`wait_saved`) → 남은 요청을 모두 취소하고 새 요청을 받지 않는다 → 작업 스레드가 0이 되기를 기다린다 → STA 풀 7개를
+   02 §1·06 §10.2 순서로 닫는다. 5. 트레이 아이콘 해제. 6. `main` 이 뮤텍스를 마지막에 놓는다.
 
-세션 종료(`WM_ENDSESSION`)는 3번만 동기로 한다. 창 닫기는 숨기기이고 이 순서를 타지 않는다.
+세션 종료(`WM_QUERYENDSESSION`)는 창 호스트가 지금 자리를 알리고 `Life::SessionEnding` 을 보낸 뒤 `wait_saved` 만 동기로
+기다린다(최대 5초). 창 닫기는 숨기기이고 이 순서를 타지 않는다. 업데이트 적용(`지금 설치`)은 실행기가 Velopack 의
+업데이터를 "이 프로세스가 끝나기를 기다렸다 적용"으로 띄운 뒤 `Command::Quit` 을 우편함에 넣는다 — 위 순서를 그대로 탄다.
 
 ### 4.6 panic
 
 - 실행기 안의 panic → 끝 응답 불변식에 따라 `Failure::Other`.
-- `step` 안의 panic → `guarded_step` 이 `catch_unwind` 로 잡아 `Msg::Life(Panicked{what})` 를 편지함에 넣는다 → core 의
-  `crash::decide`(1분 5회 이동 창) → 살림이면 충돌 알림 띠 + `Job::ErrorRecord`, 포기면 `UiAction::Fatal{entry}` → bridge 가
-  `error.log` 에 **동기로** 쓰고 프로세스를 끝낸다(06 §11.2 함정).
+- `step` 안의 panic → `Runtime::step` 이 `catch_unwind` 로 잡아 `Msg::Life(Panicked{what})` 를 편지함에 넣는다 → core 의
+  충돌 규칙(1분 5회 이동 창) → 살림이면 충돌 알림 띠 + `Job::ErrorRecord`, 포기면 `UiAction::Fatal{entry}` → **창 호스트
+  (`window::Host::fatal`)** 가 먼저 낸 기록들이 디스크에 닿기를 기다리고(`wait_saved`), `error.log` 에 이 항목을 **동기로**
+  쓰고, 트레이 아이콘을 내리고, 종료 코드 3으로 프로세스를 끝낸다(06 §11.2 함정).
 - 대가: panic 이 난 step 이 반쯤 바꾼 상태는 되돌리지 않는다(C# 판과 같은 성질). 근거 절 참조.
 
 ---
@@ -879,6 +886,21 @@ pwsh -File scripts/check-structure.ps1   # core 의존성에 slint|windows 없�
 | shell 직접 호출 | 실제 shell `IDataObject` 로 우리 `IDropTarget` 의 `DragEnter`·`DragOver`·`Drop` 을 마우스 없이 호출, `QueryContextMenu` + `GetCommandString` 으로 메뉴를 띄우지 않고 동사 열거, `DROPFILES` 인코딩 왕복 | shell 확장이 시험 프로세스에 실리므로 제한 시간을 둔다. `InvokeCommand` 는 부르지 않는다 |
 | 임시 폴더 상대의 실제 Win32 | 열거·감시·단건 조회·원자적 쓰기·STA 큐 | 스레드 합류와 대기에 제한 시간을 둔다 |
 
+실제 실행 파일을 띄우는 시험은 사용자가 쓰는 flex-dir 과 섞이지 않게 **격리 스위치** 넷을 환경 변수로 건다. 시험만 건다
+(`main.rs` 의 `test_only`).
+
+| 환경 변수 | 하는 일 |
+|---|---|
+| `FLEXDIR_TEST_STATE_DIR` | `%APPDATA%\flex-dir` 대신 쓸 상태 폴더(절대 경로) |
+| `FLEXDIR_TEST_INSTANCE_NAME` | 제품의 것 대신 쓸 단일 인스턴스 이름(뮤텍스와 파이프) |
+| `FLEXDIR_TEST_NO_TRAY_ICON` | 트레이의 숨은 창은 만들되 알림 영역에 아이콘을 올리지 않는다 |
+| `FLEXDIR_TEST_QUIT_EVENT` | 이름 붙은 이벤트. 신호하면 트레이 메뉴의 `완전 종료` 와 같다 |
+
+별도 데스크톱 시험이 지킬 것 몇 가지가 더 있다. 시험 프로세스를 DPI 인식으로 만든다 — 아니면 OS 가 앱 창의 사각형·캡처·
+UIA 좌표를 96 DPI 로 줄여서 준다. UIA 의 기본 동작은 요소에 따라 `Invoke`·`Toggle`·`Select` 로 갈린다(체크되는 버튼은
+`Toggle`, 선택되는 행은 `Select`). 타이틀바의 판정은 창에 `WM_NCHITTEST` 를 보내 묻고, 수정키가 낀 단축키는 그 데스크톱의
+입력 스레드와 키 상태를 잠깐 공유해 키 메시지로 보낸다.
+
 사용자의 화면을 건드리는 시험 — 전경 `SendInput`, 실제 클립보드 왕복 — 은 환경 변수로만 켜고 기본 실행에서는 돌지 않는다.
 `SendInput` 은 입력 데스크톱에서만 동작해 별도 데스크톱에서 쓸 수 없다. 그래서 단축키 판정은 `(가상 키, 수정키) -> Command` 인 core 의
 순수 함수로 두고 표로 시험하며, 진짜 입력 경로에 기대는 부분을 창 서브클래스가 가상 키와 수정키를 읽는 몇 줄로 줄인다.
@@ -1022,7 +1044,20 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 
 ### Implementation reconciliation
 
-(구현 단계가 채운다.)
+코드가 위 설계·스케치와 다른 곳. 전부 받아들인 것이다.
+
+| 설계·스케치 | 코드 | 왜 |
+|---|---|---|
+| `OpenPhase::Climbing { vanished_message }` | 단계는 `Idle`·`LoadingView`·`Enumerating` 셋이고, 사라진 폴더에서 올라왔다는 사실은 `Nav::climbed_from` 에 둔다 | 올라간 뒤의 열기도 보통 열기와 같은 단계를 지난다. 문구는 단계가 아니라 그 열기에 붙는 값이다 |
+| 썸네일 응답은 `Reply::Image` | `Reply::Thumbnail { at, image }` | 한 세대의 썸네일 요청은 열쇠 하나를 나눠 쓰므로 응답이 자기 항목을 이름으로 가리켜야 한다 |
+| 포인터 상태는 탭의 `Interaction` 안 | `App::pointer` 하나 | 마우스는 하나다. 왼쪽 누름 하나, 미뤄 둔 클릭, 재클릭 이름변경 대기, 클릭 횟수가 탭을 넘어 이어진다 |
+| 작업 스레드 풀 | 진행 중인 작업 하나당 스레드 하나(`Exec::launch`). STA 풀로 가는 작업도 자기 스레드가 풀을 기다린다 | 끊긴 공유 하나(42초)가 다른 열거를 막지 않고, 대기 중인 작업이 취소를 바로 본다 |
+| 업데이트를 적용하는 길 (정해 두지 않았다) | 업데이터를 "종료를 기다렸다 적용"으로 띄우고 `Command::Quit` 으로 평소 종료 순서(4.5)를 탄다 | Velopack 의 것은 곧바로 `exit(0)` 이라 상태 저장과 트레이 아이콘 해제를 건너뛴다 |
+| 창이 페인을 놓는 방식 (정해 두지 않았다) | 창에 페인 자리 넷(`pane0`‥`pane3`)이 고정으로 있고, 페인이 차지한 자리만 보인다 | 분할은 넷까지다. 자리마다 속성 묶음(`PaneData`)과 작은 모델을 따로 두어 한 페인의 변화가 다른 페인을 다시 그리지 않는다 |
+| `.slint` 콜백은 루트로 넘긴다 | 화면의 콜백은 전역 `Wire` 하나에 모이고 bridge 가 거기에 붙는다 | 페인·탭·칸처럼 깊은 요소가 콜백을 층마다 넘기지 않는다. 페인은 자리 번호(0‥3)로 가리킨다 |
+| `UiAction` 은 bridge 가 수행 | 창에 관한 것(`PresentWindow`·`HideWindow`·`ApplyPlacement`·`Fatal`·트레이 메뉴)은 `window::Host` 가 먼저 받아 수행한다 | 그것들은 OS 창의 일이라 `HWND` 가 필요하다. 창 없는 시험에서는 호스트가 없고 bridge 가 보이기·숨기기만 한다 |
+| 타이틀바의 누르는 자리는 상수 | 화면이 누르는 요소의 실제 사각형을 `out property`(`title-controls`, `max-button`)로 내고 hit test 가 그것을 쓴다 | 앱 이름의 폭은 글꼴에 달려 있다 |
+| 설정 패널의 절은 모두 제목이 있다 | 제목 없는 절을 여는 `PanelRow::Rule`·`SettingRowView::Rule` | C# 화면의 마지막 절(숨김·시스템 파일)은 구분선만 있다 |
 
 ### Open questions and risks
 
