@@ -392,8 +392,9 @@ pub fn drag_distance() -> (i32, i32) {
     unsafe { (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)) }
 }
 
-/// The executable's icon resource, the first one the build put there.
-const EXE_ICON: PCWSTR = PCWSTR(1 as *const u16);
+/// The executable's icon resource, the first one the build put there: a resource number in
+/// the place of a name, not an address.
+const EXE_ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
 
 /// Gives the window the icon of the executable that made it, in the taskbar's size and the
 /// title bar's. A window whose class was registered without an icon shows the system's

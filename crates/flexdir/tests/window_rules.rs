@@ -200,10 +200,13 @@ fn the_pixels_a_window_stands_at_come_back_from_what_is_saved_of_them() {
     }
 }
 
+/// Across and down.
+type Pair<T> = (T, T);
+
 /// The system's drag distance is in the screen's pixels whatever the scale; the screen
 /// measures a pointer's way in its own unit.
 #[rustfmt::skip]
-const DRAGS: &[((i32, i32), f32, (f32, f32))] = &[
+const DRAGS: &[(Pair<i32>, f32, Pair<f32>)] = &[
     ((4, 4), 1.0,  (4.0, 4.0)),
     ((4, 4), 1.25, (3.2, 3.2)),
     ((4, 4), 1.5,  (4.0 / 1.5, 4.0 / 1.5)),
