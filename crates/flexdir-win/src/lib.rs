@@ -13,6 +13,7 @@ mod com;
 pub mod fileops;
 pub mod files;
 pub mod locale;
+pub mod network_places;
 pub mod shell_info;
 pub mod source;
 pub mod sta;
