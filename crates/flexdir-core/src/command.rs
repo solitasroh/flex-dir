@@ -398,9 +398,14 @@ pub fn chord_text(m: Mods, vk: Vk) -> String {
     text + &key_name(vk)
 }
 
-/// Tooltip text: label plus first window/pane chord, e.g. "뒤로 (Alt+←)".
+/// Tooltip text: label plus first window/pane chord, e.g. "뒤로 (Alt+←)". Empty for the caption
+/// buttons, which have none (spec 05 툴팁과 접근성 이름).
 pub fn tooltip(cmd: Command) -> String {
-    let label = spec(cmd).label;
+    let label = match cmd {
+        Command::Minimize | Command::ToggleMaximize | Command::CloseWindow => return String::new(),
+        Command::CollapseTree => "펼친 폴더를 모두 접습니다.",
+        _ => spec(cmd).label,
+    };
     let chord = KEYMAP.iter().find_map(|row| match row.mods {
         ModsMatch::Exactly(m)
             if row.cmd == cmd

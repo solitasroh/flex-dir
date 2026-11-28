@@ -299,6 +299,10 @@ fn s05_02_tooltips_name_their_shortcut() {
         (C::NewTab, "새 탭 (Ctrl+T)"),
         (C::OpenSettings, "설정"),
         (C::PinCurrentFolder, "현재 폴더를 즐겨찾기에 추가"),
+        (C::CollapseTree, "펼친 폴더를 모두 접습니다."),
+        (C::Minimize, ""),
+        (C::ToggleMaximize, ""),
+        (C::CloseWindow, ""),
         // derived: the first of two rows names the shortcut
         (C::NextTab, "다음 탭 (Ctrl+Tab)"),
         (C::NextPane, "페인 전환 (Tab)"),
