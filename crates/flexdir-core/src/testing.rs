@@ -177,6 +177,8 @@ pub struct Harness {
     /// Saves answered "written" as soon as they are asked, as an executor on a healthy disk
     /// does; the commands that wait on them are then free again.
     answer_saves: bool,
+    /// Type icons answered "none" as soon as they are asked; thumbnails wait for them.
+    answer_icons: bool,
     /// The tab `pause` sent off screen.
     paused: Option<TabId>,
     pub profile_folder: Option<Location>,
@@ -214,6 +216,7 @@ impl Harness {
             effects: Vec::new(),
             pictures: Vec::new(),
             answer_saves: true,
+            answer_icons: true,
             paused: None,
             profile_folder: None,
             state_folder: None,
@@ -291,7 +294,7 @@ impl Harness {
             version: "0.0.0-test",
         };
         let out = update::step(&mut self.app, msg, &env);
-        let mut saved = Vec::new();
+        let (mut saved, mut icons) = (Vec::new(), Vec::new());
         for e in &out {
             let Effect::Io(r) = e else { continue };
             self.requests += 1;
@@ -302,6 +305,7 @@ impl Harness {
                     self.computes.insert(r.key, job.clone());
                 }
                 Job::Stat { names, .. } => self.stat_names = names.clone(),
+                Job::TypeIcon { .. } => icons.push(r.key),
                 Job::SaveFolderView(..) | Job::SaveFavorites(_) | Job::SaveSettings(_) => {
                     saved.push(r.key)
                 }
@@ -316,6 +320,16 @@ impl Harness {
                 self.reply(key, Reply::End(Ok(())));
             }
         }
+        if self.answer_icons {
+            for key in icons {
+                self.reply(key, Reply::Image(None));
+            }
+        }
+    }
+
+    /// From now on a type icon stays unanswered until the test answers it.
+    pub fn hold_icons(&mut self) {
+        self.answer_icons = false;
     }
 
     /// From now on a view, favorites or settings save stays unanswered until the test

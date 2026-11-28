@@ -97,11 +97,44 @@ fn s03_17_2_what_is_asked_for_visible_rows() {
     assert_eq!(icons(&h.take_pictures()), [("log".to_string(), false, 16)]);
 }
 
+/// §17.2-4: the type icons of the drawn rows are filled first; their thumbnails are asked
+/// for once every one of those icons is in, as a picture or as none.
+#[test]
+fn s03_17_2_icons_are_filled_before_thumbnails_are_asked() {
+    let mut h = Harness::new();
+    h.hold_icons();
+    h.open("C:\\pics", vec![file("a.txt", 1), file("b.png", 2)]);
+    let fx = h.take_pictures();
+    assert_eq!(icons(&fx).len(), 2);
+    assert!(thumbs(&fx).is_empty(), "asked {:?}", thumbs(&fx));
+    let asked = fx.jobs().into_iter();
+    let keys: Vec<CancelKey> = asked
+        .filter(|(_, job)| matches!(job, Job::TypeIcon { .. }))
+        .map(|(key, _)| key)
+        .collect();
+
+    h.reply(keys[0], Reply::Image(Some(pixels(1))));
+    assert!(h.take_pictures().is_empty(), "one icon is still out");
+    h.reply(keys[1], Reply::Image(None));
+    let mut asked = thumbs(&h.take_pictures());
+    asked.sort();
+    assert_eq!(
+        asked,
+        [("a.txt".to_string(), 16), ("b.png".to_string(), 16)]
+    );
+
+    // Icons that are in already hold nothing back.
+    h.open("C:\\more", vec![file("c.png", 1)]);
+    let fx = h.take_pictures();
+    assert_eq!(thumbs(&fx).last(), Some(&("c.png".to_string(), 16)));
+}
+
 /// §17.1: a row draws its thumbnail, else its type icon, else nothing yet. A thumbnail that
 /// does not exist is a verdict too: the icon stays and it is not asked again.
 #[test]
 fn s03_17_1_what_a_row_draws() {
     let mut h = Harness::new();
+    h.hold_icons();
     h.open("C:\\pics", vec![file("a.png", 1), file("b.png", 2)]);
     let fx = h.take_pictures();
     assert_eq!(image_of(&h, "a.png").map(|p| p.rgba[0]), None);
@@ -115,6 +148,7 @@ fn s03_17_1_what_a_row_draws() {
         "one icon for the type"
     );
 
+    let fx = h.take_pictures();
     let at = |name: &str| loc(&format!("C:\\pics\\{name}"));
     h.reply(
         thumb_key(&fx, "a.png"),
