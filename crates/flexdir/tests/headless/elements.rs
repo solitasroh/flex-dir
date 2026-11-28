@@ -31,8 +31,12 @@ fn missing(s: &Screen, texts: &[&str]) -> Vec<String> {
 
 /// The tooltip that shows once the pointer has come to rest on an element.
 fn tooltip(s: &Screen, on: &ElementHandle) -> String {
+    tooltip_at(s, Screen::middle_of(on))
+}
+
+fn tooltip_at(s: &Screen, at: LogicalPosition) -> String {
     s.mouse_move(LogicalPosition::new(700.0, 400.0));
-    s.mouse_move(Screen::middle_of(on));
+    s.mouse_move(at);
     for _ in 0..40 {
         tick();
     }
@@ -122,6 +126,9 @@ fn every_tooltip_and_accessible_name_of_the_spec_is_on_its_element() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 
     assert_eq!(s.label("split-presets"), "분할");
+    let group = s.by_id("split-presets").absolute_position();
+    let rim = LogicalPosition::new(group.x + 1.0, group.y + 1.0);
+    assert_eq!(tooltip_at(&s, rim), "분할");
     assert_eq!(
         s.labels("split-preset"),
         ["1분할", "2분할", "3분할", "4분할"]

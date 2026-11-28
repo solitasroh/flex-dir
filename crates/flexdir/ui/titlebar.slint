@@ -192,6 +192,17 @@ export component TitleBar inherits Rectangle {
                     accessible-id: "split-presets";
                     accessible-role: groupbox;
                     accessible-label: root.chrome.split-name;
+
+                    // The group's own tooltip, on the rim around its four boxes.
+                    rim := TouchArea { }
+
+                    Hint {
+                        text: root.chrome.split-name;
+                        hover: rim.has-hover;
+                        at-x: parent.absolute-position.x;
+                        at-y: parent.absolute-position.y + parent.height;
+                    }
+
                     HorizontalLayout {
                         padding: 2px;
                         spacing: 2px;
