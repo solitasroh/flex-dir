@@ -14,7 +14,7 @@ use crate::location::Location;
 use crate::msg::{Button, Input, Life, Msg, PointerEv, Target, TimerId};
 use crate::persist::{FolderView, GlobalViewState};
 use crate::settings::Settings;
-use crate::state::{App, OpenPhase, PaneId, TabId};
+use crate::state::{App, OpenPhase, PaneId, Pixels, TabId};
 use crate::text::{Name, WStr};
 use crate::update::{self, Env};
 use crate::view::{self, AppView, CellKind, CellView, ItemAreaView, MenuRowView};
@@ -357,6 +357,16 @@ impl Harness {
     pub fn advance_ms(&mut self, ms: u64) {
         self.mono_ms += ms;
         self.now = UtcTicks(self.now.0 + ms as i64 * 10_000);
+    }
+
+    /// The picture behind a cell's `image` key, as the bridge looks it up.
+    pub fn pixels(&self, key: usize) -> Option<Pixels> {
+        view::pixels(&self.app, key)
+    }
+
+    /// What was asked since the last `take_effects`, left in place.
+    pub fn effects(&self) -> &[Effect] {
+        &self.effects
     }
 
     pub fn take_effects(&mut self) -> Effects {
