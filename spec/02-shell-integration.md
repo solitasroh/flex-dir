@@ -679,8 +679,9 @@ UI 스레드에서 저장소(디스크·네트워크·shell)에 닿는 호출은
     파싱되면 그것이 만들어진 위치다. `pszNewName` 은 요청한 이름일 수 있어 쓰지 않는다.
 - 결과 판정: 만들어진 위치가 있으면 성공·그 위치. 없으면 `hrNew` 가 음수면 그것, 아니면 `PerformOperations` 결과가 음수면 그것,
   아니면 `E_UNEXPECTED` 로 실패. 함정: `PerformOperations` 는 항목이 실패해도 S_OK 를 낼 수 있다. (src/FlexDir.Shell/Operations/ShellFileOperations.cs:396-414)
-- 포트가 돌려주는 값: 만들어진 위치, 없으면(성공 보고가 없는 성공) 요청한 `부모\이름`. (src/FlexDir.Shell/Operations/ShellFileOperations.cs:154-168)
-- 테스트 고정값: shell 이 `부모\새 폴더 (2)` 를 보고하면 그것을 돌려준다; 보고가 없으면 `부모\새 폴더`. 실물: `새 폴더` 를 두 번
+- 포트가 돌려주는 값: 만들어진 위치. 실제 shell 경로에서는 만들어진 위치의 보고가 없으면 위 판정대로 **실패**한다(코드가 모두 성공이어도 `E_UNEXPECTED`). (src/FlexDir.Shell/Operations/ShellFileOperations.cs:154-168, 405-414)
+  - 요청한 `부모\이름` 을 돌려주는 것은 실행 결과에 만들어진 위치가 없는데 실패로도 치지 않는 두 경우뿐이다: 사용자 취소 HRESULT(취소는 실패가 아니다), 그리고 테스트가 끼우는 가짜 실행기가 "성공, 위치 없음" 을 낼 때. (src/FlexDir.Shell/Operations/ShellFileOperations.cs:167, 186-200)
+- 테스트 고정값(가짜 실행기): shell 이 `부모\새 폴더 (2)` 를 보고하면 그것을 돌려준다; 보고가 없으면 `부모\새 폴더`. 실물: `새 폴더` 를 두 번
   만들면 두 위치가 다르고 둘 다 존재한다. 첫 번째 이름은 `새 폴더`. (tests/FlexDir.Shell.Tests/Operations/ShellFileOperationsTests.cs:303-331,528-552)
 
 ### 9.3 입력 검사와 빈 요청

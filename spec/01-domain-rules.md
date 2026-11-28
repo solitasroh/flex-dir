@@ -1193,7 +1193,7 @@ X, Y, 폭, 높이(**논리 픽셀**), 최대화 여부. 값 비교. (src/ViewSta
 ### 16.4 알려진 폴더 (IKnownFolderList)
 
 - 종류 다섯, **이 순서가 메뉴 순서**: `Home`, `Desktop`, `Documents`, `Downloads`, `Pictures`. 설정은 없다.
-- 각 항목 = (종류, 라벨, 위치 또는 없음). **라벨은 구현(OS)이 채운다** — 사용자가 바탕화면 이름을 바꿨을 수 있고, 라벨은 경로와 같은 곳에서 같이 온다.
+- 각 항목 = (종류, 라벨, 위치 또는 없음). **라벨은 구현체가 채운다** — 표시 문자열을 Core 에 두지 않는다. 구현체는 OS 에서 이름을 읽지 않고 한국어 고정 라벨 `홈`·`바탕화면`·`문서`·`다운로드`·`사진` 을 쓴다. (src/FlexDir.Core/Locations/IKnownFolderList.cs:16-24 · src/FlexDir.Shell/Locations/KnownFolderList.cs:41-52)
 - 없는 폴더는 목록에서 빠지지 않고 위치 없음으로 온다(다섯 중 몇 번째인지 셀 수 있게). 거르는 것은 화면 쪽이다.
 - 목록은 한 번에 온다(스트림 아님). 실패는 던지지 않고 취소만 예외다.
 - 함정: 리디렉션된 폴더(OneDrive·도메인 로밍 프로필)는 네트워크로 내려가 초 단위로 블로킹한다.
@@ -1212,7 +1212,7 @@ X, Y, 폭, 높이(**논리 픽셀**), 최대화 여부. 값 비교. (src/ViewSta
 - 설정: 전체를 주고받는다. 없으면 기본값. (src/Settings/ISettingsStore.cs:156-186 · tests/Settings/ISettingsStoreTests.cs:26-77)
 - OS 테마: 다크인가 하나. **캐시하지 않는다** — OS 설정이 바뀌면(설정 앱에서 라이트/다크 전환) 화면 쪽이 `WM_SETTINGCHANGE` 를 받을 때마다 다시 부르고, 매번 새로 읽는다. (src/Settings/ISystemThemeSource.cs:3-21 · tests/Settings/ISystemThemeSourceTests.cs:14-49)
 - 뷰 상태 저장소 (src/ViewState/IViewStateStore.cs:16-30 · tests/ViewState/ViewStateStoreContract.cs:22-329):
-  - 저장 위치·형식은 구현의 자유다(현재 구현은 `%LOCALAPPDATA%\flex-dir\` 아래 — 형식은 다른 명세).
+  - 저장 위치·형식은 구현의 자유다(현재 구현은 `%APPDATA%\flex-dir\` 아래 — 형식은 다른 명세). (src/FlexDir.Host/Composition/AppComposition.cs:90-91)
   - 처음 방문한 폴더는 없음(오류 아님). 다른 폴더에 저장한 것이 새지 않는다. 대소문자만 다른 경로는 같은 폴더다(`C:\Temp\Photos` 로 저장 → `c:\temp\photos` 로 읽힘). 두 번 저장하면 마지막 값.
   - 전역 상태를 저장한 적 없으면 기본값(13.6). 두 번 저장하면 마지막 값.
   - 왕복이 보존해야 하는 것: 폴더 상태의 모드·정렬(방향 포함)·그룹 기준·접힌 그룹(`["PNG","확장자 없음"]` 등); 전역 상태의 두 비율·창 배치(최대화 포함)·페인 수·트리 보임/폭; 페인마다 컬럼 폭(서로 다른 값 그대로); 페인마다 탭 전부(순서·활성 번호·고정·사용자 제목); 보이는 수보다 많은 페인(접힌 페인 포함, 예: 페인 수 1 + 페인 2개); 페인 없음은 없음 그대로; 컬럼을 주지 않은 페인은 기본 폭으로 읽힌다.
@@ -1222,7 +1222,7 @@ X, Y, 폭, 높이(**논리 픽셀**), 최대화 여부. 값 비교. (src/ViewSta
 
 (src/Operations/IClipboardBridge.cs:19-34 · tests/Operations/IClipboardBridgeTests.cs:21-103)
 
-- 탐색기와 호환되는 형식(`CFSTR_SHELLIDLIST` + `Preferred DropEffect`)을 쓴다. 자체 형식을 만들지 않는다 — 탐색기에서 복사해 이 앱에서 붙여넣는 것이 성립해야 한다.
+- 탐색기와 호환되는 형식(`CF_HDROP` + `Preferred DropEffect`)을 쓴다. 자체 형식을 만들지 않는다 — 탐색기에서 복사해 이 앱에서 붙여넣는 것이 성립해야 한다. (src/FlexDir.Shell/Operations/ShellClipboardBridge.cs:11-15, 367)
 - 동기 호출이다. 클립보드 접근은 OLE 아파트먼트에 묶여 호출 스레드를 고를 수 없고, 옮기는 것은 항목의 식별자뿐이다(내용을 읽는 것은 붙여넣기 = 파일 조작의 일).
 - `SetCopy`·`SetCut` 은 내용과 효과(복사/이동)를 모두 바꾼다(잘라내기 뒤 복사하면 복사).
 - `TryGetPaste`: 있으면 참 + 항목 + 이동 여부. 비었으면 거짓 + **빈 목록**(없음 아님) + 이동 거짓. 다른 앱이 클립보드를 바꿀 수 있어 언제든 결과가 달라질 수 있다.
@@ -1353,7 +1353,7 @@ Core 가 언급하지만 정의는 다른 영역에 있는 것. 이 문서를 �
 | 연속 오버플로 횟수를 세고 대기를 거는 쪽 | 페인 화면 모델이 시계를 쥐고 `Delay`·`IsConsecutive`·`IsThrottled` 를 쓴다 |
 | 썸네일 요청 스케줄러 | "확장자당 한 번 조회", "동시 요청 4개", 형식 아이콘 실패를 삼킴 — 호출자 규칙 (tests/Presentation/IThumbnailSourceTests.cs:18-20, src/Presentation/ITypeNameProvider.cs:27-30) |
 | 유형 이름 확장자당 한 번 조회 | 페인 화면 모델의 규칙 |
-| 뷰 상태 파일 형식·마이그레이션 | 구버전 단수 탭 필드 → `Single`, 기존 사용자는 2분할로 들어옴, 저장 위치 `%LOCALAPPDATA%\flex-dir\`. JSON 필드 이름은 Core 에 없다 |
+| 뷰 상태 파일 형식·마이그레이션 | 구버전 단수 탭 필드 → `Single`, 기존 사용자는 2분할로 들어옴, 저장 위치 `%APPDATA%\flex-dir\`. JSON 필드 이름은 Core 에 없다 |
 | 설정·즐겨찾기 파일 형식 | 서로, 그리고 뷰 상태와 다른 파일. 형식은 Core 에 없다 |
 | 분할 배치 표 | 페인 수 → 슬롯 배치는 화면 쪽 표. `MaxPanes` 를 늘리면 그 표도 늘려야 한다 |
 | 4분할 등에서 모자란 페인 채우기 | 활성 페인을 복제해 채운다(화면 쪽) |
