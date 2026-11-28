@@ -30,7 +30,6 @@ mod app {
         CreateEventW, GetCurrentProcess, GetProcessTimes, WaitForSingleObject,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXDRAG, SM_CYDRAG};
 
     /// Switches for the automated tests only. They start this very executable on a desktop
     /// of their own, and it must not read or write the user's state folder, wake or feed
@@ -110,13 +109,10 @@ mod app {
 
     fn machine() -> Machine {
         let started = Instant::now();
-        // SAFETY: both calls read a system setting and take no pointers.
-        let (double_click_ms, drag) = unsafe {
-            (
-                GetDoubleClickTime(),
-                (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)),
-            )
-        };
+        // SAFETY: reads a system setting and takes no pointers.
+        let double_click_ms = unsafe { GetDoubleClickTime() };
+        // In the screen's pixels; the host divides by the window's scale once it has one.
+        let drag = flexdir_win::window::drag_distance();
         Machine {
             culture: locale::culture(),
             tz: Box::new(LocalZone),

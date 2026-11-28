@@ -2,7 +2,7 @@
 //! button or a resize edge, and how a saved placement becomes the window's pixels and back.
 #![cfg(windows)]
 
-use flexdir::window::{placement_in_dips, placement_in_pixels, title_chrome};
+use flexdir::window::{drag_threshold, placement_in_dips, placement_in_pixels, title_chrome};
 use flexdir_core::layout::ScreenRect;
 use flexdir_core::persist::WindowPlacement;
 use flexdir_core::viewmode::Rect;
@@ -197,5 +197,27 @@ fn the_pixels_a_window_stands_at_come_back_from_what_is_saved_of_them() {
             };
             assert_eq!(placement_in_pixels(&saved, dpi), rect, "{rect:?} at {dpi}");
         }
+    }
+}
+
+/// The system's drag distance is in the screen's pixels whatever the scale; the screen
+/// measures a pointer's way in its own unit.
+#[rustfmt::skip]
+const DRAGS: &[((i32, i32), f32, (f32, f32))] = &[
+    ((4, 4), 1.0,  (4.0, 4.0)),
+    ((4, 4), 1.25, (3.2, 3.2)),
+    ((4, 4), 1.5,  (4.0 / 1.5, 4.0 / 1.5)),
+    ((4, 4), 2.0,  (2.0, 2.0)),
+    ((6, 3), 1.5,  (4.0, 2.0)),
+];
+
+#[test]
+fn the_drag_distance_is_the_systems_pixels_in_the_screens_unit() {
+    for &(pixels, scale, logical) in DRAGS {
+        assert_eq!(
+            drag_threshold(pixels, scale),
+            logical,
+            "{pixels:?} at {scale}"
+        );
     }
 }

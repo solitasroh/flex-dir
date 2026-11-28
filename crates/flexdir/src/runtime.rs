@@ -85,6 +85,8 @@ pub struct Runtime {
     /// `App` changed since the screen was last given it.
     stale: Cell<bool>,
     machine: Machine,
+    /// In the screen's unit at the window's present scale; `machine` holds the first one.
+    drag_threshold: Cell<(f32, f32)>,
     /// The workspace's version, the one the executable's version resource and the package
     /// carry, as the settings panel shows it.
     version: String,
@@ -110,6 +112,7 @@ impl Runtime {
             draining: Cell::new(false),
             late: RefCell::new(Vec::new()),
             stale: Cell::new(false),
+            drag_threshold: Cell::new(machine.drag_threshold),
             machine,
             version: shown_version(option_env!("CARGO_PKG_VERSION"), None),
             bridge,
@@ -129,6 +132,13 @@ impl Runtime {
     /// the tray menu. The screen itself knows none of them.
     pub fn set_host(&self, host: impl Fn(UiAction, &AppView) -> Option<UiAction> + 'static) {
         *self.host.borrow_mut() = Some(Rc::new(host));
+    }
+
+    /// The drag distance changed with the window's scale; the core and the screen both
+    /// measure with it.
+    pub fn set_drag_threshold(&self, threshold: (f32, f32)) {
+        self.drag_threshold.set(threshold);
+        self.bridge.set_drag_threshold(threshold);
     }
 
     /// What the crash rule's giving up runs. It gets no projection and waits for none: the
@@ -302,7 +312,7 @@ impl Runtime {
             tz: m.tz.as_ref(),
             culture: &m.culture,
             double_click_ms: m.double_click_ms,
-            drag_threshold: m.drag_threshold,
+            drag_threshold: self.drag_threshold.get(),
             profile_folder: m.profile_folder.clone(),
             state_folder: m.state_folder.clone(),
             version: &self.version,

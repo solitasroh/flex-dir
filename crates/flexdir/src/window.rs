@@ -3,7 +3,9 @@
 //! shows and hides (spec 06 §6, §7), native menus, and file drags in and out.
 
 #[cfg(windows)]
-pub use os::{drop_target, placement_in_dips, placement_in_pixels, title_chrome, Host};
+pub use os::{
+    drag_threshold, drop_target, placement_in_dips, placement_in_pixels, title_chrome, Host,
+};
 
 #[cfg(windows)]
 mod os {
@@ -96,6 +98,12 @@ mod os {
         (dip(rect.x), dip(rect.y), dip(rect.w), dip(rect.h))
     }
 
+    /// The system's drag distance (screen pixels at any scale) in the unit the screen
+    /// measures a pointer's way in.
+    pub fn drag_threshold(pixels: (i32, i32), scale: f32) -> (f32, f32) {
+        (pixels.0 as f32 / scale, pixels.1 as f32 / scale)
+    }
+
     fn system_dpi() -> u32 {
         // SAFETY: reads a system setting and takes no pointers.
         unsafe { GetDpiForSystem() }
@@ -166,6 +174,8 @@ mod os {
         /// The placement asked for while there was no native window to give it to.
         wanted: Cell<Option<(ScreenRect, bool)>>,
         look: slint::Timer,
+        /// The scale the drag distance was last worked out for.
+        drag_scale: Cell<f32>,
         tray_menu: RefCell<Option<TrayMenu>>,
         before_fatal_exit: RefCell<Option<Box<dyn Fn()>>>,
     }
@@ -188,6 +198,7 @@ mod os {
                 hwnd: Cell::new(None),
                 wanted: Cell::new(None),
                 look: slint::Timer::default(),
+                drag_scale: Cell::new(0.0),
                 tray_menu: RefCell::new(None),
                 before_fatal_exit: RefCell::new(None),
             });
@@ -296,7 +307,9 @@ mod os {
         }
 
         /// `Show()` then `Activate()`. A window coming up from hidden is checked against
-        /// the monitors there are now, and the core is told it is on screen again.
+        /// the monitors there are now, and the core is told it is on screen again. How long
+        /// it took goes to `perf.log` (spec 06 §12.3): from here to the end of the calls
+        /// that show and activate, and nothing when the window could not be shown.
         fn present(self: &Rc<Self>) {
             let asked = Instant::now();
             let Some(ui) = self.ui.upgrade() else {
@@ -304,23 +317,30 @@ mod os {
             };
             // Hiding keeps the native window; should the windowing library ever make a new
             // one, it is found again like the first.
-            match self.hwnd.get().filter(|h| handle(ui.window()) == Some(*h)) {
+            let known = self.hwnd.get().filter(|h| handle(ui.window()) == Some(*h));
+            let was_hidden = known.is_none_or(|hwnd| !is_visible(hwnd));
+            if known.is_none() {
+                if let Some((at, _)) = self.wanted.get() {
+                    // Roughly where it will stand, so it does not appear and then jump.
+                    let window = ui.window();
+                    window.set_position(slint::PhysicalPosition::new(at.x, at.y));
+                    let size = (at.w.max(1) as u32, at.h.max(1) as u32);
+                    window.set_size(slint::PhysicalSize::new(size.0, size.1));
+                }
+            }
+            if let Err(e) = ui.show() {
+                eprintln!("flex-dir: {e}");
+                return;
+            }
+            match known.or_else(|| handle(ui.window())) {
                 Some(hwnd) => {
-                    let was_hidden = !is_visible(hwnd);
-                    report(ui.show());
+                    if known.is_none() {
+                        self.attach(hwnd);
+                    }
                     self.came_up(hwnd, was_hidden, asked);
                 }
-                None => {
-                    if let Some((at, _)) = self.wanted.get() {
-                        // Roughly where it will stand, so it does not appear and then jump.
-                        let window = ui.window();
-                        window.set_position(slint::PhysicalPosition::new(at.x, at.y));
-                        let size = (at.w.max(1) as u32, at.h.max(1) as u32);
-                        window.set_size(slint::PhysicalSize::new(size.0, size.1));
-                    }
-                    report(ui.show());
-                    self.look_for_window(asked);
-                }
+                // The windowing library makes the native window later, inside its loop.
+                None => self.look_for_window(asked),
             }
         }
 
@@ -383,6 +403,9 @@ mod os {
             if let Err(e) = native::attach(hwnd, hooks) {
                 eprintln!("flex-dir: window: {e:?}");
             }
+            // The windowing library registers its window class without an icon.
+            native::set_icon_from_exe(hwnd);
+            self.rescale_drag_distance();
 
             let bridge = &self.bridge;
             let pictures = Rc::downgrade(bridge);
@@ -459,7 +482,11 @@ mod os {
                 Event::Key(chord) => self.bridge.virtual_key_down(chord.vk.0),
                 Event::ThemeChanged => self.send(Msg::Life(Life::SystemThemeChanged)),
                 Event::SessionEnded { .. } => {}
-                Event::PlacementChanged => self.report_placement(hwnd),
+                // A move to a monitor of another scale comes as a change of size.
+                Event::PlacementChanged => {
+                    self.rescale_drag_distance();
+                    self.report_placement(hwnd);
+                }
                 Event::Deactivated => self.save_point(Life::WindowDeactivated),
                 Event::MaxButtonHover(on) => {
                     if let Some(ui) = self.ui.upgrade() {
@@ -475,6 +502,17 @@ mod os {
                     let at = (at.0 as f32 / scale, at.1 as f32 / scale);
                     self.bridge.nav_button(at, forward);
                 }
+            }
+        }
+
+        /// Tells the core and the screen the drag distance in the window's present scale.
+        fn rescale_drag_distance(&self) {
+            let (Some(ui), Some(rt)) = (self.ui.upgrade(), self.rt.upgrade()) else {
+                return;
+            };
+            let scale = ui.window().scale_factor();
+            if self.drag_scale.replace(scale) != scale {
+                rt.set_drag_threshold(drag_threshold(native::drag_distance(), scale));
             }
         }
 

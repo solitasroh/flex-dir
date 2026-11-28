@@ -19,8 +19,8 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, WM_LBUTTONDBLCLK, WM_NCHITTEST, WM_NCLBUTTONUP, WM_QUERYENDSESSION,
-    WM_XBUTTONDOWN, WM_XBUTTONUP,
+    GetForegroundWindow, ICON_BIG, ICON_SMALL, WM_GETICON, WM_LBUTTONDBLCLK, WM_NCHITTEST,
+    WM_NCLBUTTONUP, WM_QUERYENDSESSION, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 const EXE: &str = env!("CARGO_BIN_EXE_flexdir");
@@ -346,6 +346,23 @@ fn later_runs_reach_the_resident_one_which_ends_only_when_told_and_comes_back_as
     assert_eq!(desk.on(STEP, move || window.rect()), placed);
     apart.quit();
     assert_eq!(again.wait_exit(STEP), Some(0));
+}
+
+/// What the taskbar and Alt+Tab draw for the window (spec 06 §1). A window with no icon of
+/// its own gets the system's stock one, not the executable's.
+#[test]
+fn the_window_carries_an_icon_in_both_sizes() {
+    let apart = Apart::new("icon");
+    let (folder, name) = folder_with_a_file(&apart, "open");
+    let desk = Desktop::new("icon");
+    let app = apart.launch(&desk, &[&folder]);
+    let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
+    let icons = desk.on(STEP, move || {
+        [ICON_BIG, ICON_SMALL].map(|size| window.send(WM_GETICON, size as usize, 0))
+    });
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
+    assert!(icons.iter().all(|icon| *icon != 0), "{icons:?}");
 }
 
 #[test]

@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
     HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
@@ -24,13 +24,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsIconic, IsWindowVisible,
-    IsZoomed, SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    HTMAXBUTTON, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED,
-    SW_SHOWNOACTIVATE, WA_INACTIVE, WINDOWPLACEMENT, WINDOWPOS, WM_ACTIVATE, WM_ENDSESSION,
-    WM_KEYDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
+    GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
+    IsIconic, IsWindowVisible, IsZoomed, LoadImageW, SendMessageW, SetForegroundWindow,
+    SetWindowPlacement, SetWindowPos, ShowWindow, GWLP_HINSTANCE, GWL_EXSTYLE, HTMAXBUTTON,
+    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXDRAG, SM_CXICON, SM_CXPADDEDBORDER,
+    SM_CXSIZEFRAME, SM_CXSMICON, SM_CYDRAG, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE,
+    WA_INACTIVE, WINDOWPLACEMENT, WINDOWPOS, WM_ACTIVATE, WM_ENDSESSION, WM_KEYDOWN, WM_MOUSEMOVE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_SETICON, WM_SETTINGCHANGE,
     WM_SYSKEYDOWN, WM_WINDOWPOSCHANGED, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP,
     WS_EX_TOOLWINDOW, XBUTTON1, XBUTTON2,
 };
@@ -380,6 +382,42 @@ pub fn resize_border(hwnd: isize) -> (i32, i32) {
             GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + padded,
             GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + padded,
         )
+    }
+}
+
+/// How far a pressed pointer moves before it drags (`SM_CXDRAG`, `SM_CYDRAG`): pixels of
+/// the screen, the same number at every scale.
+pub fn drag_distance() -> (i32, i32) {
+    // SAFETY: both calls read a system setting and take no pointers.
+    unsafe { (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)) }
+}
+
+/// The executable's icon resource, the first one the build put there.
+const EXE_ICON: PCWSTR = PCWSTR(1 as *const u16);
+
+/// Gives the window the icon of the executable that made it, in the taskbar's size and the
+/// title bar's. A window whose class was registered without an icon shows the system's
+/// stock one in the taskbar and in Alt+Tab instead. Nothing changes when the executable
+/// carries no icon.
+pub fn set_icon_from_exe(hwnd: isize) {
+    let hwnd = hwnd_of(hwnd);
+    // SAFETY: the module that made the window outlives it; a shared icon is the system's
+    // to free; the messages carry the icon's handle and no pointer.
+    unsafe {
+        let module = HINSTANCE(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) as *mut _);
+        let dpi = GetDpiForWindow(hwnd);
+        for (which, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let side = GetSystemMetricsForDpi(metric, dpi);
+            let loaded = LoadImageW(Some(module), EXE_ICON, IMAGE_ICON, side, side, LR_SHARED);
+            if let Ok(icon) = loaded {
+                SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(which as usize)),
+                    Some(LPARAM(icon.0 as isize)),
+                );
+            }
+        }
     }
 }
 
