@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use crate::location::Location;
-use crate::sort::{ItemOrder, SortKey, SortSpec};
-use crate::text::{lower, Name, WStr};
+use crate::sort::{Criterion, ItemOrder, SortKey, SortSpec};
+use crate::text::{lower, upper, Name, WStr};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flags(u8);
@@ -182,13 +182,103 @@ pub fn diff(_old: &[Arc<Entry>], _new: &[Arc<Entry>]) -> Vec<ListOp> {
 }
 
 /// Group header label (spec 01 §7.2). `now` and `tz` are arguments, never read here.
-pub fn group_label(_e: &Entry, _key: SortKey, _now: UtcTicks, _tz: &dyn TimeZone) -> WStr {
-    todo!()
+/// Headers fall where neighbours' labels differ, so each rule keeps equal labels adjacent in
+/// the sorted list: folders are one group (they sort first), symbols are their own label.
+pub fn group_label(e: &Entry, key: SortKey, now: UtcTicks, tz: &dyn TimeZone) -> WStr {
+    if e.is_dir() {
+        return WStr::from("폴더");
+    }
+    match key {
+        SortKey::Name => name_label(e.name.raw().units()),
+        SortKey::Size => WStr::from(size_label(e.size)),
+        SortKey::Type if e.ext.raw().units().is_empty() => WStr::from("확장자 없음"),
+        SortKey::Type => WStr::from(upper(e.ext.raw().units())),
+        // An unknown time converts as .NET's default 0001-01-01 did (spec 01 uncertain 4).
+        SortKey::Modified => WStr::from(modified_label(e.modified.unwrap_or(UtcTicks(0)), now, tz)),
+    }
 }
 
-/// Group key becomes the primary sort criterion (spec 01 §7.3).
-pub fn with_group_key(_sort: &SortSpec, _group: Option<SortKey>) -> SortSpec {
-    todo!()
+/// Initial consonants with the doubled ones folded: natural order puts 까 right after 깋.
+const LEADING_JAMO: [char; 19] = [
+    'ㄱ', 'ㄱ', 'ㄴ', 'ㄷ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅂ', 'ㅅ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅈ', 'ㅊ', 'ㅋ',
+    'ㅌ', 'ㅍ', 'ㅎ',
+];
+
+/// First UTF-16 unit only (spec 01 uncertain 3).
+fn name_label(name: &[u16]) -> WStr {
+    let first = &name[..1];
+    match first[0] {
+        0x30..=0x39 => WStr::from("0-9"),
+        u @ 0xAC00..=0xD7A3 => WStr::from(
+            LEADING_JAMO[usize::from(u - 0xAC00) / 588]
+                .to_string()
+                .as_str(),
+        ),
+        _ => WStr::from(upper(first)),
+    }
+}
+
+/// Explorer's bands, 1024-based like the size column; each is "below this many bytes".
+const SIZE_BANDS: [(i64, &str); 5] = [
+    (10 << 10, "매우 작음 (0–10 KB)"),
+    (100 << 10, "작음 (10–100 KB)"),
+    (1 << 20, "보통 (100 KB–1 MB)"),
+    (16 << 20, "큼 (1–16 MB)"),
+    (128 << 20, "매우 큼 (16–128 MB)"),
+];
+
+fn size_label(bytes: i64) -> &'static str {
+    if bytes <= 0 {
+        return "0 KB";
+    }
+    SIZE_BANDS
+        .iter()
+        .find(|&&(below, _)| bytes < below)
+        .map_or("거대 (128 MB 이상)", |&(_, label)| label)
+}
+
+/// Dates only, both instants in the zone. Weeks start on Monday; the future is today. A band
+/// whose boundary falls after the previous one stays empty, so headers never repeat.
+fn modified_label(modified: UtcTicks, now: UtcTicks, tz: &dyn TimeZone) -> &'static str {
+    let day = local_ticks(modified, tz).div_euclid(TICKS_PER_DAY);
+    let today = local_ticks(now, tz).div_euclid(TICKS_PER_DAY);
+    // Day 0 (0001-01-01) is a Monday.
+    let this_week = today - today.rem_euclid(7);
+    let (year, month, _) = civil(today);
+    let (last_year, last_month) = if month == 1 {
+        (year - 1, 12)
+    } else {
+        (year, month - 1)
+    };
+    let bands = [
+        (today, "오늘"),
+        (today - 1, "어제"),
+        (this_week, "이번 주"),
+        (this_week - 7, "지난주"),
+        (day_number(year, month, 1), "이번 달"),
+        (day_number(last_year, last_month, 1), "지난달"),
+        (day_number(year, 1, 1), "올해"),
+    ];
+    bands
+        .iter()
+        .find(|&&(start, _)| day >= start)
+        .map_or("오래 전", |&(_, label)| label)
+}
+
+/// Group key becomes the primary sort criterion (spec 01 §7.3), in the direction the sort
+/// already uses for that key, so the header's arrow and the group order agree.
+pub fn with_group_key(sort: &SortSpec, group: Option<SortKey>) -> SortSpec {
+    let Some(key) = group else {
+        return sort.clone();
+    };
+    let descending = sort
+        .criteria()
+        .iter()
+        .find(|c| c.key == key)
+        .is_some_and(|c| c.descending);
+    let mut criteria = vec![Criterion { key, descending }];
+    criteria.extend_from_slice(sort.criteria());
+    SortSpec::new(criteria).expect("starts with the group key")
 }
 
 /// Supplied by the platform (Windows time zone), fixed offsets in tests.
@@ -234,6 +324,16 @@ fn civil(day: i64) -> (i64, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
     (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn day_number(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = i64::from(if month > 2 { month - 3 } else { month + 9 });
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468 + DAYS_BEFORE_UNIX
 }
 
 pub mod format {
