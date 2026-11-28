@@ -38,7 +38,6 @@ use flexdir_win::{
 };
 
 use crate::panics::guarded;
-use crate::pending;
 
 mod jobs;
 
@@ -338,9 +337,8 @@ impl Exec {
                 app_items,
             } => {
                 let owner = self.shared.owner.load(Ordering::SeqCst);
-                let rows = pending::shell_menu_rows(app_items);
                 self.on_sta(key, Sta::Menus, move |cancel| {
-                    ctxmenu::show(&folder, &names, screen, &rows, owner, cancel)
+                    ctxmenu::show(&folder, &names, screen, &app_items, owner, cancel)
                         .map(Reply::MenuChoice)
                 })
             }

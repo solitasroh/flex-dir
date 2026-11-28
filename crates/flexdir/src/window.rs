@@ -216,7 +216,7 @@ mod os {
                         if *checked {
                             flags |= MF_CHECKED;
                         }
-                        if !enabled || !pending::core_runs(*cmd) {
+                        if !enabled {
                             flags |= MF_GRAYED;
                         }
                         AppendMenuW(menu, flags, *next_id, &HSTRING::from(label.as_str()))?;
@@ -497,7 +497,7 @@ mod os {
             }
             self.report_placement(hwnd);
             if let Some(ui) = self.ui.upgrade() {
-                ui.invoke_focus_list();
+                ui.invoke_focus_list(0);
             }
         }
 
