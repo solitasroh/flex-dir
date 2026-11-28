@@ -15,7 +15,9 @@ use crate::{code_of, io_failure, known_folder, located, os_path, std_path, Failu
 /// Asking does not create it; each save does.
 pub fn state_dir() -> Option<Location> {
     let roaming = known_folder(&FOLDERID_RoamingAppData)?;
-    roaming.child(&"flex-dir".encode_utf16().collect::<Vec<_>>()).ok()
+    roaming
+        .child(&"flex-dir".encode_utf16().collect::<Vec<_>>())
+        .ok()
 }
 
 /// `None` when the file does not exist; any other failure is not "missing".

@@ -75,10 +75,20 @@ fn s02_3_2_a_file_comes_back_with_size_time_and_row_texts() {
     let file = dir.path().join("a.bin");
     std::fs::write(&file, vec![0u8; 77]).unwrap();
     let at = UNIX_EPOCH + Duration::from_secs(1_772_600_767);
-    std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
     let e = one(look(dir.location(), &["a.bin"])).expect("found");
     assert_eq!(e.size, 77);
-    assert_eq!(e.modified, Some(UtcTicks(621_355_968_000_000_000 + 1_772_600_767 * 10_000_000)));
+    assert_eq!(
+        e.modified,
+        Some(UtcTicks(
+            621_355_968_000_000_000 + 1_772_600_767 * 10_000_000
+        ))
+    );
     assert_eq!(&*e.texts.size, "77");
 }
 
@@ -90,7 +100,10 @@ fn s02_3_2_names_keep_their_order_and_spelling() {
     let names: Vec<String> = got.iter().map(|(n, _)| n.to_display()).collect();
     assert_eq!(names, vec!["b.txt", "gone.txt"]);
     // Named by the asked location's last component, as C# built it.
-    assert_eq!(got[0].1.as_ref().expect("found").name.raw().to_display(), "b.txt");
+    assert_eq!(
+        got[0].1.as_ref().expect("found").name.raw().to_display(),
+        "b.txt"
+    );
     assert!(got[1].1.is_none());
 }
 
@@ -106,7 +119,12 @@ fn s02_3_2_a_hidden_item_reads_as_none_when_hidden_are_not_shown() {
     let dir = TempDir::new("stat-hidden");
     let file = dir.path().join("h.txt");
     std::fs::write(&file, b"").unwrap();
-    assert!(Command::new("attrib").arg("+h").arg(&file).status().unwrap().success());
+    assert!(Command::new("attrib")
+        .arg("+h")
+        .arg(&file)
+        .status()
+        .unwrap()
+        .success());
     assert!(one(look_with(dir.location(), &["h.txt"], false, Cancel::new())).is_none());
     let shown = one(look(dir.location(), &["h.txt"])).expect("shown");
     assert!(shown.flags.contains(Flags::HIDDEN));
@@ -117,7 +135,10 @@ fn s02_3_2_a_cancelled_token_makes_no_os_call() {
     let dir = TempDir::new("stat-precancel");
     let cancel = Cancel::new();
     cancel.cancel();
-    assert_eq!(look_with(dir.location(), &["a"], true, cancel).err(), Some(Halt::Cancelled));
+    assert_eq!(
+        look_with(dir.location(), &["a"], true, cancel).err(),
+        Some(Halt::Cancelled)
+    );
 }
 
 #[test]
@@ -128,7 +149,13 @@ fn s02_3_2_access_denied_is_a_failure_not_none() {
     let file = locked.join("a.txt");
     std::fs::write(&file, b"").unwrap();
     let icacls = |at: &Path, args: [&str; 2]| {
-        assert!(Command::new("icacls").arg(at).args(args).output().unwrap().status.success());
+        assert!(Command::new("icacls")
+            .arg(at)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success());
     };
     // Either the file's own read-attributes right or the parent's list right lets it through.
     icacls(&file, ["/deny", "*S-1-1-0:(RA)"]);

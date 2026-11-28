@@ -10,10 +10,8 @@ impl TempDir {
     pub fn new(test: &str) -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!(
-            "flexdir-win-{}-{n}-{test}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("flexdir-win-{}-{n}-{test}", std::process::id()));
         std::fs::create_dir_all(&path).expect("create temp dir");
         TempDir(path)
     }

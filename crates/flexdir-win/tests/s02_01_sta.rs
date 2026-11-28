@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use flexdir_win::sta::{Closed, StaPool};
 use flexdir_win::{Cancel, Failure, Halt};
 use limit::within;
-use windows::Win32::System::Com::{CoGetApartmentType, APTTYPE, APTTYPE_MAINSTA, APTTYPE_STA, APTTYPEQUALIFIER};
+use windows::Win32::System::Com::{
+    CoGetApartmentType, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA,
+};
 
 const SHORT: Duration = Duration::from_secs(10);
 
@@ -52,7 +54,10 @@ fn s02_1_job_runs_off_the_calling_thread_on_a_named_worker() {
             .unwrap();
         assert_ne!(id, caller);
         let name = name.expect("workers are named");
-        assert!(name == "flex-dir shell names 0" || name == "flex-dir shell names 1", "{name}");
+        assert!(
+            name == "flex-dir shell names 0" || name == "flex-dir shell names 1",
+            "{name}"
+        );
     });
 }
 
@@ -60,7 +65,11 @@ fn s02_1_job_runs_off_the_calling_thread_on_a_named_worker() {
 fn s02_1_result_is_handed_back_as_is() {
     within(SHORT, || {
         let p = pool(1, "result");
-        let r: Result<u32, String> = p.run(Cancel::new(), || Err("own error".to_string())).unwrap().wait().unwrap();
+        let r: Result<u32, String> = p
+            .run(Cancel::new(), || Err("own error".to_string()))
+            .unwrap()
+            .wait()
+            .unwrap();
         assert_eq!(r, Err("own error".to_string()));
     });
 }
@@ -69,8 +78,14 @@ fn s02_1_result_is_handed_back_as_is() {
 fn s02_1_a_panicking_job_fails_and_the_queue_keeps_draining() {
     within(SHORT, || {
         let p = pool(1, "panic");
-        let failed = p.run(Cancel::new(), || -> u32 { panic!("boom") }).unwrap().wait();
-        assert!(matches!(failed, Err(Halt::Failed(Failure::Other(ref m))) if m.contains("boom")), "{failed:?}");
+        let failed = p
+            .run(Cancel::new(), || -> u32 { panic!("boom") })
+            .unwrap()
+            .wait();
+        assert!(
+            matches!(failed, Err(Halt::Failed(Failure::Other(ref m))) if m.contains("boom")),
+            "{failed:?}"
+        );
         assert_eq!(p.run(Cancel::new(), || 7).unwrap().wait(), Ok(7));
     });
 }
@@ -83,7 +98,10 @@ fn s02_1_a_job_cancelled_before_it_starts_never_runs() {
         let token = Cancel::new();
         token.cancel();
         let seen = ran.clone();
-        let r = p.run(token, move || seen.store(true, Ordering::SeqCst)).unwrap().wait();
+        let r = p
+            .run(token, move || seen.store(true, Ordering::SeqCst))
+            .unwrap()
+            .wait();
         assert_eq!(r, Err(Halt::Cancelled));
         // A later job on the only worker proves the cancelled one was passed over, not pending.
         p.run(Cancel::new(), || ()).unwrap().wait().unwrap();
@@ -96,7 +114,9 @@ fn s02_1_cancel_releases_a_waiter_queued_behind_a_blocked_job() {
     within(SHORT, || {
         let p = pool(1, "queued");
         let (release, blocked) = mpsc::channel::<()>();
-        let first = p.run(Cancel::new(), move || blocked.recv().is_ok()).unwrap();
+        let first = p
+            .run(Cancel::new(), move || blocked.recv().is_ok())
+            .unwrap();
         let token = Cancel::new();
         let second = p.run(token.clone(), || 2).unwrap();
         token.cancel();
@@ -162,7 +182,9 @@ fn s02_1_shutdown_twice_is_quiet_and_later_runs_are_refused() {
 fn s02_1_shutdown_lets_queued_jobs_drain() {
     within(SHORT, || {
         let p = pool(1, "drain");
-        let tickets: Vec<_> = (0..3).map(|i| p.run(Cancel::new(), move || i).unwrap()).collect();
+        let tickets: Vec<_> = (0..3)
+            .map(|i| p.run(Cancel::new(), move || i).unwrap())
+            .collect();
         p.shutdown();
         let done: Vec<_> = tickets.into_iter().map(|t| t.wait().unwrap()).collect();
         assert_eq!(done, vec![0, 1, 2]);
@@ -173,13 +195,18 @@ fn s02_1_shutdown_lets_queued_jobs_drain() {
 fn s02_1_shutdown_waits_at_most_two_seconds_per_worker() {
     within(SHORT, || {
         let p = pool(1, "stuck");
-        let _stuck = p.run(Cancel::new(), || std::thread::sleep(Duration::from_secs(6))).unwrap();
+        let _stuck = p
+            .run(Cancel::new(), || std::thread::sleep(Duration::from_secs(6)))
+            .unwrap();
         // Let the worker pick the job up so shutdown has something to wait for.
         std::thread::sleep(Duration::from_millis(100));
         let start = Instant::now();
         p.shutdown();
         let took = start.elapsed();
-        assert!(took >= Duration::from_millis(1900) && took < Duration::from_secs(3), "{took:?}");
+        assert!(
+            took >= Duration::from_millis(1900) && took < Duration::from_secs(3),
+            "{took:?}"
+        );
     });
 }
 

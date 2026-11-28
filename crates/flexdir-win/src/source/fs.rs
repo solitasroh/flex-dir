@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FileFullDirectoryInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FULL_DIR_INFO, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, OPEN_EXISTING,
+    FILE_FULL_DIR_INFO, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    OPEN_EXISTING,
 };
 
 use flexdir_core::error::ErrorKind;
@@ -125,7 +125,9 @@ fn open_retrying(folder: &Location, cancel: &Cancel) -> Result<Option<Handle>, F
             if cancel.sleep(DELETE_PENDING) {
                 return Ok(None);
             }
-            open(folder).map(Some).map_err(|code| open_failure(folder, code))
+            open(folder)
+                .map(Some)
+                .map_err(|code| open_failure(folder, code))
         }
         other => other.map(Some).map_err(|code| open_failure(folder, code)),
     }

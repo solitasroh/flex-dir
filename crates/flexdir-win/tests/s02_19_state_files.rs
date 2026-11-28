@@ -19,7 +19,8 @@ fn s02_19_1_state_dir_is_roaming_appdata_flex_dir() {
 #[test]
 fn s02_19_1_state_dir_is_not_local_appdata() {
     let dir = files::state_dir().expect("state dir");
-    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("flex-dir");
+    let local =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("flex-dir");
     assert_ne!(dir, location(&local));
 }
 
@@ -60,7 +61,10 @@ fn s02_19_1_quarantine_moves_to_bak_over_an_old_bak() {
     std::fs::write(dir.path().join("settings.json.bak"), b"older").unwrap();
     files::quarantine(&location(&file));
     assert!(!file.exists());
-    assert_eq!(std::fs::read(dir.path().join("settings.json.bak")).unwrap(), b"broken");
+    assert_eq!(
+        std::fs::read(dir.path().join("settings.json.bak")).unwrap(),
+        b"broken"
+    );
 }
 
 #[test]
@@ -76,7 +80,10 @@ fn s02_19_1_append_adds_to_the_end_and_creates_the_folder() {
     let file = dir.path().join("flex-dir").join("usage.log");
     files::append(&location(&file), b"2026-03-01\r\n");
     files::append(&location(&file), b"2026-03-02\r\n");
-    assert_eq!(std::fs::read(&file).unwrap(), b"2026-03-01\r\n2026-03-02\r\n");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        b"2026-03-01\r\n2026-03-02\r\n"
+    );
 }
 
 #[test]

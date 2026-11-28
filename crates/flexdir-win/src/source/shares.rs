@@ -54,7 +54,10 @@ pub(super) fn list(
     server: &Location,
     sink: &mut dyn FnMut(Found) -> Result<(), Halt>,
 ) -> Result<(), Halt> {
-    assert!(server.is_server(), "routed to the share list for a non-server location");
+    assert!(
+        server.is_server(),
+        "routed to the share list for a non-server location"
+    );
     for name in names(server).map_err(|code| failure(server, code))? {
         sink(share_entry(name.units()))?;
     }
@@ -110,7 +113,8 @@ fn names(server: &Location) -> Result<Vec<WStr>, u32> {
         let mut size = (buf.len() * 8) as u32;
         // SAFETY: `buf` is `size` bytes, 8-aligned; the OS fills NETRESOURCEW records plus
         // the strings they point to, all inside it.
-        let r = unsafe { WNetEnumResourceW(handle.0, &mut count, buf.as_mut_ptr().cast(), &mut size) };
+        let r =
+            unsafe { WNetEnumResourceW(handle.0, &mut count, buf.as_mut_ptr().cast(), &mut size) };
         match r.0 {
             0 => {
                 // SAFETY: on success the first `count` slots are initialized records.

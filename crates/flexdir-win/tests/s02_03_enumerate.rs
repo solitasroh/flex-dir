@@ -93,7 +93,12 @@ fn touch(dir: &Path, n: usize) {
 }
 
 fn set_attributes(path: &Path, attrs: &str) {
-    let ok = Command::new("attrib").arg(attrs).arg(path).status().unwrap().success();
+    let ok = Command::new("attrib")
+        .arg(attrs)
+        .arg(path)
+        .status()
+        .unwrap()
+        .success();
     assert!(ok, "attrib {attrs}");
 }
 
@@ -127,7 +132,10 @@ fn s02_3_2_each_batch_is_sorted_within_itself() {
     let dir = TempDir::new("sorted");
     touch(dir.path(), 300);
     let l = list(dir.location(), true);
-    let second: Vec<String> = l.batches[1].iter().map(|e| e.name.raw().to_display()).collect();
+    let second: Vec<String> = l.batches[1]
+        .iter()
+        .map(|e| e.name.raw().to_display())
+        .collect();
     let mut sorted = second.clone();
     sorted.sort();
     assert_eq!(second, sorted);
@@ -167,12 +175,22 @@ fn s02_3_2_folders_and_files_carry_size_time_and_extension() {
     std::fs::write(&file, vec![b'x'; 1234]).unwrap();
     // 2026-03-04 05:06:07 UTC (spec test fixed value).
     let at = UNIX_EPOCH + Duration::from_secs(1_772_600_767);
-    std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
     let l = list(dir.location(), true);
 
     let f = l.named(&wide("report.TXT"));
     assert_eq!(f.size, 1234);
-    assert_eq!(f.modified, Some(UtcTicks(621_355_968_000_000_000 + 1_772_600_767 * 10_000_000)));
+    assert_eq!(
+        f.modified,
+        Some(UtcTicks(
+            621_355_968_000_000_000 + 1_772_600_767 * 10_000_000
+        ))
+    );
     assert_eq!(f.ext.raw().units(), wide("txt"));
     assert!(!f.is_dir());
 
@@ -225,7 +243,11 @@ fn s02_3_2_a_missing_folder_is_not_found_at_that_folder() {
     assert!(l.batches.is_empty());
     assert_eq!(
         l.end,
-        Err(Halt::Failed(Failure::Location { kind: ErrorKind::NotFound, at: missing, code: 3 }))
+        Err(Halt::Failed(Failure::Location {
+            kind: ErrorKind::NotFound,
+            at: missing,
+            code: 3
+        }))
     );
 }
 
@@ -237,7 +259,11 @@ fn s02_3_2_a_folder_without_list_permission_is_access_denied() {
     let deny = |op: &str| {
         let ok = Command::new("icacls")
             .arg(&locked)
-            .args(if op == "deny" { ["/deny", "*S-1-1-0:(RD)"] } else { ["/remove:d", "*S-1-1-0"] })
+            .args(if op == "deny" {
+                ["/deny", "*S-1-1-0:(RD)"]
+            } else {
+                ["/remove:d", "*S-1-1-0"]
+            })
             .output()
             .unwrap()
             .status
@@ -370,7 +396,11 @@ const SHARES: &[(&str, Option<&str>)] = &[
 #[test]
 fn s02_3_3_share_names_from_remote_names() {
     for &(remote, name) in SHARES {
-        assert_eq!(share_name(&wide(remote)).map(|w| w.to_display()), name.map(str::to_owned), "{remote}");
+        assert_eq!(
+            share_name(&wide(remote)).map(|w| w.to_display()),
+            name.map(str::to_owned),
+            "{remote}"
+        );
     }
 }
 
