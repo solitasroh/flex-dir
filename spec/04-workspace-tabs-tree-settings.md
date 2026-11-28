@@ -1010,7 +1010,6 @@
 
 ## 불확실한 것
 
-1. **창 아래 상태표시줄이 비어 보일 가능성.** 상태표시줄의 문구·여유 용량·오류 색이 '활성 페인'(탭 목록 객체)의 `StatusText`·`FreeSpaceText`·`Status` 에 묶여 있는데, 탭 목록 객체에는 그런 속성이 없다(탭에 있다). 그렇다면 지금 앱의 상태표시줄은 늘 빈 채로 그려지고, 외부 도구 실행 실패 문구(§7.2)도 화면에 보이지 않는다. 코드에서 추론했고 실물로 확인하지 않았다 (src/FlexDir.App/Views/MainWindow.xaml:2633-2648 · src/FlexDir.App/ViewModels/PaneTabsViewModel.cs 전체). 이식 때 '활성 탭의 문구'로 그릴지 사람이 정해야 한다.
 2. **트리 루트 새로 고침이 없다.** 루트 읽기를 부르는 곳은 시작 복원 하나뿐이다. 주석은 "드라이브가 붙거나 빠졌을 때도 이것을 부른다"고 하지만 그런 호출이 없어, 드라이브 연결·해제는 다음 실행까지 트리에 반영되지 않는 것으로 보인다 (src/FlexDir.App/ViewModels/FolderTreeViewModel.cs:127-135 · src/FlexDir.App/ViewModels/WorkspaceViewModel.cs:453).
 3. **복원 때 남는 페인의 폴더.** 기억된 페인이 분할 수보다 적을 때, 페인을 만드는 시점에 활성 탭 폴더가 아직 없으므로 '활성 페인 복제'가 비고, 남는 페인은 `시작 폴더(없음, 폴백)`(정해 둔 폴더 또는 사용자 프로필)로 열린다고 읽었다. 테스트는 0번 페인만 확인한다 (tests/FlexDir.App.Tests/ViewModels/WorkspaceSplitTests.cs:451-466).
 4. **숨김 변경 후 트리 펼침.** 다시 읽은 뒤 '읽어 둔' 자식은 사용자가 접어 두었어도 펼침이 된다(`모두 접기` 뒤에도). 의도인지 확인되지 않았다 (src/FlexDir.App/ViewModels/FolderTreeViewModel.cs:266-290).

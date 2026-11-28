@@ -196,7 +196,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 
 | 모듈 | 아는 것 |
 |---|---|
-| `text` | UTF-16 이름·경로(`WStr`), .NET 과 같은 대소문자 접기(생성된 표), 미리 접은 키를 가진 `Name` |
+| `text` | UTF-16 이름·경로(`WStr`), .NET 과 같은 대소문자 표 셋(`UPPER`·`LOWER`·`FOLD`, 생성된 표), 코드 포인트 단위 접기와 코드 포인트 순서 비교, 미리 접은 키를 가진 `Name` |
 | `location` | 위치 식별자 파싱·표시형·부모·자식 이름·브레드크럼·폴더 키·능력(`Caps`)·라우팅(`provider()`) |
 | `item` | `Entry`·`Flags`·숨김 판정·`ChangeBatch`·`reconcile`·`diff`·그룹 라벨·크기/날짜/개수 형식 |
 | `sort` | 자연 정렬, 항목 비교, 비어 있을 수 없는 `SortSpec` |
@@ -235,7 +235,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `files` | 상태 폴더 경로, 원자적 교체, `.bak` 옮기기, 덧붙이기 |
 | `update` | velopack 확인·받기·적용 |
 | `instance` | 뮤텍스 `flex-dir-single-instance` + 같은 이름의 파이프, 줄 단위 UTF-8 |
-| `tray`, `window`, `dragdrop`, `owner` | 트레이 아이콘·숨은 메시지 창, 창 서브클래스(WM_SETTINGCHANGE·세션 종료), `IDropTarget`·`SHDoDragDrop` 데이터 객체, 소유 창 HWND 보관 |
+| `tray`, `window`, `dragdrop`, `owner` | 트레이 아이콘·숨은 메시지 창, 창 서브클래스(WM_SETTINGCHANGE·세션 종료·자체 타이틀바의 `WM_NCHITTEST`), `IDropTarget`·`SHDoDragDrop` 데이터 객체, 소유 창 HWND 보관 |
 
 **flexdir (bin)**
 
@@ -245,7 +245,9 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `runtime` | `App` 소유, 받은 편지함(inbox), `dispatch`, panic 잡기, 투영 한 번 |
 | `exec` | `Effect` → 실행기 배치 표, 취소 등록부, 끝 응답 불변식, 결과 우편함 |
 | `bridge/{sync,input,menus,images}` | 투영 → Slint 속성·작은 `VecModel`, Slint 콜백 → `Msg`, Win32 앱 메뉴, 픽셀 → `slint::Image` |
-| `ui/*.slint` | `main`, `titlebar`, `tree`, `pane`, `item-area`, `cells/{details-row,list-cell,tile-cell,large-cell}`, `settings`, `notices`, `theme` |
+| `ui/*.slint` | `main`, `titlebar`, `activity-bar`, `side-panel`, `tree`, `favorites`, `pane`, `item-area`, `cells/{details-row,list-cell,tile-cell,large-cell}`, `settings`, `notices`, `statusbar`, `theme` |
+
+**화면 구성** (시안 `design/mockups/d1.html`). 개발 도구형이다: 왼쪽 **활동 막대**(아이콘 줄)가 고르는 바뀌는 **사이드 패널**(폴더 트리 · 즐겨찾기, 맨 아래 설정), 납작한 탭, 탭 줄 오른쪽 끝의 도구 아이콘, **자체 그리기 타이틀바**, 어두운 테마가 기본, 창 아래 **조각난 상태표시줄**. 열린 패널의 활동 막대 아이콘을 다시 누르면 패널이 접힌다(명세의 트리 토글). 즐겨찾기 패널은 트리의 즐겨찾기 그룹 자식을 따로 보이는 보기이고, 상태표시줄의 뷰 모드·분할 수 조각은 보이기만 하는 추가 표시다. 타이틀바는 자체 그리기다: 테두리 없는 창에서 `win::window` 가 `WM_NCHITTEST` 를 서브클래스해 빈 자리는 캡션, 버튼 자리는 클라이언트, 최대화 버튼은 `HTMAXBUTTON`(Windows 11 Snap 팝업)으로 돌려주고, 최대화 여백을 보정한다. 높이·폭·색 같은 수치는 시안과 그 디자인 노트를 본다(이 문서에 옮기지 않는다).
 
 ### 2.3 명세 절 → 모듈
 
@@ -328,10 +330,11 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | 04 §12 충돌 알림 | `update::lifecycle::crash`, `flexdir::runtime` (panic 잡기) |
 | 04 §13 공통 규칙 | `command::spec`, `App::busy` |
 | 05 기능 요소 1 타이틀바 | `view` (명령 표에서), `ui/titlebar.slint` |
-| 05 기능 요소 2 트리 | `view::tree` (평평한 행 목록), `ui/tree.slint` |
+| 05 기능 요소 2 트리 | `view::tree` (평평한 행 목록), `ui/side-panel.slint` 안의 `ui/tree.slint`, 활동 막대 `ui/activity-bar.slint` |
+| (새 보기) 즐겨찾기 패널 | `view::tree` 의 즐겨찾기 그룹 자식, `ui/favorites.slint` |
 | 05 기능 요소 3 페인 | `view::pane`·`view::item_area`, `ui/pane.slint`·`ui/item-area.slint`·`ui/cells/*` |
 | 05 기능 요소 4~5 알림 띠 | `view`, `ui/notices.slint` |
-| 05 기능 요소 6 상태표시줄 | `view::status_bar` |
+| 05 기능 요소 6 상태표시줄 | `view::status_bar`, `ui/statusbar.slint` |
 | 05 기능 요소 7 설정 화면 | `view::settings` (`PANEL` 표에서), `ui/settings.slint` (행 종류 6개를 그리는 일반 틀) |
 | 05 기능 요소 8 팝업·메뉴 | `view::menus` + `bridge::menus` (Win32 네이티브) |
 | 05 문자열 전체 | 문구는 그 문구를 쓰는 표 옆에 둔다(`command`, `settings`, `error`, `view`) |
@@ -344,7 +347,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | 05 탭 줄 배치와 스크롤 | `core::tabstrip` |
 | 05 뷰별 배치 수치 | `viewmode::VIEW_MODES` |
 | 05 창 동작 | `win::window` + `layout::fit_onscreen` + `update::lifecycle` |
-| 05 참고: 현재 디자인 | `ui/theme.slint` (새 디자인이 갈아 끼울 자리) |
+| 05 참고: 현재 디자인 | `ui/theme.slint` (시안 d1 의 색 토큰을 담는 자리) |
 | 06 §1 실행 파일 | `flexdir/Cargo.toml` `[[bin]] name = "flexdir"` + 포장 스크립트가 `FlexDir.Host.exe` 로 이름을 바꿔 `vpk pack --mainExe FlexDir.Host.exe` (Cargo 는 점이 든 bin 이름을 거부한다 — `cargo build` 로 확인함), `build.rs` (아이콘·버전 리소스) |
 | 06 §2 진입 순서 | `flexdir::main` |
 | 06 §3 단일 인스턴스 | `win::instance` |
@@ -773,7 +776,7 @@ Key/Button/Menu ──> Command ──> commands::run ──> update/<area>.rs �
 
 | 명세 · 항목 | 고치는 자리 |
 |---|---|
-| 04 불확실 1 · 상태표시줄이 늘 비어 보일 가능성 | `view::status_bar` 한 함수 |
+| 현재 앱의 상태표시줄이 늘 비어 있음 (`design/behavior-decisions.md` A-1) | `view::status_bar` 한 함수 |
 | 03 불확실 1·2·9 · 늦춤이 새로 고침으로 안 풀림 / 여유 공간 안 지움 / 이름변경 대상이 폴더 이동 후에도 남음 | `update::nav::begin_open` 의 `OpenReason` 별 초기화 목록 |
 | 03 불확실 3 · 주소 파싱 오류의 `Error` 상태가 눌러붙음 | `update::nav::on_address_rejected` |
 | 03 불확실 4 · 접힌 그룹을 건너뛰는 조작과 안 건너뛰는 조작 | `update::input::item_scope(op)` — 조작마다 "밟을 수 있는 항목" / "목록 전체" 를 고르는 표 |
@@ -814,8 +817,7 @@ Key/Button/Menu ──> Command ──> commands::run ──> update/<area>.rs �
 
 | 규칙 | 처리 |
 |---|---|
-| 폴더 키 = 내부 값의 `ToUpperInvariant` | `text::upper` 가 .NET 9 에서 뽑아 낸 표를 쓴다: `tools/dump-casemap` (작은 C# 콘솔)이 `char.ToUpperInvariant`/`ToLowerInvariant` 를 BMP 65,536 개와 서로게이트 쌍(`string.ToUpperInvariant`)에 돌려 `casemap_table.rs` 를 만든다. Rust 의 `char::to_uppercase` 는 전체 매핑이고 유니코드 판이 달라 쓰지 않는다 |
-| `OrdinalIgnoreCase` 비교·해시 | 같은 표로 접은 UTF-16 키 |
+| 폴더 키 = 내부 값의 `ToUpperInvariant`, 확장자 `ToLowerInvariant`, `OrdinalIgnoreCase` 비교·해시 | 표가 **셋**이다 — `UPPER`(대문자화: 폴더 키·그룹 라벨·타이핑 검색), `LOWER`(소문자화: 확장자), `FOLD`(대소문자 무시 접기: 비교·동등성·해시). .NET 은 셋에 같은 표를 쓰지 않는다: `FOLD` 는 `UPPER` 와 BMP 에서 U+017F(ſ) 하나, 보조 평면에서 Garay U+10D70–U+10D85 가 다르다. `tools/dump-casemap.ps1`(PowerShell, 인라인 C#)이 .NET 의 실제 결과를 코드 포인트 전체(0–10FFFF)에 돌려 `casemap_table.rs` 를 만들고, 생성 파일 머리에 뽑은 런타임(.NET 판·Windows 빌드·icu.dll 판)이 적힌다. 접기는 코드 포인트 단위(서로게이트 쌍은 한 코드 포인트)이고 평면·길이를 바꾸지 않으며, 접은 뒤 비교는 코드 포인트 순서다(마지막 동률 깨기만 UTF-16 코드 단위 순서). Rust 의 `char::to_uppercase` 는 전체 매핑이고 유니코드 판이 달라 쓰지 않는다 |
 | JSON 읽기 (System.Text.Json 기본) | 속성 이름 대소문자 구분, 모르는 필드 무시, 주석·후행 쉼표·타입 불일치 = 파일 전체 실패, BOM 허용, `\uXXXX`·짝 없는 서로게이트 이스케이프 허용(`json::Value::String` 이 UTF-16) |
 | 열거형 읽기 | 필드마다 다름: 설정 `startMode`·`theme` = 이름(대소문자 무시) 또는 숫자 문자열, `terminalPreset` = 정의된 값만, 뷰 상태 `mode`·`key` = 이름(대소문자 무시)·정수, 모르는 이름 = 파일 전체 실패. 표의 행마다 디코더를 둔다 |
 | 전역 상태 검증 | 비율이 (0,1) 밖이면 전역 전체를 기본값, 페인 수는 1~4 로 자름, 옛 `leftTabs`/`leftFolder` 이전 규칙(02 §19.5 표 13행)을 `ViewStateDoc::global` 에 그대로 |
@@ -835,7 +837,7 @@ Key/Button/Menu ──> Command ──> commands::run ──> update/<area>.rs �
 | 1. 도메인 표 | 위치 파싱, 자연 정렬, 비교, 그룹 라벨, 형식, 오류 문구, 변경 묶음, 대조, 백오프, 히스토리, 선택, 기하(이동·쪽·적중·사각형), 탭 줄 폭, 툴바 접기, 분할 배치, 창 맞춤 | `flexdir-core/tests/s01_*.rs` … 명세 절 번호를 파일 이름에 둔다 | 명세의 표를 `const CASES: &[(입력, 기대)]` 로 그대로 옮기고 한 반복문으로 본다. 표의 행이 곧 시험의 행 |
 | 2. 시나리오 | 열기·낡은 결과·감시·오버플로 늦춤·탭·분할·MRU·복원·저장 모양·명령 활성 조건·포인터 상태 기계·타이핑 검색·충돌 한도·`FirstItem` 계측 | `flexdir-core/tests/s03_*.rs`, `s04_*.rs`, `s05_*.rs`, `s06_*.rs` + `Harness` | 명세의 "테스트가 고정한 예" 표가 Msg 순서와 기대 투영으로 옮겨진다 |
 | 3. 저장 형식 | 네 파일의 읽기·쓰기 | `flexdir-core/tests/persist_*.rs` + `fixtures/` | 고정 파일: (a) C# 테스트에 있는 입력 문자열, (b) **C# 판이 지금 쓰는 출력** — 구현 3단계에서 기존 `JsonViewStateStore`·`JsonSettingsStore` 로 상태 조합 수십 개를 써 둔다, (c) 사용자의 실제 `%APPDATA%\flex-dir` 파일 사본(사용자 허락 후, 경로는 가림) |
-| 4. 대소문자 표 | `.NET` 표와 같은가 | 위 표 생성기가 함께 낸 검증 목록 | 표에서 무작위 1만 개 + 명세 고정 사례(`atmp` < `_tmp` 등) |
+| 4. 대소문자 표 | `.NET` 표와 같은가 | `tools/dump-casemap.ps1` 이 함께 낸 검증 목록(`tests/data/casemap_samples.txt`) | 표에서 무작위 1만 개 + 명세 고정 사례(`atmp` < `_tmp` 등) |
 | 5. 실행기 | 임시 폴더 열거·감시·단건 조회, 공유 목록 라우팅, 유형 이름·아이콘이 비지 않음, 클립보드 왕복(`fWide`·이중 NUL), 파일 조작(%TEMP%), 도구 탐지 순서, 단일 인스턴스 파이프 형식(C# 클라이언트 ↔ Rust 서버) | `flexdir-win/tests/` (Windows 에서만) | 명세 02 의 테스트 고정값 |
 
 `flexdir-core` 시험은 Linux 에서도 돈다. `flexdir-win` 과 `flexdir` 시험은 Windows 에서 돌렸다고 말할 수 있을 때만 통과로 적는다.
@@ -867,7 +869,7 @@ pwsh -File scripts/check-structure.ps1   # core 의존성에 slint|windows 없�
    0.9.5-probe 로 묶어 **로컬 피드**에서 0.9.4 설치본을 갱신한다. → 검증: 사람이
    (a) 갱신 후 시작 메뉴 바로가기로 Rust 판이 뜨고 (b) `%APPDATA%\flex-dir` 파일이 그대로이며 (c) 옛 C# 두 번째 실행 → Rust 상주,
    Rust 두 번째 실행 → C# 상주가 각각 인자를 전달하는지 본다. 포장 세부(06 불확실 9)를 여기서 확정한다.
-3. **텍스트·위치·정렬** — `tools/dump-casemap` 로 표 생성, `text`, `location`, `sort`. → 검증: 01 §0·§1·§2·§5·§6 표 시험 통과.
+3. **텍스트·위치·정렬** — `tools/dump-casemap.ps1` 로 표 생성, `text`, `location`, `sort`. → 검증: 01 §0·§1·§2·§5·§6 표 시험 통과.
 4. **저장 형식** — C# 판이 아직 빌드되는 동안 고정 파일을 뽑아 두고 `persist` 를 쓴다. → 검증: 고정 파일 읽기 전부 통과,
    쓰기 → C# 판의 저장소가 읽어 같은 값(작은 C# 검증기 한 번).
 5. **나머지 도메인** — `item`(형식·그룹·묶음·대조·diff), `backoff`, `history`, `selection`, `viewmode`, `tabstrip`, `layout`.
@@ -984,21 +986,20 @@ C# WPF 판(4계층, 포트 20여 개, fake, 계약 테스트)의 동작을 빠�
 
 ### Open questions and risks
 
-1. 상태표시줄(04 불확실 1)을 지금 앱처럼 비워 둘지, 활성 탭의 문구를 그릴지 — `view::status_bar` 한 함수가 기다린다. 어느 쪽인가?
+1. 상태표시줄(`design/behavior-decisions.md` A-1)을 지금 앱처럼 비워 둘지, 활성 탭의 문구를 그릴지 — `view::status_bar` 한 함수가 기다린다. 어느 쪽인가?
 2. 명세의 다른 "불확실한 것" 들(6.3 표)을 일괄 "현재 동작 유지" 로 시작해도 되는가, 아니면 먼저 정할 것이 있는가?
    단 두 항목은 구조상 기본값이 현재 코드와 다르다: 스크롤바 누름이 선택을 풀지 않는다(05 불확실 1), 트리를 접은 채 페인
    스플리터를 끌어도 트리 폭이 120 으로 저장되지 않는다(05 불확실 13). 둘 다 지금 코드처럼 되돌리려면 6.3 표의 한 줄이다.
-3. 타이틀바를 지금처럼 자체 그리기(Aero Snap·최대화 여백 보정 필요)로 갈 것인가, OS 기본 테두리 + 앱 막대 한 줄로 갈 것인가?
-   이 설계는 OS 기본 테두리를 권한다 — 기능 요소(트리 토글·즐겨찾기·분할·설정)는 그대로 있고 05 "최대화 시 여백 보정" 함정이 사라진다.
-4. 목록의 날짜·숫자 문자열이 지금 앱과 같아야 하는가? .NET 5+ 는 Windows 에서도 ICU 문화권 데이터를 쓴다(ko-KR 짧은 날짜가 NLS 와
+3. 목록의 날짜·숫자 문자열이 지금 앱과 같아야 하는가? .NET 5+ 는 Windows 에서도 ICU 문화권 데이터를 쓴다(ko-KR 짧은 날짜가 NLS 와
    다를 수 있다). 같아야 하면 구현 3단계에서 지금 앱 화면의 문자열을 몇 개 캡처해 고정해야 한다.
-5. 압축 파일 같은 새 위치 종류의 표시 경로 문법과 폴더 키(6.2-(3)).
-6. 다섯 번째 뷰 모드를 쓸 때 `modeEx` 방식(롤백 시 옛 뷰로 대체)이 괜찮은가?
-7. 비동기 명령의 재진입 막기(03 §2.8, 04 §13)는 C# 명령 라이브러리 기본값에서 추론된 동작이다. 지킬 것인가? 이 설계는 `non_reentrant`
+4. 압축 파일 같은 새 위치 종류의 표시 경로 문법과 폴더 키(6.2-(3)).
+5. 다섯 번째 뷰 모드를 쓸 때 `modeEx` 방식(롤백 시 옛 뷰로 대체)이 괜찮은가?
+6. 비동기 명령의 재진입 막기(03 §2.8, 04 §13)는 C# 명령 라이브러리 기본값에서 추론된 동작이다. 지킬 것인가? 이 설계는 `non_reentrant`
    표시로 지키고 끄는 것도 표 한 칸이다.
-8. 위험: 본 화면은 시제품보다 칸이 무겁다(아이콘·썸네일·여러 글줄). 코어 가상화의 스크롤 느낌은 첫 화면(구현 순서 7번)에서 다시 본다.
-9. 위험: `step` 이 커질수록 영역 함수 경계가 무너질 수 있다. 영역 파일이 1,000줄을 넘으면 하위 상태 단위로 나눈다는 규칙을
+7. 위험: 본 화면은 시제품보다 칸이 무겁다(아이콘·썸네일·여러 글줄). 코어 가상화의 스크롤 느낌은 첫 화면(구현 순서 7번)에서 다시 본다.
+8. 위험: `step` 이 커질수록 영역 함수 경계가 무너질 수 있다. 영역 파일이 1,000줄을 넘으면 하위 상태 단위로 나눈다는 규칙을
    `scripts/check-structure.ps1` 에 넣을지?
+9. 대소문자 표는 .NET 10 과 이 기기의 Windows ICU 에서 뽑았다. 기존 저장 파일을 만든 .NET 9 나 다른 Windows 빌드와 드문 문자에서 다를 수 있다.
 
 ### Next implementation step
 
