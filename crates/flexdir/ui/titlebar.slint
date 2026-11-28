@@ -120,7 +120,8 @@ component SplitPreset inherits Rectangle {
     }
 }
 
-// Drawn by the app, in one row with the app bar. The empty middle moves the window.
+// Drawn by the app, in one row with the app bar. The window takes the bar outside
+// `controls` and `max-button` for its caption: a press there never reaches this element.
 export component TitleBar inherits Rectangle {
     in property <int> split: 1;
     in property <[string]> split-labels;
@@ -139,14 +140,6 @@ export component TitleBar inherits Rectangle {
 
     height: Theme.title-height;
     background: Theme.title;
-
-    TouchArea {
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
-                Wire.title-drag();
-            }
-        }
-    }
 
     HorizontalLayout {
         spacing: 0px;

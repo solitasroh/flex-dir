@@ -2,32 +2,6 @@
 //! keys and theme changes its window procedure sees, where the window stands and when it
 //! shows and hides (spec 06 §6, §7), native menus, and file drags in and out.
 
-/// Hands the window to the system's move loop, as a press on a native caption would.
-#[cfg(windows)]
-pub(crate) fn begin_move(window: &slint::Window) {
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
-    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, HTCAPTION, WM_NCLBUTTONDOWN};
-
-    let Some(hwnd) = os::handle(window) else {
-        return;
-    };
-    // Posted, not sent: the move loop must not start inside the Slint callback that asked.
-    // SAFETY: both calls take the handle of our own live window and no pointers.
-    unsafe {
-        let _ = ReleaseCapture();
-        let _ = PostMessageW(
-            Some(HWND(hwnd as *mut _)),
-            WM_NCLBUTTONDOWN,
-            WPARAM(HTCAPTION as usize),
-            LPARAM(0),
-        );
-    }
-}
-
-#[cfg(not(windows))]
-pub(crate) fn begin_move(_window: &slint::Window) {}
-
 #[cfg(windows)]
 pub use os::{drop_target, placement_in_dips, placement_in_pixels, title_chrome, Host};
 
@@ -127,7 +101,7 @@ mod os {
         unsafe { GetDpiForSystem() }
     }
 
-    pub(super) fn handle(window: &slint::Window) -> Option<isize> {
+    fn handle(window: &slint::Window) -> Option<isize> {
         let handle = window.window_handle();
         match handle.window_handle().ok()?.as_raw() {
             RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),

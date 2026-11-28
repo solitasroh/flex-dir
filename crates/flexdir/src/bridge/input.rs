@@ -434,9 +434,6 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
     });
 
     // The window's own chrome. Closing hides: the app stays resident (spec 06 §6).
-    on!(wire, bridge, on_title_drag, |b| crate::window::begin_move(
-        b.ui.window()
-    ));
     on!(wire, bridge, on_caption, |b, which| b.caption(which));
     on!(wire, bridge, on_pin_current, |b| b
         .command(Command::PinCurrentFolder, Target::Active));
