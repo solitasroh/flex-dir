@@ -2,23 +2,29 @@
 //! turns Slint callbacks into `Msg`, `run` performs the core's UI actions. No decisions:
 //! an `if` here is about Slint or the window, never about what the app should do.
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use flexdir_core::command::Command;
 use flexdir_core::effect::UiAction;
 use flexdir_core::location::Location;
 use flexdir_core::msg::{DropEffect, DropPoint, Input, Msg};
-use flexdir_core::state::{PaneId, TabId};
+use flexdir_core::state::{NodeId, PaneId, Pixels, TabId};
 use flexdir_core::view::{AppView, MenuRowView, MenuView, PaneView, ToolItemView};
 use flexdir_core::viewmode::Point;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::{pending, ui};
+use crate::ui;
 
 mod icons;
 pub mod images;
 pub mod input;
+mod panel;
 mod sync;
+mod tabdrag;
+
+/// The pane places of the window (`pane0`..`pane3` of `main.slint`).
+pub const PLACES: usize = 4;
 
 /// Shows a native menu at a screen point (physical pixels) and answers the command of the
 /// row that was picked. May block in the menu's modal loop.
@@ -30,32 +36,63 @@ pub type DragHost = Box<dyn Fn(&[Location])>;
 /// Where a message goes: the runtime's inbox.
 type Dispatch = Rc<dyn Fn(Msg)>;
 
-pub struct Bridge {
-    ui: ui::Main,
-    /// The projection on screen. Callbacks carry "the n-th of what is shown" and are
-    /// resolved against it.
-    shown: RefCell<Option<AppView>>,
+/// What one pane place holds on screen: its small models, the scalar part as last set, and
+/// what the bridge last told the core about it.
+struct Place {
     tabs: Rc<VecModel<ui::TabChip>>,
     crumbs: Rc<VecModel<ui::Crumb>>,
     tab_tools: Rc<VecModel<ui::ToolItem>>,
     nav_tools: Rc<VecModel<ui::ToolItem>>,
     rows: RefCell<sync::Rows>,
-    images: RefCell<images::Images>,
-    /// The virtual key of the key press Slint is about to report.
-    virtual_key: Cell<Option<u16>>,
+    data: RefCell<ui::PaneData>,
     /// The scroll offset the screen last told the core.
     reported: Cell<(f32, f32)>,
-    /// Where the pointer last was in the item area, for the release a drag loop swallows.
-    pointer_at: Cell<(f32, f32)>,
-    os_dark: Cell<bool>,
+    /// The pane the widths were told for, the toolbar's width and the tab strip's.
+    widths: Cell<Option<(PaneId, f32, f32)>>,
+    address_requests: Cell<i32>,
+    rename_requests: Cell<i32>,
+}
+
+impl Place {
+    fn new() -> Place {
+        Place {
+            tabs: Rc::new(VecModel::default()),
+            crumbs: Rc::new(VecModel::default()),
+            tab_tools: Rc::new(VecModel::default()),
+            nav_tools: Rc::new(VecModel::default()),
+            rows: RefCell::new(sync::Rows::default()),
+            data: RefCell::new(ui::PaneData::default()),
+            reported: Cell::new((0.0, 0.0)),
+            widths: Cell::new(None),
+            address_requests: Cell::new(0),
+            rename_requests: Cell::new(0),
+        }
+    }
+}
+
+pub struct Bridge {
+    ui: ui::Main,
+    /// The projection on screen. Callbacks carry "the n-th of what is shown" and are
+    /// resolved against it.
+    shown: RefCell<Option<AppView>>,
+    places: [Place; PLACES],
+    tree: Rc<VecModel<ui::TreeRow>>,
+    favorites: Rc<VecModel<ui::TreeRow>>,
+    settings: Rc<VecModel<ui::SettingLine>>,
+    images: RefCell<images::Images>,
+    /// Pixels of the pictures the menu about to open names, for the host that draws it.
+    menu_images: RefCell<HashMap<usize, Pixels>>,
+    /// The virtual key of the key press Slint is about to report.
+    virtual_key: Cell<Option<u16>>,
+    /// The place and the point of the last pointer event in an item area, for the release a
+    /// drag loop swallows.
+    pointer_at: Cell<(usize, (f32, f32))>,
+    /// How far a pressed tab moves before it is dragged (the system's drag distances).
+    drag_threshold: Cell<(f32, f32)>,
+    tab_drag: RefCell<Option<tabdrag::TabDrag>>,
     dispatch: RefCell<Option<Dispatch>>,
     menus: RefCell<Option<MenuHost>>,
     drags: RefCell<Option<DragHost>>,
-}
-
-/// The one pane the screen draws for now.
-fn active_pane(view: &AppView) -> Option<&PaneView> {
-    view.panes.iter().find(|p| p.active)
 }
 
 /// The command a menu row runs, rows of submenus included.
@@ -71,31 +108,56 @@ pub fn menu_commands(rows: &[MenuRowView]) -> Vec<Command> {
     out
 }
 
+/// The picture keys a menu's rows name, rows of submenus included.
+fn menu_pictures(rows: &[MenuRowView], out: &mut Vec<usize>) {
+    for row in rows {
+        match row {
+            MenuRowView::Item { image, .. } => out.extend(*image),
+            MenuRowView::Separator => {}
+            MenuRowView::Submenu { rows, .. } => menu_pictures(rows, out),
+        }
+    }
+}
+
+/// Rewrites the rows that differ. A model of the same length keeps its elements on screen,
+/// and with them a press or an open editor that is in progress.
+fn put<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.row_count() != rows.len() {
+        return model.set_vec(rows);
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+}
+
+fn inside((x, y): (f32, f32), (left, top): (f32, f32), (width, height): (f32, f32)) -> bool {
+    x >= left && x < left + width && y >= top && y < top + height
+}
+
 impl Bridge {
     pub fn new(ui: &ui::Main) -> Bridge {
-        let tabs = Rc::new(VecModel::default());
-        let crumbs = Rc::new(VecModel::default());
-        let tab_tools = Rc::new(VecModel::default());
-        let nav_tools = Rc::new(VecModel::default());
-        let rows = sync::Rows::default();
-        ui.set_tabs(ModelRc::from(tabs.clone()));
-        ui.set_crumbs(ModelRc::from(crumbs.clone()));
-        ui.set_tab_tools(ModelRc::from(tab_tools.clone()));
-        ui.set_nav_tools(ModelRc::from(nav_tools.clone()));
-        ui.set_cells(rows.model());
+        let places = std::array::from_fn(|_| Place::new());
+        let tree = Rc::new(VecModel::default());
+        let favorites = Rc::new(VecModel::default());
+        let settings = Rc::new(VecModel::default());
+        ui.set_tree_rows(ModelRc::from(tree.clone()));
+        ui.set_favorite_rows(ModelRc::from(favorites.clone()));
+        ui.set_settings_lines(ModelRc::from(settings.clone()));
         Bridge {
             ui: ui.clone_strong(),
             shown: RefCell::new(None),
-            tabs,
-            crumbs,
-            tab_tools,
-            nav_tools,
-            rows: RefCell::new(rows),
+            places,
+            tree,
+            favorites,
+            settings,
             images: RefCell::new(images::Images::default()),
+            menu_images: RefCell::new(HashMap::new()),
             virtual_key: Cell::new(None),
-            reported: Cell::new((0.0, 0.0)),
-            pointer_at: Cell::new((0.0, 0.0)),
-            os_dark: Cell::new(false),
+            pointer_at: Cell::new((0, (0.0, 0.0))),
+            drag_threshold: Cell::new((4.0, 4.0)),
+            tab_drag: RefCell::new(None),
             dispatch: RefCell::new(None),
             menus: RefCell::new(None),
             drags: RefCell::new(None),
@@ -109,11 +171,9 @@ impl Bridge {
         self.virtual_key.set(Some(vk));
     }
 
-    /// The OS apps theme, read by the window at start and whenever the system says it changed.
-    pub fn set_os_dark(&self, dark: bool) {
-        self.os_dark.set(dark);
-        let projected = self.shown.borrow().as_ref().is_some_and(|v| v.dark);
-        self.show_theme(projected);
+    /// The system's drag distances, which a pressed tab moves past before it is dragged.
+    pub fn set_drag_threshold(&self, threshold: (f32, f32)) {
+        self.drag_threshold.set(threshold);
     }
 
     pub fn set_menu_host(&self, host: impl Fn(&MenuView, (i32, i32)) -> Option<Command> + 'static) {
@@ -124,37 +184,109 @@ impl Bridge {
         *self.drags.borrow_mut() = Some(Box::new(host));
     }
 
-    fn show_theme(&self, projected: bool) {
-        let dark = pending::dark(projected, self.os_dark.get());
-        self.ui.global::<ui::Theme>().set_dark(dark);
-    }
-
-    fn send(&self, msg: Msg) {
+    /// Hands a message to the runtime, as a callback of the screen does. For what the window
+    /// itself sees: the system theme changing, the window shown or deactivated.
+    pub fn send(&self, msg: Msg) {
         let dispatch = self.dispatch.borrow().clone();
         if let Some(dispatch) = dispatch {
             dispatch(msg);
         }
     }
 
-    /// The pane the screen draws and its active tab.
-    fn active(&self) -> Option<(PaneId, TabId)> {
+    /// The pixels of a picture the menu being shown names, for the host that draws the menu.
+    pub fn menu_image(&self, key: usize) -> Option<Pixels> {
+        self.menu_images.borrow().get(&key).cloned()
+    }
+
+    /// Makes the pictures `view` and the menus among `actions` name ready, asking `pixels`
+    /// for those not seen before, and lets go of the ones no cell names any more.
+    pub fn load_images(
+        &self,
+        view: &AppView,
+        actions: &[UiAction],
+        pixels: impl Fn(usize) -> Option<Pixels>,
+    ) {
+        let cells = view.panes.iter().flat_map(|p| &p.area.cells);
+        let named: std::collections::HashSet<usize> = cells.filter_map(|c| c.image).collect();
+        let mut images = self.images.borrow_mut();
+        for &key in &named {
+            if images.named(key).is_none() {
+                if let Some(pixels) = pixels(key) {
+                    images.of(&pixels);
+                }
+            }
+        }
+        images.keep(|key| named.contains(&key));
+
+        let mut wanted = Vec::new();
+        for action in actions {
+            if let UiAction::ShowMenu { menu, .. } = action {
+                menu_pictures(&menu.rows, &mut wanted);
+            }
+        }
+        if !wanted.is_empty() {
+            let found = wanted.into_iter().filter_map(|key| Some((key, pixels(key)?)));
+            *self.menu_images.borrow_mut() = found.collect();
+        }
+    }
+
+    fn pane_in(view: &AppView, place: usize) -> Option<&PaneView> {
+        view.panes.get(place)
+    }
+
+    /// The pane at a place and its active tab.
+    fn pane_at(&self, place: usize) -> Option<(PaneId, TabId)> {
         let shown = self.shown.borrow();
-        let pane = active_pane(shown.as_ref()?)?;
+        let pane = Self::pane_in(shown.as_ref()?, place)?;
         Some((pane.id, pane.area.tab))
     }
 
-    /// The path a click on the `index`-th breadcrumb opens.
-    fn crumb_path(&self, index: usize) -> Option<String> {
+    /// The place of the active pane.
+    fn active_place(&self) -> Option<usize> {
         let shown = self.shown.borrow();
-        let pane = active_pane(shown.as_ref()?)?;
+        shown.as_ref()?.panes.iter().position(|p| p.active)
+    }
+
+    /// The place whose pane shows `tab` as its active tab.
+    fn place_showing(&self, tab: TabId) -> Option<usize> {
+        let shown = self.shown.borrow();
+        shown.as_ref()?.panes.iter().position(|p| p.area.tab == tab)
+    }
+
+    /// The `index`-th tab of the strip at a place.
+    fn tab_at(&self, place: usize, index: usize) -> Option<TabId> {
+        let shown = self.shown.borrow();
+        let pane = Self::pane_in(shown.as_ref()?, place)?;
+        Some(pane.tabs.get(index)?.id)
+    }
+
+    /// The path a click on the `index`-th breadcrumb opens.
+    fn crumb_path(&self, place: usize, index: usize) -> Option<String> {
+        let shown = self.shown.borrow();
+        let pane = Self::pane_in(shown.as_ref()?, place)?;
         let (_, path, _) = pane.address.segments.get(index)?;
         Some(path.clone())
     }
 
-    /// The `index`-th item of the toolbar on screen.
-    fn tool(&self, index: usize) -> Option<ToolItemView> {
+    /// The `index`-th item of the toolbar at a place.
+    fn tool_item(&self, place: usize, index: usize) -> Option<ToolItemView> {
         let shown = self.shown.borrow();
-        active_pane(shown.as_ref()?)?.toolbar.get(index).cloned()
+        let pane = Self::pane_in(shown.as_ref()?, place)?;
+        pane.toolbar.get(index).cloned()
+    }
+
+    /// The node of the `index`-th row of a side panel (0 the tree, 1 the favorites), and
+    /// whether that row is open.
+    fn node_at(&self, panel: i32, index: usize) -> Option<(NodeId, bool)> {
+        let shown = self.shown.borrow();
+        let view = shown.as_ref()?;
+        let rows = if panel == 0 {
+            &view.tree.rows
+        } else {
+            &view.favorites
+        };
+        let row = rows.get(index)?;
+        Some((row.node, row.expanded))
     }
 
     /// A point of the window (logical pixels) as a screen point in physical pixels.
@@ -167,30 +299,69 @@ impl Bridge {
         )
     }
 
-    /// The item area's viewport in window coordinates: origin, then size.
-    fn item_view(&self) -> ((f32, f32), (f32, f32)) {
-        let ui = &self.ui;
+    /// The item area's viewport at a place in window coordinates: origin, then size.
+    fn item_view(&self, place: usize) -> ((f32, f32), (f32, f32)) {
+        let (ui, i) = (&self.ui, place as i32);
         (
-            (ui.get_view_x(), ui.get_view_y()),
-            (ui.get_view_width(), ui.get_view_height()),
+            (ui.invoke_view_x(i), ui.invoke_view_y(i)),
+            (ui.invoke_view_width(i), ui.invoke_view_height(i)),
         )
     }
 
-    /// What a point of the window (logical pixels) is over, for a file drag. The tree takes
-    /// no drop yet: it shows nothing to drop on.
-    pub fn drop_point(&self, (x, y): (f32, f32)) -> DropPoint {
-        let ((left, top), (width, height)) = self.item_view();
-        let inside = x >= left && x < left + width && y >= top && y < top + height;
-        match self.active() {
-            Some((_, tab)) if inside => DropPoint::Item {
-                tab,
-                at: Point {
-                    x: x - left,
-                    y: y - top,
-                },
-            },
-            _ => DropPoint::Nowhere,
+    /// The tabs' part of the tab row at a place in window coordinates: origin, then size.
+    fn tab_row(&self, place: usize) -> ((f32, f32), (f32, f32)) {
+        let (ui, i) = (&self.ui, place as i32);
+        let height = ui.global::<ui::Theme>().get_tab_height();
+        (
+            (ui.invoke_tabs_x(i), ui.invoke_tabs_y(i)),
+            (ui.invoke_tabs_width(i), height),
+        )
+    }
+
+    /// The place whose pane a point of the window is over.
+    fn place_under(&self, at: (f32, f32)) -> Option<usize> {
+        let (ui, shown) = (&self.ui, self.shown.borrow());
+        let count = shown.as_ref()?.panes.len();
+        (0..count).find(|&place| {
+            let i = place as i32;
+            let origin = (ui.invoke_pane_x(i), ui.invoke_pane_y(i));
+            inside(
+                at,
+                origin,
+                (ui.invoke_pane_width(i), ui.invoke_pane_height(i)),
+            )
+        })
+    }
+
+    /// What a point of the window (logical pixels) is over, for a file drag: a pane's item
+    /// area, a tab row, or the side panel, which takes a drop anywhere as a new favorite.
+    pub fn drop_point(&self, at: (f32, f32)) -> DropPoint {
+        let panes = self.shown.borrow().as_ref().map_or(0, |v| v.panes.len());
+        for place in 0..panes {
+            let Some((pane, tab)) = self.pane_at(place) else {
+                continue;
+            };
+            let (origin, size) = self.tab_row(place);
+            if inside(at, origin, size) {
+                return DropPoint::TabStrip(pane);
+            }
+            let (origin, size) = self.item_view(place);
+            if inside(at, origin, size) {
+                return DropPoint::Item {
+                    tab,
+                    at: Point {
+                        x: at.0 - origin.0,
+                        y: at.1 - origin.1,
+                    },
+                };
+            }
         }
+        let ui = &self.ui;
+        let side = (ui.get_side_shown_width(), ui.get_side_height());
+        if ui.get_side() != 0 && inside(at, (ui.get_side_x(), ui.get_side_y()), side) {
+            return DropPoint::Tree;
+        }
+        DropPoint::Nowhere
     }
 
     /// Files let go over the window. Returns at once; the source's drag loop waits for it.
@@ -198,24 +369,47 @@ impl Bridge {
         self.send(Msg::Input(Input::FilesDropped { paths, at, effect }));
     }
 
+    /// A mouse back or forward button pressed at a point of the window (logical pixels),
+    /// wherever that is: the pane under it moves, or the active one when there is none.
+    pub fn nav_button(&self, at: (f32, f32), forward: bool) {
+        let pane = self
+            .place_under(at)
+            .and_then(|place| self.pane_at(place))
+            .map(|(pane, _)| pane);
+        self.send(Msg::Input(Input::NavButton { pane, forward }));
+    }
+
     /// Runs on the UI thread after the step, with no `App` borrow held.
     pub fn run(&self, action: UiAction) {
         let ui = &self.ui;
         match action {
-            UiAction::FocusList(_) => ui.invoke_focus_list(),
-            // An open box does not notice the property it is drawn from staying true.
-            UiAction::FocusAddress { .. } => {
-                ui.set_address_focus_requests(ui.get_address_focus_requests().wrapping_add(1))
+            UiAction::FocusList(tab) => {
+                if let Some(place) = self.place_showing(tab) {
+                    ui.invoke_focus_list(place as i32);
+                }
             }
-            UiAction::FocusRenameEditor(_) => {
-                ui.set_rename_focus_requests(ui.get_rename_focus_requests().wrapping_add(1))
+            // An open box does not notice the property it is drawn from staying true.
+            UiAction::FocusAddress { tab, .. } => {
+                if let Some(place) = self.place_showing(tab) {
+                    let requests = &self.places[place].address_requests;
+                    requests.set(requests.get().wrapping_add(1));
+                    self.show_scalars(place);
+                }
+            }
+            UiAction::FocusRenameEditor(tab) => {
+                if let Some(place) = self.place_showing(tab) {
+                    let requests = &self.places[place].rename_requests;
+                    requests.set(requests.get().wrapping_add(1));
+                    self.show_scalars(place);
+                }
             }
             UiAction::ShowMenu { menu, at } => self.show_menu(&menu, at),
             UiAction::DragOut { paths } => self.drag_out(&paths),
             UiAction::PresentWindow => report(ui.show()),
             UiAction::HideWindow => report(ui.hide()),
             UiAction::QuitEventLoop => report(slint::quit_event_loop()),
-            // Window placement and the fatal exit come with the lifecycle rules.
+            // The window's own: where it stands on which monitor, and the last line of a
+            // process that ends.
             UiAction::ApplyPlacement | UiAction::Fatal { .. } => {}
         }
     }
@@ -228,7 +422,7 @@ impl Bridge {
             Some(host) => host(menu, at),
             None => None,
         };
-        if let Some(cmd) = picked.filter(|&cmd| pending::core_runs(cmd)) {
+        if let Some(cmd) = picked {
             self.send(Msg::Command {
                 cmd,
                 target: menu.target,
@@ -241,8 +435,8 @@ impl Bridge {
             host(paths);
         }
         // The OS loop took the button's release; Slint and the core still wait for it.
-        let ((left, top), _) = self.item_view();
-        let (x, y) = self.pointer_at.get();
+        let (place, (x, y)) = self.pointer_at.get();
+        let ((left, top), _) = self.item_view(place);
         self.ui
             .window()
             .dispatch_event(slint::platform::WindowEvent::PointerReleased {

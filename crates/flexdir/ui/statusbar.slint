@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Glyphs, Icon } from "icons.slint";
+import { SplitGlyph } from "titlebar.slint";
 
 component Segment inherits Rectangle {
     in property <string> text;
@@ -26,6 +27,9 @@ component Segment inherits Rectangle {
 // The window's bottom row, in segments: where the active pane is, the active tab's line,
 // free space, view mode, split count.
 export component StatusBar inherits Rectangle {
+    in property <int> panes: 1;
+    // The active pane's place, 0 to 3.
+    in property <int> active-pane;
     in property <string> left;
     in property <bool> error;
     in property <string> free;
@@ -40,12 +44,10 @@ export component StatusBar inherits Rectangle {
 
         Rectangle {
             width: 36px;
-            Rectangle {
+            SplitGlyph {
                 x: 12px;
-                width: 16px;
-                height: 11px;
-                border-radius: 1px;
-                background: Theme.accent;
+                panes: root.panes;
+                lit: root.active-pane;
             }
         }
 

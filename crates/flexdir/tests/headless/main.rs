@@ -1,8 +1,12 @@
 //! The screen, the bridge and the real reducer on the windowless Slint test backend. The test
 //! plays the executor: it takes the effects the core asked for and feeds the replies back.
 //! Every assertion reads what reached the screen, through `accessible-id`.
+mod chrome;
+mod elements;
 mod input;
+mod panes;
 mod screen;
+mod shots;
 #[cfg(windows)]
 mod wired;
 
@@ -13,14 +17,16 @@ use flexdir::runtime::{Now, Runtime};
 use flexdir::ui::{FocusZone, Main};
 use flexdir_core::command::Vk;
 use flexdir_core::effect::{Effect, Job, Reply, Slot};
-use flexdir_core::item::{FolderChange, UtcTicks};
-use flexdir_core::msg::{Input, Life, Msg};
+use flexdir_core::item::{FolderChange, TimeZone, UtcTicks};
+use flexdir_core::msg::{Input, Msg};
 use flexdir_core::testing::{dir, file};
 use flexdir_core::text::WStr;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::ComponentHandle;
 
-use screen::{files, fixed_clock, machine, screen, screen_with, testing_backend, tick};
+use screen::{
+    files, fixed_clock, machine, screen, screen_on_machine, screen_with, testing_backend, tick,
+};
 
 #[test]
 fn typing_an_address_and_enter_fills_the_list_progressively() {
@@ -284,12 +290,41 @@ fn one_wake_handles_eight_milliseconds_of_messages_and_the_rest_comes_next() {
     assert_eq!(s.count(Slot::ViewState), 10);
 }
 
+/// A time zone that fails once after it is told to: the reducer asks it inside a step.
+struct Faulty(Rc<Cell<bool>>);
+
+impl TimeZone for Faulty {
+    fn offset_minutes_at(&self, _utc: UtcTicks) -> i32 {
+        assert!(!self.0.replace(false), "the time zone gave out");
+        0
+    }
+}
+
 #[test]
-fn a_panicking_step_does_not_take_the_window_down() {
-    let s = screen();
-    // The lifecycle rules are not written yet, so this message panics inside the reducer.
-    s.rt.dispatch(Msg::Life(Life::WindowDeactivated));
+fn a_panicking_step_does_not_take_the_window_down_and_the_crash_bar_says_so() {
+    let broken = Rc::new(Cell::new(false));
+    let zone = Faulty(broken.clone());
+    let s = screen_on_machine(|m| m.tz = Box::new(zone));
+    assert!(s.all("crash-text").is_empty());
+
+    // The first item of a folder is timed, and the note of it asks the zone.
+    broken.set(true);
     s.submit_address("C:\\work");
+    let (view, _) = s.take(Slot::ViewState);
+    s.reply(view, Reply::FolderView(None));
+    let (listing, _) = s.take(Slot::Enumerate);
+    s.reply(listing, Reply::Batch(vec![file("a.txt", 1)]));
+    s.reply(listing, Reply::End(Ok(())));
+    tick();
+    assert_eq!(
+        s.label("crash-text"),
+        "문제가 생겼지만 계속 쓸 수 있습니다 \u{2014} panic (error.log)"
+    );
+    assert_eq!(s.label("crash-dismiss"), "닫기");
+
+    s.click("crash-dismiss");
+    assert!(s.all("crash-text").is_empty());
+    s.submit_address("C:\\other");
     s.serve(vec![file("still-here.txt", 1)]);
     assert_eq!(s.rows(), ["still-here.txt"]);
 }

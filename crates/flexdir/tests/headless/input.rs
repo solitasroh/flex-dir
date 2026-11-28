@@ -6,6 +6,7 @@ use flexdir::ui::FocusZone;
 use flexdir_core::command::{Command, MenuId, Vk};
 use flexdir_core::effect::{FileOp, Job, Reply, Slot};
 use flexdir_core::item::FolderChange;
+use flexdir_core::msg::{Input, Msg};
 use flexdir_core::sort::SortKey;
 use flexdir_core::testing::{dir, file};
 use flexdir_core::text::WStr;
@@ -76,16 +77,16 @@ fn a_click_on_empty_space_clears_the_selection_and_a_drag_from_it_draws_a_marque
 
     s.mouse_down(s.in_items(600.0, 300.0), LEFT);
     assert_eq!(s.selected(), Vec::<String>::new());
-    assert!(!s.ui.get_marquee().shown);
+    assert!(!s.pane().marquee.shown);
 
     s.mouse_move(s.in_items(20.0, 30.0));
-    let marquee = s.ui.get_marquee();
+    let marquee = s.pane().marquee;
     assert!(marquee.shown);
     assert_eq!((marquee.x, marquee.y), (20.0, 30.0));
     assert_eq!(s.selected(), ["beta.txt", "delta.txt", "gamma.txt"]);
 
     s.mouse_up(s.in_items(20.0, 30.0), LEFT);
-    assert!(!s.ui.get_marquee().shown);
+    assert!(!s.pane().marquee.shown);
     assert_eq!(s.selected(), ["beta.txt", "delta.txt", "gamma.txt"]);
 }
 
@@ -147,7 +148,7 @@ fn f2_opens_the_editor_on_the_stem_and_enter_renames_through_a_file_job() {
     s.press(&[], Vk::f(2), Key::F2);
 
     assert_eq!(s.ui.get_focus_zone(), FocusZone::Rename);
-    let rename = s.ui.get_rename();
+    let rename = s.pane().rename;
     assert!(rename.open);
     assert_eq!(rename.text, "beta.txt");
     assert_eq!((rename.select_from, rename.select_to), (0, 4));
@@ -201,7 +202,7 @@ fn escape_in_the_rename_editor_cancels_and_the_file_keys_do_not_leak_from_it() {
     let s = letters();
     s.click_row("beta.txt", &[], LEFT);
     s.press(&[], Vk::f(2), Key::F2);
-    assert!(s.ui.get_rename().open);
+    assert!(s.pane().rename.open);
 
     // Delete is the text box's: the selected stem goes, no file does.
     s.press(&[], Vk::DELETE, Key::Delete);
@@ -212,7 +213,7 @@ fn escape_in_the_rename_editor_cancels_and_the_file_keys_do_not_leak_from_it() {
     );
 
     s.press(&[], Vk::ESCAPE, Key::Escape);
-    assert!(!s.ui.get_rename().open);
+    assert!(!s.pane().rename.open);
     assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
     assert_eq!(s.count(Slot::FileOp), 0);
     assert_eq!(s.rows()[1], "beta.txt");
@@ -225,7 +226,7 @@ fn a_click_elsewhere_ends_the_rename() {
     s.press(&[], Vk::f(2), Key::F2);
     s.wait(1_000);
     s.click_row("gamma.txt", &[], LEFT);
-    assert!(!s.ui.get_rename().open);
+    assert!(!s.pane().rename.open);
     assert_eq!(s.count(Slot::FileOp), 0);
     assert_eq!(s.selected(), ["gamma.txt"]);
 }
@@ -252,7 +253,7 @@ fn delete_asks_for_the_recycle_bin_and_ctrl_shift_n_for_a_new_folder() {
     // The folder's rename editor opens once the watch has listed it.
     let made = flexdir_core::testing::loc("C:\\work\\새 폴더");
     s.reply(key, Reply::Created(made));
-    assert!(!s.ui.get_rename().open);
+    assert!(!s.pane().rename.open);
 }
 
 #[test]
@@ -280,17 +281,17 @@ fn a_column_header_click_sorts_by_it_and_a_second_click_reverses() {
         ],
     );
     assert_eq!(s.rows(), ["big.txt", "mid.txt", "small.txt"]);
-    assert_eq!(s.ui.get_sort_column(), 0);
+    assert_eq!(s.pane().sort_column, 0);
 
     let columns = s.all("column");
     assert_eq!(columns.len(), 4);
     columns[1].mock_single_click(LEFT);
     tick();
     s.settle();
-    assert_eq!(s.ui.get_sort_column(), 1);
+    assert_eq!(s.pane().sort_column, 1);
     let by_size = s.rows();
 
-    let descending = s.ui.get_sort_descending();
+    let descending = s.pane().sort_descending;
     assert_eq!(by_size[1], "mid.txt");
 
     s.all("column")[1].mock_single_click(LEFT);
@@ -298,7 +299,7 @@ fn a_column_header_click_sorts_by_it_and_a_second_click_reverses() {
     s.settle();
     let reversed: Vec<String> = by_size.iter().rev().cloned().collect();
     assert_eq!(s.rows(), reversed);
-    assert_ne!(s.ui.get_sort_descending(), descending);
+    assert_ne!(s.pane().sort_descending, descending);
 }
 
 #[test]
@@ -311,7 +312,7 @@ fn ctrl_digits_sort_and_ctrl_shift_digits_change_the_view_by_virtual_key() {
     s.settle();
     s.press(&[Held::Ctrl, Held::Shift], Vk::digit(1), "!");
     assert_eq!(s.label("status-view"), "자세히");
-    assert_eq!(s.ui.get_sort_column(), 1, "Ctrl+2 sorted by size");
+    assert_eq!(s.pane().sort_column, 1, "Ctrl+2 sorted by size");
 }
 
 fn size_of(s: &Screen, name: &str) -> (f32, f32) {
@@ -323,7 +324,7 @@ fn size_of(s: &Screen, name: &str) -> (f32, f32) {
 fn the_four_view_buttons_change_the_shape_of_the_cells() {
     let s = screen();
     s.open("C:\\work", files("f", 40));
-    let width = s.ui.get_view_width();
+    let width = s.ui.invoke_view_width(0);
     assert_eq!(size_of(&s, "f0000.txt"), (width, 24.0));
     assert!(s.by_id("view-details").accessible_checked() == Some(true));
     assert_eq!(s.all("column").len(), 4);
@@ -332,13 +333,13 @@ fn the_four_view_buttons_change_the_shape_of_the_cells() {
     assert_eq!(s.label("status-view"), "목록");
     assert_eq!(size_of(&s, "f0000.txt"), (200.0, 22.0));
     assert!(s.all("column").is_empty());
-    let per_column = (s.ui.get_view_height() / 22.0) as usize;
+    let per_column = (s.ui.invoke_view_height(0) / 22.0) as usize;
     let first = s.row("f0000.txt").absolute_position();
     let next_column = s.row(&format!("f{per_column:04}.txt")).absolute_position();
     assert_eq!((next_column.x - first.x, next_column.y), (212.0, first.y));
 
     s.click("view-tiles");
-    let width = s.ui.get_view_width();
+    let width = s.ui.invoke_view_width(0);
     let per_row = (width / 228.0) as usize;
     assert_eq!(
         size_of(&s, "f0000.txt"),
@@ -348,7 +349,7 @@ fn the_four_view_buttons_change_the_shape_of_the_cells() {
     s.click("view-large");
     assert_eq!(s.label("status-view"), "큰 아이콘");
     assert_eq!(size_of(&s, "f0000.txt"), (116.0, 140.0));
-    let per_row = (s.ui.get_view_width() / 124.0) as usize;
+    let per_row = (s.ui.invoke_view_width(0) / 124.0) as usize;
     let top = s.row("f0000.txt").absolute_position().y;
     let in_first_row = s
         .cells()
@@ -369,7 +370,7 @@ fn the_list_view_scrolls_sideways_with_the_wheel_and_the_keys() {
 
     s.wheel(3);
     assert!(!s.rows().contains(&"f0000.txt".to_string()));
-    assert!(s.ui.get_scroll_x() < 0.0 && s.ui.get_scroll_y() == 0.0);
+    assert!(s.ui.invoke_scroll_x(0) < 0.0 && s.ui.invoke_scroll_y(0) == 0.0);
 
     s.wheel(1);
     let first = s.rows()[0].clone();
@@ -378,7 +379,7 @@ fn the_list_view_scrolls_sideways_with_the_wheel_and_the_keys() {
     assert_eq!(s.selected(), ["f0399.txt"]);
     s.press(&[], Vk::HOME, Key::Home);
     assert_eq!(s.selected(), ["f0000.txt"]);
-    assert_eq!(s.ui.get_scroll_x(), 0.0);
+    assert_eq!(s.ui.invoke_scroll_x(0), 0.0);
 }
 
 fn tool_ids(s: &Screen) -> Vec<String> {
@@ -710,25 +711,18 @@ fn painted(s: &Screen, x: f32, y: f32) -> (u8, u8, u8) {
 }
 
 #[test]
-fn the_window_is_dark_when_the_os_is_and_light_when_it_is_not() {
+fn the_window_is_dark_or_light_as_the_theme_setting_says() {
     let s = letters();
-    s.rt.bridge().set_os_dark(true);
-    tick();
+    let theme = |value: &'static str| {
+        s.rt.dispatch(Msg::Input(Input::SettingPick {
+            key: "theme",
+            value,
+        }));
+        tick();
+    };
+    theme("Dark");
     assert_eq!(painted(&s, 600.0, 300.0), (0x1f, 0x22, 0x26));
 
-    s.rt.bridge().set_os_dark(false);
-    tick();
+    theme("Light");
     assert_eq!(painted(&s, 600.0, 300.0), (0xff, 0xff, 0xff));
-}
-
-#[test]
-fn keys_and_buttons_the_core_has_no_rule_for_yet_are_taken_and_dropped() {
-    let s = letters();
-    s.click_row("beta.txt", &[], LEFT);
-    // New tab, next pane: tabs and panes are not in the core yet.
-    s.press(&[Held::Ctrl], Vk::letter(b'T'), "t");
-    s.press(&[], Vk::TAB, Key::Tab);
-    assert_eq!(s.selected(), ["beta.txt"]);
-    assert_eq!(s.status(), "4개 중 1개 선택 · 1 KB");
-    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
 }

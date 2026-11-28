@@ -17,7 +17,6 @@ pub mod bridge;
 #[cfg(windows)]
 pub mod exec;
 mod panics;
-mod pending;
 pub mod runtime;
 pub mod ui;
 pub mod window;
@@ -29,6 +28,7 @@ use runtime::{Machine, Runtime};
 /// everything the core asks of the outside world except the UI actions.
 pub fn start(ui: &ui::Main, machine: Machine, submit: impl Fn(Effect) + 'static) -> Rc<Runtime> {
     let bridge = Rc::new(Bridge::new(ui));
+    bridge.set_drag_threshold(machine.drag_threshold);
     let rt = Runtime::new(
         App::new(Settings::default()),
         machine,
@@ -42,6 +42,5 @@ pub fn start(ui: &ui::Main, machine: Machine, submit: impl Fn(Effect) + 'static)
         }
     });
     rt.dispatch_all(None);
-    bridge.report_toolbar_width();
     rt
 }

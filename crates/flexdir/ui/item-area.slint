@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Cell, Columns, Frame, RenameBox } from "types.slint";
+import { Wire } from "wire.slint";
 import { DetailsRow, GroupRow } from "cells/details-row.slint";
 import { ListCell } from "cells/list-cell.slint";
 import { TileCell } from "cells/tile-cell.slint";
@@ -10,6 +11,8 @@ import { LargeCell } from "cells/large-cell.slint";
 // content size and the cells of the visible window, each at its place; this reports the
 // viewport and the raw pointer back.
 export component ItemArea inherits Rectangle {
+    // The pane's place, which every report names.
+    in property <int> pane;
     in property <[Cell]> cells;
     // The view mode's cell template, by the name the core's view mode table gives it.
     in property <string> template;
@@ -31,14 +34,6 @@ export component ItemArea inherits Rectangle {
     out property <length> view-y: items.absolute-position.y;
     out property <length> view-width: items.visible-width;
     out property <length> view-height: items.visible-height;
-    // Scroll offset (x, y), then the viewport size.
-    callback viewport(length, length, length, length);
-    // Kind (0 down, 1 up, 2 move, 3 capture lost), button (0 other, 1 left, 2 right,
-    // 3 middle, 4 back, 5 forward), the point in viewport coordinates, Ctrl, Shift, Alt,
-    // whether the left button is down, whether the list had focus.
-    callback pointer(int, int, length, length, bool, bool, bool, bool, bool);
-    callback rename-commit(string);
-    callback rename-lost();
 
     // Pointer position in content coordinates, for the hover face of the cell under it.
     property <length> hot-x: touch.mouse-x - items.content-x;
@@ -49,13 +44,13 @@ export component ItemArea inherits Rectangle {
     }
 
     function report() {
-        root.viewport(-items.content-x, -items.content-y, items.visible-width, items.visible-height);
+        Wire.viewport(root.pane, -items.content-x, -items.content-y, items.visible-width, items.visible-height);
     }
 
     // What UI Automation's Invoke on a cell does: a plain click on its middle.
     function click-cell(c: Cell) {
-        root.pointer(0, 1, c.x + c.w / 2 + items.content-x, c.y + c.h / 2 + items.content-y, false, false, false, true, scope.has-focus);
-        root.pointer(1, 1, c.x + c.w / 2 + items.content-x, c.y + c.h / 2 + items.content-y, false, false, false, false, scope.has-focus);
+        Wire.pointer(root.pane, 0, 1, c.x + c.w / 2 + items.content-x, c.y + c.h / 2 + items.content-y, false, false, false, true, scope.has-focus);
+        Wire.pointer(root.pane, 1, 1, c.x + c.w / 2 + items.content-x, c.y + c.h / 2 + items.content-y, false, false, false, false, scope.has-focus);
     }
 
     scope := FocusScope {
@@ -141,7 +136,8 @@ export component ItemArea inherits Rectangle {
                 height: items.visible-height;
 
                 pointer-event(e) => {
-                    root.pointer(
+                    Wire.pointer(
+                        root.pane,
                         e.kind == PointerEventKind.down ? 0 : e.kind == PointerEventKind.up ? 1 : e.kind == PointerEventKind.move ? 2 : 3,
                         e.button == PointerEventButton.left ? 1 : e.button == PointerEventButton.right ? 2 : e.button == PointerEventButton.middle ? 3 : e.button == PointerEventButton.back ? 4 : e.button == PointerEventButton.forward ? 5 : 0,
                         self.mouse-x, self.mouse-y,
@@ -191,11 +187,11 @@ export component ItemArea inherits Rectangle {
                     }
                     changed has-focus => {
                         if (!self.has-focus) {
-                            root.rename-lost();
+                            Wire.rename-lost(root.pane);
                         }
                     }
                     accepted => {
-                        root.rename-commit(self.text);
+                        Wire.rename-commit(root.pane, self.text);
                     }
                 }
             }

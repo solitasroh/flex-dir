@@ -1,0 +1,88 @@
+import { FocusZone } from "types.slint";
+
+// Every callback of the screen, in one place: an element calls it where the thing happens
+// and the bridge listens here. A pane is named by its place, 0 to 3; "the n-th" of anything
+// is its place in what is shown. Points are window coordinates unless said otherwise.
+export global Wire {
+    // A key press before any element sees it: the zone, the pane the focus is in (-1 for
+    // none), the text it made, Ctrl, Alt, Shift. True when the app took the key.
+    callback key(FocusZone, int, string, bool, bool, bool) -> bool;
+
+    // Title bar and activity bar.
+    callback title-drag();
+    // 0 minimize, 1 maximize or restore, 2 close.
+    callback caption(int);
+    callback pin-current();
+    callback set-split(int);
+    // 0 folder tree, 1 favorites, 2 settings.
+    callback activity(int);
+
+    // Pane: toolbar, tab strip.
+    // The n-th item of the pane's projected toolbar, and where its menu would open.
+    callback tool(int, int, length, length);
+    callback toolbar-width(int, length);
+    callback tab-strip-width(int, length);
+    // Kind (0 down, 1 up, 2 move while the left button is down, 3 cancelled), button
+    // (1 left, 2 right, 3 middle), the point.
+    callback tab-pointer(int, int, int, int, length, length);
+    // What UI Automation's Invoke on a tab does.
+    callback tab-invoke(int, int);
+    callback tab-close(int, int);
+    callback new-tab(int);
+    // Wheel over the strip, in the scroll view's pixels.
+    callback tab-wheel(int, length);
+    callback tab-title-commit(int, int, string);
+    callback tab-title-lost(int, int);
+
+    // Pane: address row.
+    callback address-edited(int, string);
+    callback address-accepted(int, string);
+    callback address-blank-clicked(int);
+    callback address-blurred(int);
+    callback crumb-clicked(int, int);
+
+    // Pane: column headers. Columns are 0 name, 1 size, 2 type, 3 modified.
+    callback sort(int, int);
+    callback header-menu(int, length, length);
+    // The width at the start of the drag, the pointer's x at its start and now.
+    callback column-drag(int, int, length, length, length);
+    callback column-autofit(int, int);
+
+    // Pane: item area. Scroll offset (x, y), then the viewport size.
+    callback viewport(int, length, length, length, length);
+    // Kind (0 down, 1 up, 2 move, 3 capture lost), button (0 other, 1 left, 2 right,
+    // 3 middle, 4 back, 5 forward), the point in viewport coordinates, Ctrl, Shift, Alt,
+    // whether the left button is down, whether the list had focus.
+    callback pointer(int, int, int, length, length, bool, bool, bool, bool, bool);
+    callback rename-commit(int, string);
+    callback rename-lost(int);
+
+    // Splitters. Axis 0 is the one between columns, 1 the one between rows; the sizes are
+    // those on its two sides when the drag ended.
+    callback splitter-drag-end(int, length, length);
+    callback tree-width(length);
+
+    // Side panel. The panel is 0 for the folder tree, 1 for favorites.
+    callback tree-select(int, int);
+    callback tree-expand(int, int);
+    callback tree-menu(int, int, length, length);
+    callback tree-label-commit(int, int, string);
+    callback tree-label-lost(int, int);
+    callback collapse-tree();
+
+    // Settings panel: the n-th projected row.
+    callback setting-check(int, bool);
+    callback setting-pick(int, int);
+    callback setting-text(int, string);
+    callback setting-button(int);
+    callback close-settings();
+
+    // Notice bars: 0 install now, 1 later, 2 dismiss the crash notice.
+    callback notice(int);
+}
+
+// Text boxes of the settings panel that hold keyboard focus. The panel is drawn from a model,
+// so the window cannot name its boxes; each one counts itself in and out here.
+export global Focus {
+    in-out property <int> settings-texts;
+}

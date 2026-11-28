@@ -1,20 +1,23 @@
 //! Projection -> Slint. Only what differs from the projection already on screen is set, and
-//! the item area's model holds the visible window alone (tens of rows for any folder size).
+//! an item area's model holds the visible window alone (tens of rows for any folder size).
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use flexdir_core::command::{BarItem, MenuId, TOOLBAR};
+use flexdir_core::command::{self, BarItem, Command, MenuId, TOOLBAR};
 use flexdir_core::layout::{TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use flexdir_core::msg::{Input, Msg};
+use flexdir_core::state::SidePanel;
+use flexdir_core::update::settings::update_bar_text;
 use flexdir_core::view::{
-    AppView, ButtonAction, CellKind, CellView, ItemAreaView, PaneView, StatusBarView, ToolItemView,
+    AppView, ButtonAction, ButtonView, CellKind, CellView, ItemAreaView, PaneView, ToolItemView,
+    TreeRowView,
 };
 use flexdir_core::viewmode;
-use slint::{Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::images::Images;
-use super::{active_pane, icons, Bridge};
-use crate::{pending, ui};
+use super::{icons, panel, put, Bridge, Place, PLACES};
+use crate::ui;
 
 /// Mockup d1 draws the toolbar's leading run, the items that never fold, in the navigation
 /// row: this many of the projected items.
@@ -47,82 +50,275 @@ fn in_nav_row(index: usize, item: &ToolItemView) -> bool {
 fn tool(index: usize, item: &ToolItemView) -> ui::ToolItem {
     match item {
         ToolItemView::Separator => icons::separator(index),
-        ToolItemView::Button { button, .. } => {
-            let runs = match button.action {
-                ButtonAction::Run(cmd) => pending::core_runs(cmd),
-                ButtonAction::Open(_) => true,
-            };
-            icons::button(index, button, button.enabled && runs)
-        }
+        ToolItemView::Button { button, .. } => icons::button(index, button),
     }
+}
+
+/// The button of a bar that runs `cmd`.
+fn button_for(bar: &[ButtonView], cmd: Command) -> Option<&ButtonView> {
+    bar.iter().find(|b| b.action == ButtonAction::Run(cmd))
+}
+
+/// Tooltips and names of the window's own buttons, from the projection's bars and the
+/// command table.
+fn chrome(view: &AppView) -> ui::Chrome {
+    let tip = |bar: &[ButtonView], cmd| -> slint::SharedString {
+        button_for(bar, cmd).map_or_else(Default::default, |b| b.tooltip.as_str().into())
+    };
+    let label = |cmd| -> slint::SharedString { command::spec(cmd).label.into() };
+    let pin = button_for(&view.title_bar, Command::PinCurrentFolder);
+    ui::Chrome {
+        pin_tip: tip(&view.title_bar, Command::PinCurrentFolder),
+        pin_enabled: pin.is_some_and(|b| b.enabled),
+        tree_tip: tip(&view.title_bar, Command::ToggleTree),
+        favorites_tip: tip(&view.activity, Command::ShowPanel(SidePanel::Favorites)),
+        settings_tip: tip(&view.title_bar, Command::OpenSettings),
+        split_name: command::menu_button(MenuId::Split).1.into(),
+        collapse_text: label(Command::CollapseTree),
+        collapse_tip: command::tooltip(Command::CollapseTree).into(),
+        close_tab_tip: command::tooltip(Command::CloseTab).into(),
+        close_tab_name: label(Command::CloseTab),
+        new_tab_tip: command::tooltip(Command::NewTab).into(),
+        new_tab_name: label(Command::NewTab),
+        install_text: label(Command::InstallUpdate),
+        later_text: label(Command::DismissUpdate),
+        dismiss_text: label(Command::DismissCrash),
+        settings_title: label(Command::OpenSettings),
+        settings_close_name: label(Command::CloseSettings),
+    }
+}
+
+/// The update notice's line in three parts, so the version can be drawn bold. The parts
+/// around the version are read off the core's own sentence.
+fn update_notice(line: Option<&str>) -> ui::UpdateNotice {
+    const MARK: &str = "\u{0}";
+    let Some(line) = line else {
+        return ui::UpdateNotice::default();
+    };
+    let template = update_bar_text(MARK);
+    let (before, after) = template.split_once(MARK).unwrap_or((&template, ""));
+    let version = line
+        .strip_prefix(before)
+        .and_then(|rest| rest.strip_suffix(after));
+    match version {
+        Some(version) => ui::UpdateNotice {
+            shown: true,
+            before: before.into(),
+            version: version.into(),
+            after: after.into(),
+        },
+        None => ui::UpdateNotice {
+            shown: true,
+            before: line.into(),
+            ..Default::default()
+        },
+    }
+}
+
+/// How `side-panel.slint` numbers the kind icons, by the glyph the core names a kind with.
+fn tree_icon(glyph: char) -> i32 {
+    match glyph {
+        '\u{E735}' => 3,
+        '\u{E968}' => 2,
+        '\u{E704}' => 1,
+        _ => 0,
+    }
+}
+
+/// `editable` is whether the panel these rows belong to is the one showing: the editor of a
+/// panel that is not would take the focus and lose it at once.
+fn tree_rows(rows: &[TreeRowView], editable: bool) -> Vec<ui::TreeRow> {
+    let row = |r: &TreeRowView| ui::TreeRow {
+        depth: i32::from(r.depth),
+        label: r.label.as_str().into(),
+        icon: tree_icon(r.glyph),
+        accent: r.accent,
+        bold: r.bold,
+        expandable: r.expandable,
+        expanded: r.expanded,
+        selected: r.selected,
+        editing: editable && r.editing.is_some(),
+        edit_text: r.editing.as_deref().unwrap_or_default().into(),
+    };
+    rows.iter().map(row).collect()
+}
+
+fn selected(rows: &[TreeRowView]) -> i32 {
+    let at = rows.iter().position(|r| r.selected);
+    at.map_or(-1, |i| i32::try_from(i).unwrap_or(-1))
+}
+
+/// Which name editor the projection has open: a tab's title, a favorite's label.
+fn editors(view: &AppView) -> (bool, bool) {
+    let title = view.panes.iter().flat_map(|p| &p.tabs).any(|t| t.editing);
+    let rows = match view.side {
+        Some(SidePanel::Tree) => &view.tree.rows[..],
+        Some(SidePanel::Favorites) => &view.favorites[..],
+        None => &[],
+    };
+    (title, rows.iter().any(|r| r.editing.is_some()))
 }
 
 impl Bridge {
     pub fn sync(&self, view: &AppView) {
-        let lost_editor = {
+        let mut tell = Vec::new();
+        let (was_editing, lost_editor) = {
             let mut shown = self.shown.borrow_mut();
             let old = shown.as_ref();
-            let ui = &self.ui;
-            if old.map(|o| o.dark) != Some(view.dark) {
-                self.show_theme(view.dark);
-            }
-            if old.map(|o| o.split) != Some(view.split) {
-                ui.set_split(i32::from(view.split));
-                ui.set_status_split(format!("{}분할", view.split).into());
-            }
-            if old.map(|o| o.tree.visible) != Some(view.tree.visible) {
-                ui.set_panel_open(view.tree.visible);
-            }
-            if old.map(|o| &o.status) != Some(&view.status) {
-                self.show_status(&view.status);
-            }
+            self.show_window(old, view);
+            self.show_side(old, view);
             let mut lost_editor = None;
-            if let Some(pane) = active_pane(view) {
-                let before = old.and_then(active_pane);
-                if before != Some(pane) {
-                    self.show_pane(before, pane);
+            for (place, slot) in self.places.iter().enumerate() {
+                let (before, pane) = (
+                    old.and_then(|o| o.panes.get(place)),
+                    view.panes.get(place),
+                );
+                if before != pane {
+                    self.fill_models(slot, before, pane);
                 }
+                let Some(pane) = pane else {
+                    continue;
+                };
+                self.follow_scroll(place, slot, &pane.area);
                 let drawn = pane.area.cells.iter().any(|c| c.renaming);
                 if pane.area.rename.is_some() && !drawn {
                     lost_editor = Some(pane.area.tab);
                 }
             }
+            let was_editing = old.map_or((false, false), editors);
             *shown = Some(view.clone());
-            lost_editor
+            (was_editing, lost_editor)
         };
+        for place in 0..PLACES {
+            self.show_scalars(place);
+            tell.extend(self.changed_widths(place));
+        }
+        self.return_focus(was_editing, editors(view));
         // The cell under the editor scrolled out of the drawn window and took the text box
         // with it: that is the editor losing focus.
         if let Some(tab) = lost_editor {
-            self.send(Msg::Input(Input::RenameFocusLost { tab }));
+            tell.push(Msg::Input(Input::RenameFocusLost { tab }));
+        }
+        for msg in tell {
+            self.send(msg);
         }
     }
 
-    /// The width the tab row has for tools as the screen holds it now, for a pane that was
-    /// not on screen yet when the row first measured itself.
-    pub(crate) fn report_toolbar_width(&self) {
-        if let Some((pane, _)) = self.active() {
-            let width = self.ui.get_tools_width() + nav_row_width();
-            self.send(Msg::Input(Input::ToolbarWidth { pane, width }));
-        }
-    }
-
-    fn show_status(&self, status: &StatusBarView) {
-        self.ui.set_status_left(status.left.as_str().into());
-        self.ui.set_status_free(status.right.as_str().into());
-        self.ui.set_status_error(status.error);
-    }
-
-    fn show_pane(&self, old: Option<&PaneView>, pane: &PaneView) {
+    /// The window's own parts: theme, split, title bar, notices, status bar, settings.
+    fn show_window(&self, old: Option<&AppView>, view: &AppView) {
         let ui = &self.ui;
+        if old.map(|o| o.dark) != Some(view.dark) {
+            ui.global::<ui::Theme>().set_dark(view.dark);
+        }
+        if old.map(|o| o.split) != Some(view.split) {
+            ui.set_split(i32::from(view.split));
+        }
+        if old.is_none() {
+            let labels = (1..=4u8).map(|n| command::spec(Command::SetSplit(n)).label.into());
+            let labels: Vec<slint::SharedString> = labels.collect();
+            ui.set_split_labels(ModelRc::from(Rc::new(VecModel::from(labels))));
+        }
+        if old.map(|o| (o.col_ratio, o.row_ratio)) != Some((view.col_ratio, view.row_ratio)) {
+            ui.set_col_ratio(view.col_ratio);
+            ui.set_row_ratio(view.row_ratio);
+        }
+        if old.map(|o| o.maximized) != Some(view.maximized) {
+            ui.set_window_maximized(view.maximized);
+        }
+        let active = |v: &AppView| v.panes.iter().position(|p| p.active);
+        if old.map(active) != Some(active(view)) {
+            ui.set_active_pane(active(view).map_or(0, |i| i as i32));
+        }
+        if old.map(|o| (&o.title_bar, &o.activity)) != Some((&view.title_bar, &view.activity)) {
+            ui.set_chrome(chrome(view));
+        }
+        if old.map(|o| &o.status) != Some(&view.status) {
+            let status = &view.status;
+            ui.set_status_left(status.left.as_str().into());
+            ui.set_status_free(status.right.as_str().into());
+            ui.set_status_error(status.error);
+            ui.set_status_view(status.view_mode.into());
+            ui.set_status_split(status.split.into());
+        }
+        if old.map(|o| &o.update_bar) != Some(&view.update_bar) {
+            ui.set_update(update_notice(view.update_bar.as_deref()));
+        }
+        if old.map(|o| &o.crash_bar) != Some(&view.crash_bar) {
+            ui.set_crash_text(view.crash_bar.as_deref().unwrap_or_default().into());
+        }
+        if old.map(|o| &o.settings) != Some(&view.settings) {
+            let rows = view.settings.as_ref().map(|s| &s.rows[..]);
+            put(&self.settings, panel::lines(rows.unwrap_or_default()));
+            ui.set_settings_open(view.settings.is_some());
+        }
+        let (title, label) = editors(view);
+        if old.map(editors) != Some((title, label)) {
+            ui.set_title_editing(title);
+            ui.set_label_editing(label);
+        }
+    }
+
+    fn show_side(&self, old: Option<&AppView>, view: &AppView) {
+        let ui = &self.ui;
+        if old.map(|o| o.side) != Some(view.side) {
+            ui.set_side(match view.side {
+                None => 0,
+                Some(SidePanel::Tree) => 1,
+                Some(SidePanel::Favorites) => 2,
+            });
+        }
+        let width = view.side_columns.0;
+        if width > 0.0 && old.map(|o| o.side_columns.0) != Some(width) {
+            ui.set_side_width(width);
+        }
+        let rows = (view.side, &view.tree.rows, &view.favorites);
+        if old.map(|o| (o.side, &o.tree.rows, &o.favorites)) != Some(rows) {
+            let tree = view.side == Some(SidePanel::Tree);
+            put(&self.tree, tree_rows(&view.tree.rows, tree));
+            ui.set_tree_selected(selected(&view.tree.rows));
+            let favorites = view.side == Some(SidePanel::Favorites);
+            put(&self.favorites, tree_rows(&view.favorites, favorites));
+            ui.set_favorite_selected(selected(&view.favorites));
+        }
+    }
+
+    /// An editor that closed leaves the keyboard nowhere: the list or the tree it sat in
+    /// takes it, unless focus already went somewhere on its own.
+    fn return_focus(&self, was: (bool, bool), now: (bool, bool)) {
+        let ui = &self.ui;
+        let free = || ui.get_focus_zone() == ui::FocusZone::Other;
+        if was.0 && !now.0 && free() {
+            if let Some(place) = self.active_place() {
+                ui.invoke_focus_list(place as i32);
+            }
+        }
+        if was.1 && !now.1 && free() {
+            ui.invoke_focus_tree();
+        }
+    }
+
+    /// The models of a place: tabs, tools, breadcrumbs, cells.
+    fn fill_models(&self, slot: &Place, old: Option<&PaneView>, pane: Option<&PaneView>) {
+        let Some(pane) = pane else {
+            slot.tabs.set_vec(Vec::new());
+            slot.crumbs.set_vec(Vec::new());
+            slot.tab_tools.set_vec(Vec::new());
+            slot.nav_tools.set_vec(Vec::new());
+            slot.rows.borrow_mut().show(&[], &self.images.borrow());
+            return;
+        };
         if old.map(|o| &o.tabs) != Some(&pane.tabs) {
             let chips = pane.tabs.iter().map(|t| ui::TabChip {
                 title: t.title.as_str().into(),
+                tooltip: t.tooltip.as_deref().unwrap_or_default().into(),
                 active: t.active,
                 pinned: t.pinned,
                 closable: t.closable,
+                editing: t.editing,
+                x: t.x,
                 width: t.width,
             });
-            self.tabs.set_vec(chips.collect::<Vec<_>>());
+            put(&slot.tabs, chips.collect());
         }
         if old.map(|o| &o.toolbar) != Some(&pane.toolbar) {
             let items = pane.toolbar.iter().enumerate();
@@ -130,91 +326,141 @@ impl Bridge {
             let model = |items: Vec<(usize, &ToolItemView)>| -> Vec<ui::ToolItem> {
                 items.into_iter().map(|(i, item)| tool(i, item)).collect()
             };
-            self.nav_tools.set_vec(model(nav));
-            self.tab_tools.set_vec(model(tab));
+            put(&slot.nav_tools, model(nav));
+            put(&slot.tab_tools, model(tab));
         }
-        if old.map(|o| &o.address) != Some(&pane.address) {
+        if old.map(|o| &o.address.segments) != Some(&pane.address.segments) {
             let last = pane.address.segments.len().saturating_sub(1);
             let crumbs = pane.address.segments.iter().enumerate();
             let crumbs = crumbs.map(|(i, (label, _, _))| ui::Crumb {
                 label: label.as_str().into(),
                 last: i == last,
             });
-            self.crumbs.set_vec(crumbs.collect::<Vec<_>>());
-            ui.set_address_text(pane.address.text.as_str().into());
-            ui.set_address_editing(pane.address.editing);
+            put(&slot.crumbs, crumbs.collect());
         }
-        if old.map(|o| o.columns) != Some(pane.columns) {
-            ui.set_details(pane.columns.is_some());
-            if let Some([name, size, kind, modified]) = pane.columns {
-                ui.set_columns(ui::Columns {
-                    name,
-                    size,
-                    kind,
-                    modified,
-                });
-            }
+        if old.map(|o| &o.area.cells) != Some(&pane.area.cells) {
+            let images = self.images.borrow();
+            slot.rows.borrow_mut().show(&pane.area.cells, &images);
         }
-        if old.map(|o| o.sort_indicator) != Some(pane.sort_indicator) {
-            let (column, descending) = pane.sort_indicator.unwrap_or((u8::MAX, false));
-            ui.set_sort_column(i32::from(column));
-            ui.set_sort_descending(descending);
-        }
-        if old.map(|o| o.empty_text) != Some(pane.empty_text) {
-            ui.set_empty_text(pane.empty_text.unwrap_or_default().into());
-        }
-        self.show_area(old.map(|o| &o.area), &pane.area);
     }
 
-    fn show_area(&self, old: Option<&ItemAreaView>, area: &ItemAreaView) {
-        let ui = &self.ui;
-        if old.map(|o| o.mode) != Some(area.mode) {
-            let spec = viewmode::spec(area.mode);
-            ui.set_status_view(spec.label.into());
-            ui.set_template(spec.cell_template.into());
+    /// The core moved the list (focus follows, scroll keeping, another tab): the scroll view
+    /// follows. Its own offsets are zero or negative.
+    fn follow_scroll(&self, place: usize, slot: &Place, area: &ItemAreaView) {
+        if area.offset != slot.reported.get() {
+            slot.reported.set(area.offset);
+            self.ui
+                .invoke_scroll_to(place as i32, -area.offset.0, -area.offset.1);
         }
-        if old.map(|o| o.content_size) != Some(area.content_size) {
-            ui.set_content_width(area.content_size.0);
-            ui.set_content_height(area.content_size.1);
-        }
-        // The core moved the list (focus follows, scroll keeping): the scroll view follows.
-        // Its own offsets are zero or negative.
-        if area.offset != self.reported.get() {
-            self.reported.set(area.offset);
-            ui.set_scroll_x(-area.offset.0);
-            ui.set_scroll_y(-area.offset.1);
-        }
-        if old.map(|o| &o.cells) != Some(&area.cells) {
-            let images = self.images.borrow();
-            self.rows.borrow_mut().show(&area.cells, &images);
-        }
-        if old.map(|o| o.marquee) != Some(area.marquee) {
-            ui.set_marquee(area.marquee.map_or_else(ui::Frame::default, |r| ui::Frame {
-                shown: true,
-                x: r.x,
-                y: r.y,
-                w: r.w,
-                h: r.h,
-            }));
-        }
-        let editor = |a: &ItemAreaView| {
-            let cell = a.cells.iter().find(|c| c.renaming)?;
-            Some((a.rename.clone()?, cell.rect))
+    }
+
+    /// The widths a place has for its tools and its tabs, when the core has not been told
+    /// them for the pane that is there now.
+    pub(super) fn changed_widths(&self, place: usize) -> Vec<Msg> {
+        let Some((pane, _)) = self.pane_at(place) else {
+            return Vec::new();
         };
-        let (was, now) = (old.and_then(editor), editor(area));
-        if was != now {
-            ui.set_rename(now.map_or_else(ui::RenameBox::default, |(rename, rect)| {
-                ui::RenameBox {
-                    open: true,
-                    x: rect.x,
-                    y: rect.y,
-                    w: rect.w,
-                    h: rect.h,
-                    text: rename.text.as_str().into(),
-                    select_from: i32::try_from(rename.select.0).unwrap_or(0),
-                    select_to: i32::try_from(rename.select.1).unwrap_or(i32::MAX),
-                }
-            }));
+        let i = place as i32;
+        let tools = self.ui.invoke_tools_width(i) + nav_row_width();
+        let tabs = self.ui.invoke_tabs_width(i);
+        let slot = &self.places[place];
+        let told = slot.widths.get();
+        slot.widths.set(Some((pane, tools, tabs)));
+        let mut out = Vec::new();
+        if told.map(|(p, w, _)| (p, w)) != Some((pane, tools)) {
+            out.push(Msg::Input(Input::ToolbarWidth { pane, width: tools }));
+        }
+        if told.map(|(p, _, w)| (p, w)) != Some((pane, tabs)) {
+            out.push(Msg::Input(Input::TabStripWidth { pane, width: tabs }));
+        }
+        out
+    }
+
+    /// The scalar part of a place, from the projection on screen, the focus requests and the
+    /// tab drag in progress. Set only when it differs from what the screen holds.
+    pub(super) fn show_scalars(&self, place: usize) {
+        let slot = &self.places[place];
+        let data = {
+            let shown = self.shown.borrow();
+            let pane = shown.as_ref().and_then(|v| v.panes.get(place));
+            pane.map_or_else(ui::PaneData::default, |pane| self.pane_data(place, pane))
+        };
+        let changed = *slot.data.borrow() != data;
+        if changed {
+            *slot.data.borrow_mut() = data.clone();
+            match place {
+                0 => self.ui.set_pane0(data),
+                1 => self.ui.set_pane1(data),
+                2 => self.ui.set_pane2(data),
+                _ => self.ui.set_pane3(data),
+            }
+        }
+    }
+
+    fn pane_data(&self, place: usize, pane: &PaneView) -> ui::PaneData {
+        let slot = &self.places[place];
+        let area = &pane.area;
+        let editor = area.cells.iter().find(|c| c.renaming).zip(area.rename.as_ref());
+        let rename = editor.map_or_else(ui::RenameBox::default, |(cell, rename)| ui::RenameBox {
+            open: true,
+            x: cell.rect.x,
+            y: cell.rect.y,
+            w: cell.rect.w,
+            h: cell.rect.h,
+            text: rename.text.as_str().into(),
+            select_from: i32::try_from(rename.select.0).unwrap_or(0),
+            select_to: i32::try_from(rename.select.1).unwrap_or(i32::MAX),
+        });
+        let marquee = area.marquee.map_or_else(ui::Frame::default, |r| ui::Frame {
+            shown: true,
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+        });
+        let columns = pane.columns.map_or_else(ui::Columns::default, |c| ui::Columns {
+            name: c[0],
+            size: c[1],
+            kind: c[2],
+            modified: c[3],
+        });
+        let (sort_column, sort_descending) = pane.sort_indicator.unwrap_or((u8::MAX, false));
+        let drag = self.tab_drag.borrow();
+        let drag = drag.as_ref().filter(|d| d.dragging);
+        let over = drag.and_then(|d| d.over).filter(|o| o.place == place);
+        let line = over.and_then(|o| o.gap);
+        ui::PaneData {
+            shown: true,
+            active: pane.active,
+            row: i32::from(pane.cell.row),
+            row_span: i32::from(pane.cell.row_span),
+            col: i32::from(pane.cell.col),
+            col_span: i32::from(pane.cell.col_span),
+            tabs: ModelRc::from(slot.tabs.clone()),
+            tab_tools: ModelRc::from(slot.tab_tools.clone()),
+            nav_tools: ModelRc::from(slot.nav_tools.clone()),
+            crumbs: ModelRc::from(slot.crumbs.clone()),
+            address_text: pane.address.text.as_str().into(),
+            address_editing: pane.address.editing,
+            address_focus_requests: slot.address_requests.get(),
+            details: pane.columns.is_some(),
+            columns,
+            sort_column: i32::from(sort_column),
+            sort_descending,
+            cells: slot.rows.borrow().model(),
+            template: viewmode::spec(area.mode).cell_template.into(),
+            content_width: area.content_size.0,
+            content_height: area.content_size.1,
+            empty_text: pane.empty_text.unwrap_or_default().into(),
+            marquee,
+            rename,
+            rename_focus_requests: slot.rename_requests.get(),
+            dragged_tab: drag
+                .filter(|d| d.from == place)
+                .map_or(-1, |d| d.index as i32),
+            drop_target: over.is_some_and(|o| o.gap.is_none()),
+            insertion_shown: line.is_some(),
+            insertion_x: line.map_or(0.0, |(_, x)| x),
         }
     }
 }
@@ -227,9 +473,9 @@ pub(super) struct Rows {
     shown: Vec<CellView>,
 }
 
-type Place = (u32, u32);
+type Spot = (u32, u32);
 
-fn place(cell: &CellView) -> Place {
+fn spot(cell: &CellView) -> Spot {
     (cell.rect.x.to_bits(), cell.rect.y.to_bits())
 }
 
@@ -239,13 +485,13 @@ impl Rows {
     }
 
     fn show(&mut self, cells: &[CellView], images: &Images) {
-        let wanted: HashMap<Place, &CellView> = cells.iter().map(|c| (place(c), c)).collect();
-        let mut kept: HashSet<Place> = HashSet::new();
+        let wanted: HashMap<Spot, &CellView> = cells.iter().map(|c| (spot(c), c)).collect();
+        let mut kept: HashSet<Spot> = HashSet::new();
         let mut free = Vec::new();
         for (i, row) in self.shown.iter_mut().enumerate() {
-            match wanted.get(&place(row)) {
+            match wanted.get(&spot(row)) {
                 Some(&cell) => {
-                    kept.insert(place(cell));
+                    kept.insert(spot(cell));
                     if row != cell {
                         *row = cell.clone();
                         self.model.set_row_data(i, slint_cell(cell, images));
@@ -254,7 +500,7 @@ impl Rows {
                 None => free.push(i),
             }
         }
-        for cell in cells.iter().filter(|c| !kept.contains(&place(c))) {
+        for cell in cells.iter().filter(|c| !kept.contains(&spot(c))) {
             match free.pop() {
                 Some(i) => {
                     self.shown[i] = cell.clone();

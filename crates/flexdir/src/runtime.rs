@@ -125,7 +125,13 @@ impl Runtime {
                     }
                 }
             }
-            let projected = view::project(&self.app.borrow());
+            let projected = {
+                let app = self.app.borrow();
+                let projected = view::project(&app);
+                let pixels = |key| view::pixels(&app, key);
+                self.bridge.load_images(&projected, &actions, pixels);
+                projected
+            };
             self.bridge.sync(&projected);
             let host = self.host.borrow().clone();
             for action in actions {

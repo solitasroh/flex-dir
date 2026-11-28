@@ -1,12 +1,23 @@
 import { Theme } from "theme.slint";
-import { Glyphs, Icon } from "icons.slint";
+import { Glyphs, Hint, Icon } from "icons.slint";
+import { Chrome } from "types.slint";
+import { Wire } from "wire.slint";
 
 component ActivityItem inherits Rectangle {
     in property <string> glyph;
     in property <bool> open;
+    in property <string> tip;
+    callback clicked();
 
     width: Theme.activity-width;
     height: Theme.activity-item-height;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-checkable: true;
+    accessible-checked: root.open;
+    accessible-action-default => {
+        root.clicked();
+    }
 
     if root.open: Rectangle {
         x: 0px;
@@ -20,13 +31,30 @@ component ActivityItem inherits Rectangle {
         commands: root.glyph;
         size: 20px;
         stroke-width: 1.25px;
-        ink: root.open ? Theme.text : Theme.text3;
+        ink: root.open || touch.has-hover ? Theme.text : Theme.text3;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            hint.dismiss();
+            root.clicked();
+        }
+    }
+
+    hint := Hint {
+        text: root.tip;
+        hover: touch.has-hover;
+        at-x: root.absolute-position.x + root.width;
+        at-y: root.absolute-position.y + 6px;
     }
 }
 
-// The icon column that picks the side panel; settings sits at the bottom.
+// The icon column that picks the side panel; settings sits at the bottom. The icon of the
+// panel that shows folds it.
 export component ActivityBar inherits Rectangle {
-    in property <bool> tree-open;
+    // 0 none, 1 folder tree, 2 favorites.
+    in property <int> side;
+    in property <Chrome> chrome;
 
     width: Theme.activity-width;
     background: Theme.title;
@@ -36,12 +64,23 @@ export component ActivityBar inherits Rectangle {
         padding-bottom: 4px;
 
         ActivityItem {
+            accessible-id: "activity-tree";
             glyph: Glyphs.tree;
-            open: root.tree-open;
+            open: root.side == 1;
+            tip: root.chrome.tree-tip;
+            clicked => {
+                Wire.activity(0);
+            }
         }
 
         ActivityItem {
+            accessible-id: "activity-favorites";
             glyph: Glyphs.favorites;
+            open: root.side == 2;
+            tip: root.chrome.favorites-tip;
+            clicked => {
+                Wire.activity(1);
+            }
         }
 
         Rectangle {
@@ -49,7 +88,12 @@ export component ActivityBar inherits Rectangle {
         }
 
         ActivityItem {
+            accessible-id: "activity-settings";
             glyph: Glyphs.gear;
+            tip: root.chrome.settings-tip;
+            clicked => {
+                Wire.activity(2);
+            }
         }
     }
 }

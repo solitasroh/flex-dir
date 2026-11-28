@@ -1,0 +1,125 @@
+import { Theme } from "theme.slint";
+import { Glyphs, Icon, TextButton } from "icons.slint";
+import { Chrome, UpdateNotice } from "types.slint";
+import { Wire } from "wire.slint";
+
+component Band inherits Rectangle {
+    height: Theme.band-height;
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        padding-top: 1px;
+        spacing: 8px;
+        @children
+    }
+}
+
+// A new version is ready: `지금 설치`, then `나중에` outermost.
+export component UpdateBand inherits Band {
+    in property <UpdateNotice> notice;
+    in property <Chrome> chrome;
+
+    background: Theme.update-bg;
+
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            commands: Glyphs.info;
+            ink: Theme.accent;
+        }
+    }
+
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        accessible-id: "update-text";
+        accessible-role: text;
+        accessible-label: root.notice.before + root.notice.version + root.notice.after;
+
+        Text {
+            text: root.notice.before;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.notice.version;
+            color: Theme.text;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.notice.after;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        TextButton {
+            accessible-id: "update-install";
+            text: root.chrome.install-text;
+            accented: true;
+            clicked => {
+                Wire.notice(0);
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        TextButton {
+            accessible-id: "update-later";
+            text: root.chrome.later-text;
+            clicked => {
+                Wire.notice(1);
+            }
+        }
+    }
+}
+
+// Something went wrong and the app went on: the line, then `닫기`.
+export component CrashBand inherits Band {
+    in property <string> text;
+    in property <Chrome> chrome;
+
+    background: Theme.err-bg;
+
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            commands: Glyphs.warning;
+            ink: Theme.err;
+        }
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        accessible-id: "crash-text";
+        text: root.text;
+        color: Theme.err;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        TextButton {
+            accessible-id: "crash-dismiss";
+            text: root.chrome.dismiss-text;
+            clicked => {
+                Wire.notice(2);
+            }
+        }
+    }
+}

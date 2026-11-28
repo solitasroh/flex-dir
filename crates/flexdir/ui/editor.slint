@@ -1,0 +1,41 @@
+import { Theme } from "theme.slint";
+
+// The box a tab title and a favorite's label are edited in. It opens holding focus with all
+// of its text selected; Enter commits, and losing focus is reported so the edit can end.
+export component NameEditor inherits Rectangle {
+    in property <string> text;
+    in property <string> id;
+    callback commit(string);
+    callback lost();
+
+    height: 20px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: Theme.accent;
+    background: Theme.input;
+
+    TextInput {
+        x: 4px;
+        width: parent.width - 8px;
+        accessible-id: root.id;
+        text: root.text;
+        color: Theme.text;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        vertical-alignment: center;
+        single-line: true;
+
+        init => {
+            self.focus();
+            self.select-all();
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.lost();
+            }
+        }
+        accepted => {
+            root.commit(self.text);
+        }
+    }
+}

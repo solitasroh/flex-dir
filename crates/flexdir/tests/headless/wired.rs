@@ -108,7 +108,7 @@ fn a_real_folder_shows_its_types_and_f2_enter_renames_the_file_on_disk() {
     let w = Wired::new();
     w.open(&dir, 2);
     assert_eq!(w.s.rows(), ["sub", "old.txt"]);
-    let kinds: Vec<String> = w.s.ui.get_cells().iter().map(|c| c.kind.into()).collect();
+    let kinds: Vec<String> = w.s.pane().cells.iter().map(|c| c.kind.into()).collect();
     assert_eq!(kinds.len(), 2);
     assert!(kinds.iter().all(|k| !k.trim().is_empty()), "{kinds:?}");
     assert_ne!(kinds[0], kinds[1]);

@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
-import { Glyphs, Icon } from "icons.slint";
+import { Glyphs, Hint, Icon, IconButton } from "icons.slint";
+import { Chrome } from "types.slint";
+import { Wire } from "wire.slint";
 
 component CaptionButton inherits Rectangle {
     in property <string> glyph;
@@ -28,49 +30,96 @@ component CaptionButton inherits Rectangle {
     }
 }
 
-// One box of the split presets: the pane layout of an n-way split, drawn 16x11.
+// The pane layout of an n-way split, 16x11: the lines between its panes, and the pane at
+// `lit` (0 to 3, -1 for none) filled.
+export component SplitGlyph inherits Rectangle {
+    in property <int> panes;
+    in property <int> lit: -1;
+    in property <brush> ink: Theme.text3;
+
+    property <bool> lit-right: root.lit == 1 || root.lit == 2;
+    property <bool> lit-bottom: root.lit == 2 || root.lit == 3;
+    // Pane 0 of a 2- or 3-way split and pane 1 of a 2-way split take the full height.
+    property <bool> lit-tall: root.panes <= 2 || (root.panes == 3 && root.lit == 0);
+
+    width: 16px;
+    height: 11px;
+    border-width: 1px;
+    border-radius: 1px;
+    border-color: root.ink;
+
+    if root.lit >= 0: Rectangle {
+        x: root.panes >= 2 && root.lit-right ? 8px : 0px;
+        y: !root.lit-tall && root.lit-bottom ? 5.5px : 0px;
+        width: root.panes >= 2 ? 8px : 16px;
+        height: root.lit-tall ? 11px : 5.5px;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+    if root.panes >= 2: Rectangle {
+        x: 7.5px;
+        width: 1px;
+        background: root.ink;
+    }
+    if root.panes == 3: Rectangle {
+        x: 8px;
+        y: 5px;
+        width: 8px;
+        height: 1px;
+        background: root.ink;
+    }
+    if root.panes == 4: Rectangle {
+        y: 5px;
+        height: 1px;
+        background: root.ink;
+    }
+}
+
+// One box of the split presets.
 component SplitPreset inherits Rectangle {
     in property <int> panes;
     in property <bool> current;
+    in property <string> label;
 
     width: 30px;
     height: 20px;
     border-radius: 3px;
     background: root.current ? Theme.editor : transparent;
+    accessible-id: "split-preset";
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.current;
+    accessible-action-default => {
+        Wire.set-split(root.panes);
+    }
 
-    Rectangle {
-        width: 16px;
-        height: 11px;
-        border-width: 1px;
-        border-radius: 1px;
-        border-color: root.current ? Theme.accent : Theme.text3;
+    SplitGlyph {
+        panes: root.panes;
+        ink: root.current ? Theme.accent : touch.has-hover ? Theme.text : Theme.text3;
+    }
 
-        if root.panes >= 2: Rectangle {
-            x: 7.5px;
-            width: 1px;
-            background: parent.border-color;
+    touch := TouchArea {
+        clicked => {
+            hint.dismiss();
+            Wire.set-split(root.panes);
         }
-        if root.panes == 3: Rectangle {
-            x: 8px;
-            y: 5px;
-            width: 8px;
-            height: 1px;
-            background: parent.border-color;
-        }
-        if root.panes == 4: Rectangle {
-            y: 5px;
-            height: 1px;
-            background: parent.border-color;
-        }
+    }
+
+    hint := Hint {
+        text: root.label;
+        hover: touch.has-hover;
+        at-x: root.absolute-position.x;
+        at-y: root.absolute-position.y + root.height;
     }
 }
 
 // Drawn by the app, in one row with the app bar. The empty middle moves the window.
 export component TitleBar inherits Rectangle {
     in property <int> split: 1;
-    callback drag();
-    // 0 minimize, 1 maximize or restore, 2 close.
-    callback caption(int);
+    in property <[string]> split-labels;
+    in property <bool> maximized;
+    in property <Chrome> chrome;
 
     height: Theme.title-height;
     background: Theme.title;
@@ -78,7 +127,7 @@ export component TitleBar inherits Rectangle {
     TouchArea {
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
-                root.drag();
+                Wire.title-drag();
             }
         }
     }
@@ -100,6 +149,7 @@ export component TitleBar inherits Rectangle {
             }
 
             Text {
+                accessible-id: "app-name";
                 text: "flex-dir";
                 color: Theme.text;
                 font-weight: Theme.semibold;
@@ -107,16 +157,20 @@ export component TitleBar inherits Rectangle {
             }
 
             Rectangle {
-                width: 8px;
+                width: 0px;
             }
 
             VerticalLayout {
                 alignment: center;
-                Rectangle {
+                IconButton {
+                    accessible-id: "pin-current";
                     width: 28px;
                     height: 24px;
-                    Icon {
-                        commands: Glyphs.pin-add;
+                    glyph: Glyphs.pin-add;
+                    tip: root.chrome.pin-tip;
+                    enabled: root.chrome.pin-enabled;
+                    clicked => {
+                        Wire.pin-current();
                     }
                 }
             }
@@ -135,12 +189,16 @@ export component TitleBar inherits Rectangle {
                 Rectangle {
                     border-radius: 5px;
                     background: Theme.tabrow;
+                    accessible-id: "split-presets";
+                    accessible-role: groupbox;
+                    accessible-label: root.chrome.split-name;
                     HorizontalLayout {
                         padding: 2px;
                         spacing: 2px;
-                        for n in [1, 2, 3, 4]: SplitPreset {
-                            panes: n;
-                            current: root.split == n;
+                        for label[i] in root.split-labels: SplitPreset {
+                            panes: i + 1;
+                            current: root.split == i + 1;
+                            label: label;
                         }
                     }
                 }
@@ -155,15 +213,15 @@ export component TitleBar inherits Rectangle {
             accessible-id: "caption-minimize";
             glyph: Glyphs.minimize;
             clicked => {
-                root.caption(0);
+                Wire.caption(0);
             }
         }
 
         CaptionButton {
             accessible-id: "caption-maximize";
-            glyph: Glyphs.maximize;
+            glyph: root.maximized ? Glyphs.restore : Glyphs.maximize;
             clicked => {
-                root.caption(1);
+                Wire.caption(1);
             }
         }
 
@@ -172,7 +230,7 @@ export component TitleBar inherits Rectangle {
             glyph: Glyphs.close;
             closes: true;
             clicked => {
-                root.caption(2);
+                Wire.caption(2);
             }
         }
     }

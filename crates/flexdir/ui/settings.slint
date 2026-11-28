@@ -1,0 +1,383 @@
+import { Theme } from "theme.slint";
+import { Glyphs, Icon, IconButton, TextButton } from "icons.slint";
+import { Chrome, SettingItem, SettingKind, SettingLine } from "types.slint";
+import { Focus, Wire } from "wire.slint";
+
+component Radio inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback picked();
+
+    height: 22px;
+    width: text.preferred-width + 24px;
+    accessible-id: "setting-radio";
+    accessible-role: radio-button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => {
+        root.picked();
+    }
+
+    Rectangle {
+        x: 0px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.on ? Theme.accent : Theme.line2;
+        background: Theme.input;
+
+        if root.on: Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+    }
+
+    text := Text {
+        x: 24px;
+        text: root.label;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+// One row of the projected panel, drawn by its kind.
+component SettingWidget inherits Rectangle {
+    in property <SettingItem> item;
+
+    property <bool> list-open;
+
+    horizontal-stretch: root.item.kind == SettingKind.button || root.item.kind == SettingKind.combo ? 0 : 1;
+    min-width: root.item.kind == SettingKind.button ? button.width : 0px;
+    max-width: root.item.kind == SettingKind.button ? button.width : 10000px;
+    height: root.item.kind == SettingKind.heading ? 16px : root.item.kind == SettingKind.note ? max(15px, note.preferred-height) : root.item.kind == SettingKind.text ? (root.item.error != "" ? 44px : 24px) : root.item.kind == SettingKind.combo ? 24px : 22px;
+
+    if root.item.kind == SettingKind.heading: Text {
+        x: 0px;
+        accessible-id: "setting-heading";
+        text: root.item.text;
+        color: Theme.text;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+    }
+
+    note := Text {
+        x: 0px;
+        width: parent.width;
+        visible: root.item.kind == SettingKind.note && root.item.strong == "";
+        accessible-id: "setting-note";
+        text: root.item.kind == SettingKind.note ? root.item.text : "";
+        color: Theme.text2;
+        font-size: Theme.small-font-size;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if root.item.kind == SettingKind.note && root.item.strong != "": HorizontalLayout {
+        alignment: start;
+        accessible-id: "setting-note";
+        accessible-role: text;
+        accessible-label: root.item.text + root.item.strong;
+        Text {
+            text: root.item.text;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.item.strong;
+            color: Theme.text;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.item.kind == SettingKind.radio: HorizontalLayout {
+        alignment: start;
+        spacing: 16px;
+        for label[i] in root.item.options: Radio {
+            label: label;
+            on: root.item.selected == i;
+            enabled: root.item.enabled;
+            picked => {
+                Wire.setting-pick(root.item.row, i);
+            }
+        }
+    }
+
+    if root.item.kind == SettingKind.check: Rectangle {
+        accessible-id: "setting-check";
+        accessible-role: checkbox;
+        accessible-label: root.item.text;
+        accessible-checkable: true;
+        accessible-checked: root.item.checked;
+        accessible-action-default => {
+            Wire.setting-check(root.item.row, !root.item.checked);
+        }
+
+        Rectangle {
+            x: 0px;
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: root.item.checked ? Theme.accent : Theme.line2;
+            background: Theme.input;
+
+            if root.item.checked: Icon {
+                commands: "M3.5 8.5 l3 3 6 -7";
+                size: 14px;
+                ink: Theme.accent;
+            }
+        }
+
+        Text {
+            x: 24px;
+            text: root.item.text;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                Wire.setting-check(root.item.row, !root.item.checked);
+            }
+        }
+    }
+
+    if root.item.kind == SettingKind.text: Rectangle {
+        y: 0px;
+        height: 24px;
+        border-width: 1px;
+        border-radius: 3px;
+        border-color: input.has-focus ? Theme.accent : Theme.line2;
+        background: root.item.enabled ? Theme.input : Theme.side;
+
+        input := TextInput {
+            x: 6px;
+            width: parent.width - 12px;
+            accessible-id: "setting-text";
+            enabled: root.item.enabled;
+            text: root.item.text;
+            color: root.item.enabled ? Theme.text : Theme.text3;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            vertical-alignment: center;
+            single-line: true;
+
+            // The value is taken when the box loses focus, not per keystroke.
+            changed has-focus => {
+                if (self.has-focus) {
+                    Focus.settings-texts += 1;
+                } else {
+                    Focus.settings-texts -= 1;
+                    Wire.setting-text(root.item.row, self.text);
+                }
+            }
+        }
+    }
+
+    if root.item.kind == SettingKind.text && root.item.error != "": Text {
+        x: 0px;
+        y: 28px;
+        height: 15px;
+        accessible-id: "setting-error";
+        text: root.item.error;
+        color: Theme.err;
+        font-size: Theme.small-font-size;
+        vertical-alignment: center;
+    }
+
+    if root.item.kind == SettingKind.combo: Rectangle {
+        x: 0px;
+        width: 220px;
+        border-width: 1px;
+        border-radius: 3px;
+        border-color: root.list-open ? Theme.accent : Theme.line2;
+        background: Theme.input;
+        accessible-id: "setting-combo";
+        accessible-role: combobox;
+        accessible-label: root.item.options[root.item.selected];
+        accessible-value: root.item.options[root.item.selected];
+        accessible-action-default => {
+            root.list-open = !root.list-open;
+        }
+
+        Text {
+            x: 6px;
+            text: root.item.options[root.item.selected];
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        Icon {
+            x: parent.width - 18px;
+            commands: Glyphs.chevron-down;
+            size: 10px;
+        }
+
+        TouchArea {
+            clicked => {
+                root.list-open = !root.list-open;
+            }
+        }
+    }
+
+    if root.item.kind == SettingKind.combo && root.list-open: Rectangle {
+        x: 0px;
+        y: 25px;
+        width: 220px;
+        height: root.item.options.length * 24px + 2px;
+        border-width: 1px;
+        border-radius: 3px;
+        border-color: Theme.line2;
+        background: Theme.input;
+
+        for label[i] in root.item.options: Rectangle {
+            x: 1px;
+            y: 1px + i * 24px;
+            width: parent.width - 2px;
+            height: 24px;
+            background: option-touch.has-hover ? Theme.hover : i == root.item.selected ? Theme.pressed : transparent;
+            accessible-id: "setting-option";
+            accessible-role: list-item;
+            accessible-label: label;
+            accessible-action-default => {
+                root.list-open = false;
+                Wire.setting-pick(root.item.row, i);
+            }
+
+            Text {
+                x: 6px;
+                text: label;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+
+            option-touch := TouchArea {
+                clicked => {
+                    root.list-open = false;
+                    Wire.setting-pick(root.item.row, i);
+                }
+            }
+        }
+    }
+
+    button := TextButton {
+        x: 0px;
+        visible: root.item.kind == SettingKind.button;
+        accessible-id: "setting-button";
+        text: root.item.kind == SettingKind.button ? root.item.text : "";
+        enabled: root.item.enabled;
+        clicked => {
+            Wire.setting-button(root.item.row);
+        }
+    }
+}
+
+// The settings panel over everything below the title bar. A click outside the panel
+// closes it.
+export component SettingsOverlay inherits Rectangle {
+    in property <[SettingLine]> lines;
+    in property <Chrome> chrome;
+
+    background: Theme.dim;
+
+    init => {
+        // A box that held focus when the panel last went away never counted itself out.
+        Focus.settings-texts = 0;
+    }
+
+    TouchArea {
+        clicked => {
+            Wire.close-settings();
+        }
+    }
+
+    panel := Rectangle {
+        width: Theme.settings-width;
+        height: min(root.height - 40px, content.preferred-height);
+        border-width: 1px;
+        border-radius: 6px;
+        border-color: Theme.line2;
+        background: Theme.side;
+        clip: true;
+        accessible-id: "settings";
+        accessible-role: groupbox;
+        accessible-label: root.chrome.settings-title;
+
+        // A click on the panel itself is not a click outside it.
+        TouchArea { }
+
+        content := VerticalLayout {
+            alignment: start;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 14px;
+            spacing: 6px;
+
+            HorizontalLayout {
+                padding-top: 14px;
+                Text {
+                    horizontal-stretch: 1;
+                    accessible-id: "settings-title";
+                    text: root.chrome.settings-title;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+
+                IconButton {
+                    accessible-id: "settings-close";
+                    width: 26px;
+                    height: 24px;
+                    glyph: Glyphs.close;
+                    name: root.chrome.settings-close-name;
+                    clicked => {
+                        Wire.close-settings();
+                    }
+                }
+            }
+
+            for line in root.lines: VerticalLayout {
+                spacing: 6px;
+                // An open list of choices is drawn over the lines below it.
+                z: line.first.kind == SettingKind.combo ? 1 : 0;
+
+                if line.ruled: Rectangle {
+                    height: 13px;
+                    Rectangle {
+                        y: 6px;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: line.trailing ? end : stretch;
+
+                    SettingWidget {
+                        item: line.first;
+                    }
+
+                    if line.second.kind != SettingKind.none: SettingWidget {
+                        item: line.second;
+                    }
+                }
+            }
+        }
+    }
+}

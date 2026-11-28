@@ -30,6 +30,8 @@ export global Theme {
     out property <color> err-bg: dark ? #33201f : #fbe9e7;
     out property <color> update-bg: dark ? #2a2318 : #faf0e1;
     out property <color> close-hover: #c42b1c;
+    // Behind the settings panel, whatever the theme.
+    out property <color> dim: #00000040;
 
     out property <string> font: "Segoe UI Variable Text";
     out property <length> font-size: 12px;
@@ -49,6 +51,14 @@ export global Theme {
     out property <length> nav-height: 28px;
     out property <length> header-height: 24px;
     out property <length> status-height: 22px;
+    out property <length> tree-row-height: 22px;
+    out property <length> tree-indent: 16px;
+    out property <length> band-height: 30px;
+    out property <length> settings-width: 460px;
+    // The grid cell of a splitter; each neighbour comes 3px into it and a 1px line shows.
+    out property <length> splitter: 6px;
+    out property <length> pane-min-width: 320px;
+    out property <length> pane-min-height: 120px;
     // Item area inset: rows start 8px in and 4px below the column headers.
     out property <length> list-inset-x: 8px;
     out property <length> list-inset-y: 4px;

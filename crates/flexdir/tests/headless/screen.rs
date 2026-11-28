@@ -6,12 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flexdir::runtime::{Machine, Now, Runtime};
-use flexdir::ui::Main;
+use flexdir::ui::{Main, PaneData};
 use flexdir_core::command::Vk;
-use flexdir_core::effect::{CancelKey, Effect, IoReply, Job, Reply, Slot};
+use flexdir_core::effect::{CancelKey, Effect, IoReply, Job, Reply, Slot, StoreRead};
 use flexdir_core::item::{Culture, Entry, TimeZone, UtcTicks};
-use flexdir_core::msg::Msg;
-use flexdir_core::testing::file;
+use flexdir_core::msg::{Life, Msg};
+use flexdir_core::settings::Settings;
+use flexdir_core::testing::{file, loc};
 use i_slint_backend_testing::{ElementHandle, ElementRoot, TestingBackend, TestingBackendOptions};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, SharedString};
@@ -44,7 +45,7 @@ pub fn machine(clock: impl Fn() -> Now + 'static) -> Machine {
         double_click_ms: 500,
         drag_threshold: (4.0, 4.0),
         profile_folder: None,
-        state_folder: None,
+        state_folder: Some(loc("C:\\state")),
     }
 }
 
@@ -97,7 +98,7 @@ pub struct Screen {
 pub fn screen_with(clock: impl Fn() -> Now + 'static) -> Screen {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let sink = asked.clone();
-    start(clock, Rc::new(Cell::new(0)), asked, move |e| {
+    start(machine(clock), Rc::new(Cell::new(0)), asked, move |e| {
         sink.borrow_mut().push(e)
     })
 }
@@ -111,18 +112,18 @@ pub fn screen_on(submit: impl Fn(Effect) + 'static) -> Screen {
         mono_ms: started.elapsed().as_millis() as u64,
     };
     let nothing = Rc::new(RefCell::new(Vec::new()));
-    start(clock, Rc::new(Cell::new(0)), nothing, submit)
+    start(machine(clock), Rc::new(Cell::new(0)), nothing, submit)
 }
 
 fn start(
-    clock: impl Fn() -> Now + 'static,
+    machine: Machine,
     ms: Rc<Cell<u64>>,
     asked: Rc<RefCell<Vec<Effect>>>,
     submit: impl Fn(Effect) + 'static,
 ) -> Screen {
     testing_backend();
     let ui = Main::new().expect("the window builds");
-    let rt = flexdir::start(&ui, machine(clock), submit);
+    let rt = flexdir::start(&ui, machine, submit);
     // A zero-sized item area would never ask for cells.
     ui.window().set_size(LogicalSize::new(1000.0, 600.0));
     ui.show().expect("the window shows");
@@ -133,15 +134,22 @@ fn start(
 
 /// The window at 1000x600 with a clock that moves only when the test says so.
 pub fn screen() -> Screen {
+    screen_on_machine(|_| {})
+}
+
+/// The same window on a machine the test changed first.
+pub fn screen_on_machine(change: impl FnOnce(&mut Machine)) -> Screen {
     let ms = Rc::new(Cell::new(1_000_000u64));
     let read = ms.clone();
     let clock = move || Now {
         utc: UtcTicks(639_028_224_000_000_000),
         mono_ms: read.get(),
     };
+    let mut machine = machine(clock);
+    change(&mut machine);
     let asked = Rc::new(RefCell::new(Vec::new()));
     let sink = asked.clone();
-    start(clock, ms, asked, move |e| sink.borrow_mut().push(e))
+    start(machine, ms, asked, move |e| sink.borrow_mut().push(e))
 }
 
 impl Screen {
@@ -172,13 +180,83 @@ impl Screen {
         self.label("status-left")
     }
 
-    pub fn items(&self) -> ElementHandle {
-        self.ui
+    /// The place of the active pane, 0 to 3.
+    pub fn place(&self) -> usize {
+        self.ui.get_active_pane() as usize
+    }
+
+    /// What the screen holds for the pane at a place.
+    pub fn pane_at(&self, place: usize) -> PaneData {
+        match place {
+            0 => self.ui.get_pane0(),
+            1 => self.ui.get_pane1(),
+            2 => self.ui.get_pane2(),
+            _ => self.ui.get_pane3(),
+        }
+    }
+
+    /// What the screen holds for the active pane.
+    pub fn pane(&self) -> PaneData {
+        self.pane_at(self.place())
+    }
+
+    /// The places that show a pane.
+    pub fn shown_places(&self) -> Vec<usize> {
+        (0..4).filter(|&p| self.pane_at(p).shown).collect()
+    }
+
+    /// The elements with `id` inside the pane at a place.
+    pub fn within(&self, place: usize, id: &str) -> Vec<ElementHandle> {
+        let i = place as i32;
+        let ui = &self.ui;
+        let (left, top) = (ui.invoke_pane_x(i), ui.invoke_pane_y(i));
+        let (right, bottom) = (
+            left + ui.invoke_pane_width(i),
+            top + ui.invoke_pane_height(i),
+        );
+        let inside = |e: &ElementHandle| {
+            let (at, size) = (e.absolute_position(), e.size());
+            let (x, y) = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+            x >= left && x < right && y >= top && y < bottom
+        };
+        self.all(id).into_iter().filter(inside).collect()
+    }
+
+    /// The first element with `id` inside the pane at a place.
+    pub fn one_in(&self, place: usize, id: &str) -> ElementHandle {
+        let found = self.within(place, id).into_iter().next();
+        found.unwrap_or_else(|| panic!("no element with accessible-id {id} in pane {place}"))
+    }
+
+    pub fn labels(&self, id: &str) -> Vec<String> {
+        let found = self.all(id).into_iter();
+        found
+            .map(|e| e.accessible_label().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    pub fn labels_in(&self, place: usize, id: &str) -> Vec<String> {
+        let found = self.within(place, id).into_iter();
+        found
+            .map(|e| e.accessible_label().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    /// The scroll view of the item area at a place.
+    pub fn items_at(&self, place: usize) -> ElementHandle {
+        let areas = self
+            .ui
             .root_element()
             .query_descendants()
             .match_id("ItemArea::items")
-            .find_first()
-            .expect("the item area's scroll view")
+            .find_all();
+        let area = areas.into_iter().nth(place);
+        area.expect("the item area's scroll view")
+    }
+
+    /// The scroll view of the active pane's item area.
+    pub fn items(&self) -> ElementHandle {
+        self.items_at(self.place())
     }
 
     /// The cells inside the item area's viewport, in reading order.
@@ -332,11 +410,39 @@ impl Screen {
         LogicalPosition::new(origin.x + x, origin.y + y)
     }
 
-    /// Clicks the empty part of the address row, types `path` and presses Enter.
+    /// Clicks the empty part of the active pane's address row, types `path` and presses
+    /// Enter.
     pub fn submit_address(&self, path: &str) {
-        self.click("address-blank");
+        self.one_in(self.place(), "address-blank")
+            .mock_single_click(PointerEventButton::Left);
+        tick();
         self.type_text(path);
         self.press(&[], Vk::RETURN, Key::Return);
+    }
+
+    /// The first run's activation, answered as a machine with no saved state does: no
+    /// layout, these settings, a light OS theme.
+    pub fn activate(&self, settings: Settings) {
+        self.rt
+            .dispatch(Msg::Life(Life::Activate { args: Vec::new() }));
+        let (global, _) = self.take_job(|j| matches!(j, Job::LoadGlobal));
+        let (stored, _) = self.take_job(|j| matches!(j, Job::LoadSettings));
+        let (theme, _) = self.take_job(|j| matches!(j, Job::SystemTheme));
+        self.reply(global, Reply::End(Ok(())));
+        self.reply(stored, Reply::Settings(StoreRead::Ok(settings)));
+        self.reply(theme, Reply::Bool(false));
+    }
+
+    /// The request whose job `is`, taken out of what the core asked; the rest stays.
+    pub fn take_job(&self, is: impl Fn(&Job) -> bool) -> (CancelKey, Job) {
+        let mut asked = self.asked.borrow_mut();
+        let at = asked
+            .iter()
+            .rposition(|e| matches!(e, Effect::Io(r) if is(&r.job)));
+        match at.map(|at| asked.remove(at)) {
+            Some(Effect::Io(r)) => (r.key, r.job),
+            _ => panic!("the core did not ask for that job"),
+        }
     }
 
     pub fn wheel(&self, notches: u32) {

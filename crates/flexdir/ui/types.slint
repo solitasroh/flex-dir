@@ -1,10 +1,15 @@
 // What the bridge puts into the screen. One struct per small model.
 export struct TabChip {
     title: string,
+    // The tab's full path; empty for a tab that has opened nothing.
+    tooltip: string,
     active: bool,
     pinned: bool,
     closable: bool,
-    // 0 until the core lays the strip out; the screen then uses the mockup's widest tab.
+    // The title editor is drawn instead of the title.
+    editing: bool,
+    // Left edge and width in the strip, as the core laid the tabs out.
+    x: length,
     width: length,
 }
 
@@ -83,10 +88,136 @@ export struct RenameBox {
     select-to: int,
 }
 
+// One of the four pane places of the window. A place no pane takes has `shown` false.
+export struct PaneData {
+    shown: bool,
+    active: bool,
+    // Place on the 3x3 pane grid: columns and rows 0 and 2 hold panes, 1 the splitter.
+    row: int,
+    row-span: int,
+    col: int,
+    col-span: int,
+    tabs: [TabChip],
+    tab-tools: [ToolItem],
+    nav-tools: [ToolItem],
+    crumbs: [Crumb],
+    address-text: string,
+    address-editing: bool,
+    // Counts the core's requests to focus the address box; an open box selects all again.
+    address-focus-requests: int,
+    details: bool,
+    columns: Columns,
+    sort-column: int,
+    sort-descending: bool,
+    cells: [Cell],
+    // The view mode's cell template, by the name the core's view mode table gives it.
+    template: string,
+    content-width: length,
+    content-height: length,
+    empty-text: string,
+    marquee: Frame,
+    rename: RenameBox,
+    rename-focus-requests: int,
+    // A tab is being dragged: the tab of this strip that is, or -1; whether the strip is the
+    // other pane's and so the target as a whole; where the insertion line stands, if any.
+    dragged-tab: int,
+    drop-target: bool,
+    insertion-shown: bool,
+    insertion-x: length,
+}
+
+// One row of the folder tree or of the favorites panel.
+export struct TreeRow {
+    depth: int,
+    label: string,
+    // 0 folder, 1 network place, 2 server, 3 favorite.
+    icon: int,
+    accent: bool,
+    bold: bool,
+    expandable: bool,
+    expanded: bool,
+    selected: bool,
+    // The label editor is drawn instead of the label, filled with `edit-text`.
+    editing: bool,
+    edit-text: string,
+}
+
+export enum SettingKind {
+    none,
+    heading,
+    radio,
+    check,
+    text,
+    combo,
+    button,
+    note,
+}
+
+// One drawn row of the settings panel. `row` is its place in the projected panel, which a
+// change sends back.
+export struct SettingItem {
+    row: int,
+    kind: SettingKind,
+    // Heading, check box label, button label, note, or the text box's text.
+    text: string,
+    // Drawn bold after `text` (the version number).
+    strong: string,
+    options: [string],
+    selected: int,
+    checked: bool,
+    enabled: bool,
+    error: string,
+}
+
+// One line of the settings panel: one row, or two rows that share the line.
+export struct SettingLine {
+    first: SettingItem,
+    second: SettingItem,
+    // A rule is drawn above the line.
+    ruled: bool,
+    // The line's rows keep to the right edge (the panel's closing button).
+    trailing: bool,
+}
+
+// Tooltips and names that come from the core's command table.
+export struct Chrome {
+    pin-tip: string,
+    pin-enabled: bool,
+    tree-tip: string,
+    favorites-tip: string,
+    settings-tip: string,
+    split-name: string,
+    collapse-text: string,
+    collapse-tip: string,
+    close-tab-tip: string,
+    close-tab-name: string,
+    new-tab-tip: string,
+    new-tab-name: string,
+    install-text: string,
+    later-text: string,
+    dismiss-text: string,
+    settings-title: string,
+    settings-close-name: string,
+}
+
+// The update notice: text before the version, the version, text after it.
+export struct UpdateNotice {
+    shown: bool,
+    before: string,
+    version: string,
+    after: string,
+}
+
 // Where keyboard focus is, as the key table's zones.
 export enum FocusZone {
     other,
     list,
     address,
     rename,
+    tab-title,
+    favorite,
+    tree,
+    settings,
+    // A text box of the settings panel.
+    settings-text,
 }

@@ -1,13 +1,14 @@
 import { Theme } from "theme.slint";
-import { Glyphs, Icon, ToolButton, ToolSeparator } from "icons.slint";
-import { Cell, Columns, Crumb, FocusZone, Frame, RenameBox, TabChip, ToolItem } from "types.slint";
+import { Glyphs, Hint, Icon, IconButton, ToolButton, ToolSeparator } from "icons.slint";
+import { Chrome, Columns, Crumb, FocusZone, PaneData, TabChip, ToolItem } from "types.slint";
+import { NameEditor } from "editor.slint";
 import { ItemArea } from "item-area.slint";
+import { Wire } from "wire.slint";
 
 // A run of toolbar items, drawn from the model.
 component Tools inherits HorizontalLayout {
+    in property <int> pane;
     in property <[ToolItem]> items;
-    // The item's place in the projected toolbar, then where its menu would open.
-    callback clicked(int, length, length);
 
     horizontal-stretch: 0;
 
@@ -19,97 +20,189 @@ component Tools inherits HorizontalLayout {
         if !item.separator: ToolButton {
             item: item;
             clicked(x, y) => {
-                root.clicked(item.index, x, y);
+                Wire.tool(root.pane, item.index, x, y);
             }
         }
     }
 }
 
-// Flat tabs, like an editor's; the row's right end carries the tool icons.
-component TabStrip inherits Rectangle {
-    in property <[TabChip]> tabs;
-    in property <[ToolItem]> tools;
-    in property <bool> active;
-    callback tool(int, length, length);
-    // Width the tools may take, when it changes: the row less `+`, the tabs' minimum share
-    // (a pinned tab, two tabs at their narrowest and the gaps) and the tools' own padding.
-    callback toolbar-width(length);
+// One flat tab at the place the core gave it. A pinned tab shows its icon alone.
+component Tab inherits Rectangle {
+    in property <int> pane;
+    in property <int> index;
+    in property <TabChip> chip;
+    in property <bool> pane-active;
+    in property <bool> dragged;
+    in property <Chrome> chrome;
 
+    x: root.chip.x;
+    width: root.chip.width;
+    height: Theme.tab-height;
+    opacity: root.dragged ? 0.4 : 1;
+    background: !root.chip.active ? Theme.tab-inactive : root.pane-active ? Theme.editor : Theme.editor-inactive;
+    accessible-id: "tab";
+    accessible-role: tab;
+    accessible-label: root.chip.title;
+    accessible-item-selected: root.chip.active;
+    accessible-action-default => {
+        Wire.tab-invoke(root.pane, root.index);
+    }
+
+    if root.chip.active && root.pane-active: Rectangle {
+        y: 0px;
+        height: 2px;
+        background: Theme.accent;
+    }
+
+    touch := TouchArea {
+        pointer-event(e) => {
+            hint.dismiss();
+            if (e.kind != PointerEventKind.move) {
+                Wire.tab-pointer(
+                    root.pane, root.index,
+                    e.kind == PointerEventKind.down ? 0 : e.kind == PointerEventKind.up ? 1 : 3,
+                    e.button == PointerEventButton.left ? 1 : e.button == PointerEventButton.right ? 2 : e.button == PointerEventButton.middle ? 3 : 0,
+                    self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                Wire.tab-pointer(root.pane, root.index, 2, 1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        scroll-event(e) => {
+            Wire.tab-wheel(root.pane, e.delta-y);
+            accept
+        }
+    }
+
+    Icon {
+        x: root.chip.pinned ? (root.width - self.width) / 2 : 10px;
+        commands: Glyphs.folder;
+    }
+
+    if !root.chip.pinned && !root.chip.editing: Text {
+        x: 32px;
+        width: max(0px, root.width - 36px - (root.chip.closable ? 16px : 0px));
+        text: root.chip.title;
+        color: root.chip.active || touch.has-hover ? Theme.text : Theme.text2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if !root.chip.pinned && root.chip.editing: NameEditor {
+        x: 30px;
+        width: max(40px, root.width - 34px);
+        id: "tab-title";
+        text: root.chip.title;
+        commit(text) => {
+            Wire.tab-title-commit(root.pane, root.index, text);
+        }
+        lost => {
+            Wire.tab-title-lost(root.pane, root.index);
+        }
+    }
+
+    if root.chip.closable && !root.chip.pinned && !root.chip.editing: IconButton {
+        x: root.width - 20px;
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        accessible-id: "tab-close";
+        glyph: Glyphs.close;
+        icon-size: 8px;
+        ink: Theme.text3;
+        tip: root.chrome.close-tab-tip;
+        name: root.chrome.close-tab-name;
+        clicked => {
+            Wire.tab-close(root.pane, root.index);
+        }
+    }
+
+    hint := Hint {
+        text: root.chip.tooltip;
+        hover: touch.has-hover;
+        at-x: root.absolute-position.x;
+        at-y: root.absolute-position.y + root.height;
+    }
+}
+
+// Flat tabs, like an editor's; the row's right end carries the tool icons. The tools take
+// their width first and the tabs share what is left.
+component TabStrip inherits Rectangle {
+    in property <int> pane;
+    in property <PaneData> data;
+    in property <Chrome> chrome;
+    // Width the tools may take: the row less `+`, the tabs' minimum share (a pinned tab, two
+    // tabs at their narrowest and the gaps) and the tools' own padding.
     out property <length> for-tools: root.width - 28px - 212px - 6px;
+    out property <length> for-tabs: scroller.width;
+    // The tabs' part of the row in window coordinates.
+    out property <length> tabs-x: scroller.absolute-position.x;
+    out property <length> tabs-y: scroller.absolute-position.y;
 
     height: Theme.tab-height;
     // The pane's width is the split's to give, not what the tabs and tools would like.
     min-width: 0px;
     clip: true;
-    background: Theme.tabrow;
+    background: root.data.drop-target ? Theme.sel : Theme.tabrow;
 
     changed for-tools => {
-        root.toolbar-width(root.for-tools);
+        Wire.toolbar-width(root.pane, root.for-tools);
+    }
+    changed for-tabs => {
+        Wire.tab-strip-width(root.pane, root.for-tabs);
     }
 
     HorizontalLayout {
         spacing: 0px;
 
-        HorizontalLayout {
+        scroller := Rectangle {
             horizontal-stretch: 1;
-            spacing: 2px;
-            alignment: start;
+            min-width: 0px;
+            clip: true;
+            accessible-id: "tab-strip";
+            accessible-role: tab-list;
 
-            for chip in root.tabs: Rectangle {
-                width: chip.pinned ? 28px : chip.width > 0px ? chip.width : Theme.tab-width;
-                background: !chip.active ? Theme.tab-inactive : root.active ? Theme.editor : Theme.editor-inactive;
-                accessible-id: "tab";
-                accessible-role: tab;
-                accessible-label: chip.title;
-
-                if chip.active && root.active: Rectangle {
-                    y: 0px;
-                    height: 2px;
-                    background: Theme.accent;
+            TouchArea {
+                double-clicked => {
+                    Wire.new-tab(root.pane);
                 }
-
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 4px;
-                    spacing: 6px;
-
-                    VerticalLayout {
-                        alignment: center;
-                        Icon {
-                            commands: Glyphs.folder;
-                        }
-                    }
-
-                    if !chip.pinned: Text {
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        text: chip.title;
-                        color: chip.active ? Theme.text : Theme.text2;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    if chip.closable && !chip.pinned: VerticalLayout {
-                        alignment: center;
-                        Icon {
-                            commands: Glyphs.close;
-                            size: 8px;
-                            stroke-width: 1.6px;
-                            ink: Theme.text3;
-                        }
-                    }
+                scroll-event(e) => {
+                    Wire.tab-wheel(root.pane, e.delta-y);
+                    accept
                 }
             }
 
-            VerticalLayout {
-                alignment: center;
-                padding-left: 2px;
-                Rectangle {
-                    width: 24px;
-                    height: 24px;
-                    Icon {
-                        commands: Glyphs.plus;
-                        ink: Theme.text3;
-                    }
+            for chip[i] in root.data.tabs: Tab {
+                pane: root.pane;
+                index: i;
+                chip: chip;
+                pane-active: root.data.active;
+                dragged: root.data.dragged-tab == i;
+                chrome: root.chrome;
+            }
+
+            if root.data.insertion-shown: Rectangle {
+                x: root.data.insertion-x - 1px;
+                width: 2px;
+                background: Theme.accent;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            padding-left: 2px;
+            padding-right: 2px;
+            IconButton {
+                accessible-id: "new-tab";
+                width: 24px;
+                height: 24px;
+                glyph: Glyphs.plus;
+                tip: root.chrome.new-tab-tip;
+                name: root.chrome.new-tab-name;
+                clicked => {
+                    Wire.new-tab(root.pane);
                 }
             }
         }
@@ -117,34 +210,27 @@ component TabStrip inherits Rectangle {
         Tools {
             padding-left: 2px;
             padding-right: 4px;
-            items: root.tools;
-            clicked(i, x, y) => {
-                root.tool(i, x, y);
-            }
+            pane: root.pane;
+            items: root.data.tab-tools;
         }
     }
 }
 
 // Breadcrumb cells, or the edit box while the core says the address is being edited.
 component AddressBox inherits Rectangle {
+    in property <int> pane;
     in property <[Crumb]> crumbs;
     in property <string> text;
     in property <bool> editing;
     // Counts the core's requests to focus the box; an open box selects all again.
     in property <int> focus-requests;
-    callback edited(string);
-    callback accepted(string);
-    callback crumb-clicked(int);
-    // A click on the row's empty part.
-    callback blank-clicked();
-    // The edit box lost focus while it was open.
-    callback blurred();
 
     height: 22px;
     border-radius: 3px;
     border-width: 1px;
     border-color: root.editing ? Theme.accent : transparent;
     background: root.editing ? Theme.input : transparent;
+    clip: true;
 
     if !root.editing: HorizontalLayout {
         for crumb[i] in root.crumbs: HorizontalLayout {
@@ -160,7 +246,7 @@ component AddressBox inherits Rectangle {
                 accessible-role: button;
                 accessible-label: crumb.label;
                 accessible-action-default => {
-                    root.crumb-clicked(i);
+                    Wire.crumb-clicked(root.pane, i);
                 }
 
                 HorizontalLayout {
@@ -175,7 +261,7 @@ component AddressBox inherits Rectangle {
 
                 touch := TouchArea {
                     clicked => {
-                        root.crumb-clicked(i);
+                        Wire.crumb-clicked(root.pane, i);
                     }
                 }
             }
@@ -186,12 +272,12 @@ component AddressBox inherits Rectangle {
             accessible-id: "address-blank";
             accessible-role: button;
             accessible-action-default => {
-                root.blank-clicked();
+                Wire.address-blank-clicked(root.pane);
             }
 
             TouchArea {
                 clicked => {
-                    root.blank-clicked();
+                    Wire.address-blank-clicked(root.pane);
                 }
             }
         }
@@ -222,14 +308,14 @@ component AddressBox inherits Rectangle {
             }
             changed has-focus => {
                 if (!self.has-focus) {
-                    root.blurred();
+                    Wire.address-blurred(root.pane);
                 }
             }
             edited => {
-                root.edited(self.text);
+                Wire.address-edited(root.pane, self.text);
             }
             accepted => {
-                root.accepted(self.text);
+                Wire.address-accepted(root.pane, self.text);
             }
         }
     }
@@ -237,17 +323,8 @@ component AddressBox inherits Rectangle {
 
 // The moving buttons and the known-folder menu, then the address, in one thin row.
 component NavRow inherits Rectangle {
-    in property <[ToolItem]> tools;
-    in property <[Crumb]> crumbs;
-    in property <string> address-text;
-    in property <bool> address-editing;
-    in property <int> address-focus-requests;
-    callback tool(int, length, length);
-    callback address-edited(string);
-    callback address-accepted(string);
-    callback address-blank-clicked();
-    callback address-blurred();
-    callback crumb-clicked(int);
+    in property <int> pane;
+    in property <PaneData> data;
 
     height: Theme.nav-height;
     min-width: 0px;
@@ -260,10 +337,8 @@ component NavRow inherits Rectangle {
         spacing: 0px;
 
         Tools {
-            items: root.tools;
-            clicked(i, x, y) => {
-                root.tool(i, x, y);
-            }
+            pane: root.pane;
+            items: root.data.nav-tools;
         }
 
         VerticalLayout {
@@ -271,25 +346,11 @@ component NavRow inherits Rectangle {
             alignment: center;
             padding-left: 4px;
             AddressBox {
-                crumbs: root.crumbs;
-                text: root.address-text;
-                editing: root.address-editing;
-                focus-requests: root.address-focus-requests;
-                edited(text) => {
-                    root.address-edited(text);
-                }
-                accepted(text) => {
-                    root.address-accepted(text);
-                }
-                crumb-clicked(i) => {
-                    root.crumb-clicked(i);
-                }
-                blank-clicked => {
-                    root.address-blank-clicked();
-                }
-                blurred => {
-                    root.address-blurred();
-                }
+                pane: root.pane;
+                crumbs: root.data.crumbs;
+                text: root.data.address-text;
+                editing: root.data.address-editing;
+                focus-requests: root.data.address-focus-requests;
             }
         }
     }
@@ -307,6 +368,8 @@ component HeaderCell inherits Rectangle {
     in property <bool> sorted;
     in property <bool> descending;
     callback clicked();
+    // A right click, where it happened.
+    callback menu(length, length);
 
     background: touch.has-hover ? Theme.hover : transparent;
     accessible-id: "column";
@@ -349,19 +412,80 @@ component HeaderCell inherits Rectangle {
         clicked => {
             root.clicked();
         }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+// The 6px grip over a column's right edge: a drag sets that column's width from where the
+// drag began, a double click fits it to what is on screen.
+component ColumnGrip inherits Rectangle {
+    in property <int> pane;
+    in property <int> column;
+    // The column's width and its right edge in the header.
+    in property <length> column-width;
+    in property <length> edge;
+
+    property <length> start-width;
+    property <length> start-x;
+    // A double click fitted the column: the rest of that press is no drag.
+    property <bool> fitted;
+
+    x: root.edge - 3px;
+    width: 6px;
+    accessible-id: "column-grip";
+    accessible-role: button;
+    accessible-action-default => {
+        Wire.column-autofit(root.pane, root.column);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: col-resize;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.fitted = false;
+                root.start-width = root.column-width;
+                root.start-x = self.absolute-position.x + self.mouse-x;
+            }
+        }
+        moved => {
+            if (self.pressed && !root.fitted) {
+                Wire.column-drag(root.pane, root.column, root.start-width, root.start-x, self.absolute-position.x + self.mouse-x);
+            }
+        }
+        double-clicked => {
+            root.fitted = true;
+            Wire.column-autofit(root.pane, root.column);
+        }
+    }
+
+    if touch.has-hover || touch.pressed: Rectangle {
+        width: 2px;
+        background: Theme.accent;
     }
 }
 
 component ColumnHeader inherits Rectangle {
+    in property <int> pane;
     in property <Columns> columns;
     in property <int> sort-column;
     in property <bool> sort-descending;
-    // 0 name, 1 size, 2 type, 3 modified.
-    callback sort(int);
 
     height: Theme.header-height;
     min-width: 0px;
     clip: true;
+
+    // The header's empty part opens the grouping menu too.
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                Wire.header-menu(root.pane, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
 
     HorizontalLayout {
         padding-left: Theme.list-inset-x;
@@ -373,7 +497,10 @@ component ColumnHeader inherits Rectangle {
             sorted: root.sort-column == 0;
             descending: root.sort-descending;
             clicked => {
-                root.sort(0);
+                Wire.sort(root.pane, 0);
+            }
+            menu(x, y) => {
+                Wire.header-menu(root.pane, x, y);
             }
         }
 
@@ -384,7 +511,10 @@ component ColumnHeader inherits Rectangle {
             sorted: root.sort-column == 1;
             descending: root.sort-descending;
             clicked => {
-                root.sort(1);
+                Wire.sort(root.pane, 1);
+            }
+            menu(x, y) => {
+                Wire.header-menu(root.pane, x, y);
             }
         }
 
@@ -394,7 +524,10 @@ component ColumnHeader inherits Rectangle {
             sorted: root.sort-column == 2;
             descending: root.sort-descending;
             clicked => {
-                root.sort(2);
+                Wire.sort(root.pane, 2);
+            }
+            menu(x, y) => {
+                Wire.header-menu(root.pane, x, y);
             }
         }
 
@@ -404,9 +537,41 @@ component ColumnHeader inherits Rectangle {
             sorted: root.sort-column == 3;
             descending: root.sort-descending;
             clicked => {
-                root.sort(3);
+                Wire.sort(root.pane, 3);
+            }
+            menu(x, y) => {
+                Wire.header-menu(root.pane, x, y);
             }
         }
+    }
+
+    // Over the header buttons, so a grip takes the mouse first.
+    ColumnGrip {
+        pane: root.pane;
+        column: 0;
+        column-width: root.columns.name;
+        edge: Theme.list-inset-x + root.columns.name;
+    }
+
+    ColumnGrip {
+        pane: root.pane;
+        column: 1;
+        column-width: root.columns.size;
+        edge: Theme.list-inset-x + root.columns.name + root.columns.size;
+    }
+
+    ColumnGrip {
+        pane: root.pane;
+        column: 2;
+        column-width: root.columns.kind;
+        edge: Theme.list-inset-x + root.columns.name + root.columns.size + root.columns.kind;
+    }
+
+    ColumnGrip {
+        pane: root.pane;
+        column: 3;
+        column-width: root.columns.modified;
+        edge: Theme.list-inset-x + root.columns.name + root.columns.size + root.columns.kind + root.columns.modified;
     }
 
     Rectangle {
@@ -418,134 +583,81 @@ component ColumnHeader inherits Rectangle {
 
 // One screen cell: tabs and tools, navigation and address, column headers, the item area.
 export component Pane inherits Rectangle {
-    in property <bool> active;
-    in property <[TabChip]> tabs;
-    in property <[ToolItem]> tab-tools;
-    in property <[ToolItem]> nav-tools;
-    in property <[Crumb]> crumbs;
-    in property <string> address-text;
-    in property <bool> address-editing;
-    in property <int> address-focus-requests;
-    in property <bool> details;
-    in property <Columns> columns;
-    in property <int> sort-column;
-    in property <bool> sort-descending;
-    in property <[Cell]> cells;
-    in property <string> template;
-    in property <length> content-width;
-    in property <length> content-height;
-    in property <string> empty-text;
-    in property <Frame> marquee;
-    in property <RenameBox> rename;
-    in property <int> rename-focus-requests;
-    in-out property <length> scroll-x <=> area.scroll-x;
-    in-out property <length> scroll-y <=> area.scroll-y;
+    // The pane's place, 0 to 3.
+    in property <int> pane;
+    in property <PaneData> data;
+    in property <Chrome> chrome;
+    // Whether keyboard focus is somewhere that keeps it (another list, the tree, settings).
+    in property <bool> focus-held;
     // The rename editor and the address box hold focus for as long as the core keeps them
     // open, so the core's own state names the zone.
-    out property <FocusZone> focus-zone: root.rename.open ? FocusZone.rename : root.address-editing ? FocusZone.address : area.has-focus ? FocusZone.list : FocusZone.other;
+    out property <FocusZone> zone: !root.data.shown ? FocusZone.other : root.data.rename.open ? FocusZone.rename : root.data.address-editing ? FocusZone.address : area.has-focus ? FocusZone.list : FocusZone.other;
     out property <length> view-x: area.view-x;
     out property <length> view-y: area.view-y;
     out property <length> view-width: area.view-width;
     out property <length> view-height: area.view-height;
+    out property <length> scroll-x: area.scroll-x;
+    out property <length> scroll-y: area.scroll-y;
     out property <length> tools-width: strip.for-tools;
-    callback tool(int, length, length);
-    callback toolbar-width(length);
-    callback address-edited(string);
-    callback address-accepted(string);
-    callback address-blank-clicked();
-    callback address-blurred();
-    callback crumb-clicked(int);
-    callback sort(int);
-    callback viewport(length, length, length, length);
-    callback pointer(int, int, length, length, bool, bool, bool, bool, bool);
-    callback rename-commit(string);
-    callback rename-lost();
+    out property <length> tabs-width: strip.for-tabs;
+    out property <length> tabs-x: strip.tabs-x;
+    out property <length> tabs-y: strip.tabs-y;
+
+    property <bool> address-editing: root.data.address-editing;
 
     public function focus-list() {
         area.take-focus();
     }
 
-    background: root.active ? Theme.editor : Theme.editor-inactive;
+    public function scroll-to(x: length, y: length) {
+        area.scroll-x = x;
+        area.scroll-y = y;
+    }
 
-    // The box that had focus is gone; the list is where the keyboard goes back to.
+    visible: root.data.shown;
+    background: root.data.active ? Theme.editor : Theme.editor-inactive;
+    clip: true;
+
+    // The box that had focus is gone; unless focus went somewhere on its own, the list is
+    // where the keyboard goes back to.
     changed address-editing => {
-        if (!root.address-editing) {
+        if (!root.address-editing && root.data.active && !root.focus-held) {
             area.take-focus();
         }
     }
 
     VerticalLayout {
         strip := TabStrip {
-            tabs: root.tabs;
-            tools: root.tab-tools;
-            active: root.active;
-            tool(i, x, y) => {
-                root.tool(i, x, y);
-            }
-            toolbar-width(w) => {
-                root.toolbar-width(w);
-            }
+            pane: root.pane;
+            data: root.data;
+            chrome: root.chrome;
         }
 
         NavRow {
-            tools: root.nav-tools;
-            crumbs: root.crumbs;
-            address-text: root.address-text;
-            address-editing: root.address-editing;
-            address-focus-requests: root.address-focus-requests;
-            tool(i, x, y) => {
-                root.tool(i, x, y);
-            }
-            address-edited(text) => {
-                root.address-edited(text);
-            }
-            address-accepted(text) => {
-                root.address-accepted(text);
-            }
-            address-blank-clicked => {
-                root.address-blank-clicked();
-            }
-            address-blurred => {
-                root.address-blurred();
-            }
-            crumb-clicked(i) => {
-                root.crumb-clicked(i);
-            }
+            pane: root.pane;
+            data: root.data;
         }
 
-        if root.details: ColumnHeader {
-            columns: root.columns;
-            sort-column: root.sort-column;
-            sort-descending: root.sort-descending;
-            sort(column) => {
-                root.sort(column);
-            }
+        if root.data.details: ColumnHeader {
+            pane: root.pane;
+            columns: root.data.columns;
+            sort-column: root.data.sort-column;
+            sort-descending: root.data.sort-descending;
         }
 
         area := ItemArea {
             vertical-stretch: 1;
-            cells: root.cells;
-            template: root.template;
-            content-width: root.content-width;
-            content-height: root.content-height;
-            columns: root.columns;
-            empty-text: root.empty-text;
-            active: root.active;
-            marquee: root.marquee;
-            rename: root.rename;
-            rename-focus-requests: root.rename-focus-requests;
-            viewport(x, y, w, h) => {
-                root.viewport(x, y, w, h);
-            }
-            pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus) => {
-                root.pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus);
-            }
-            rename-commit(text) => {
-                root.rename-commit(text);
-            }
-            rename-lost => {
-                root.rename-lost();
-            }
+            pane: root.pane;
+            cells: root.data.cells;
+            template: root.data.template;
+            content-width: root.data.content-width;
+            content-height: root.data.content-height;
+            columns: root.data.columns;
+            empty-text: root.data.empty-text;
+            active: root.data.active;
+            marquee: root.data.marquee;
+            rename: root.data.rename;
+            rename-focus-requests: root.data.rename-focus-requests;
         }
     }
 }

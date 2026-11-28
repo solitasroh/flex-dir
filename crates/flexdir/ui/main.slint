@@ -1,83 +1,245 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Tip } from "icons.slint";
-import { Cell, Columns, Crumb, FocusZone, Frame, RenameBox, TabChip, ToolItem } from "types.slint";
+import {
+    Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem, SettingKind, SettingLine,
+    TabChip, ToolItem, TreeRow, UpdateNotice
+} from "types.slint";
+import { Focus, Wire } from "wire.slint";
 import { TitleBar } from "titlebar.slint";
 import { ActivityBar } from "activity-bar.slint";
 import { SidePanel } from "side-panel.slint";
 import { Pane } from "pane.slint";
+import { CrashBand, UpdateBand } from "notices.slint";
+import { SettingsOverlay } from "settings.slint";
 import { StatusBar } from "statusbar.slint";
 
-export { Theme, Cell, Columns, Crumb, FocusZone, Frame, RenameBox, TabChip, ToolItem }
+export {
+    Theme, Wire, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem, SettingKind,
+    SettingLine, TabChip, ToolItem, TreeRow, UpdateNotice
+}
 
-// The window of mockup d1: title bar, activity bar, side panel, one pane, status bar.
+// The 6px strip between two neighbours that a drag resizes. What shows is a 1px line in
+// its middle; both neighbours come 3px under it.
+component Splitter inherits Rectangle {
+    // A line between columns; otherwise one between rows.
+    in property <bool> upright;
+    // The pointer's place along the drag axis, in window coordinates.
+    callback began(length);
+    callback dragged(length);
+    callback ended();
+
+    accessible-role: button;
+
+    touch := TouchArea {
+        mouse-cursor: root.upright ? col-resize : row-resize;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.began(root.upright ? self.absolute-position.x + self.mouse-x : self.absolute-position.y + self.mouse-y);
+            }
+            if ((e.button == PointerEventButton.left && e.kind == PointerEventKind.up) || e.kind == PointerEventKind.cancel) {
+                root.ended();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.dragged(root.upright ? self.absolute-position.x + self.mouse-x : self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.upright ? 3px : 0px;
+        y: root.upright ? 0px : 3px;
+        width: root.upright ? 1px : root.width;
+        height: root.upright ? root.height : 1px;
+        background: touch.has-hover || touch.pressed ? Theme.accent : Theme.line;
+    }
+}
+
+// The window of mockup d1: title bar, activity bar, side panel, up to four panes, the
+// notice bars, the status bar, and the settings panel over all but the title bar.
 export component Main inherits Window {
+    // The four pane places; a place is shown while a pane takes it.
+    in property <PaneData> pane0;
+    in property <PaneData> pane1;
+    in property <PaneData> pane2;
+    in property <PaneData> pane3;
     in property <int> split: 1;
-    in property <bool> panel-open: true;
-    in property <[TabChip]> tabs;
-    in property <[ToolItem]> tab-tools;
-    in property <[ToolItem]> nav-tools;
-    in property <[Crumb]> crumbs;
-    in property <string> address-text;
-    in property <bool> address-editing;
-    in property <int> address-focus-requests;
-    in property <bool> details: true;
-    in property <Columns> columns;
-    in property <int> sort-column;
-    in property <bool> sort-descending;
-    in property <[Cell]> cells;
-    in property <string> template: "details-row";
-    in property <length> content-width;
-    in property <length> content-height;
-    in property <string> empty-text;
-    in property <Frame> marquee;
-    in property <RenameBox> rename;
-    in property <int> rename-focus-requests;
+    in property <[string]> split-labels;
+    // The active pane's place.
+    in property <int> active-pane;
+    in property <float> col-ratio: 0.5;
+    in property <float> row-ratio: 0.5;
+    in property <bool> window-maximized;
+    in property <Chrome> chrome;
+    // 0 folded, 1 folder tree, 2 favorites.
+    in property <int> side: 1;
+    in property <length> side-width: Theme.side-width;
+    in property <[TreeRow]> tree-rows;
+    in property <int> tree-selected: -1;
+    in property <[TreeRow]> favorite-rows;
+    in property <int> favorite-selected: -1;
+    // Which name editor is open, as the core says: it holds focus for as long as it is.
+    in property <bool> title-editing;
+    in property <bool> label-editing;
     in property <string> status-left;
     in property <bool> status-error;
     in property <string> status-free;
     in property <string> status-view;
     in property <string> status-split;
-    // The item area's scroll offsets as the scroll view holds them: zero or negative.
-    in-out property <length> scroll-x <=> pane.scroll-x;
-    in-out property <length> scroll-y <=> pane.scroll-y;
-    out property <FocusZone> focus-zone: pane.focus-zone;
-    // The item area's viewport in window coordinates.
-    out property <length> view-x: pane.view-x;
-    out property <length> view-y: pane.view-y;
-    out property <length> view-width: pane.view-width;
-    out property <length> view-height: pane.view-height;
-    // Width the tab row has for its tools.
-    out property <length> tools-width: pane.tools-width;
-    // A key press before any element sees it: the zone, the text it made, Ctrl, Alt, Shift.
-    // True when the app took the key.
-    callback key(FocusZone, string, bool, bool, bool) -> bool;
-    // The n-th item of the projected toolbar, and where its menu would open (window
-    // coordinates).
-    callback tool(int, length, length);
-    callback toolbar-width(length);
-    callback address-edited(string);
-    callback address-accepted(string);
-    callback address-blank-clicked();
-    callback address-blurred();
-    callback crumb-clicked(int);
-    // 0 name, 1 size, 2 type, 3 modified.
-    callback sort(int);
-    // Scroll offset (x, y), then the viewport size.
-    callback viewport(length, length, length, length);
-    // See `ItemArea.pointer`.
-    callback pointer(int, int, length, length, bool, bool, bool, bool, bool);
-    callback rename-commit(string);
-    callback rename-lost();
-    callback title-drag();
-    // 0 minimize, 1 maximize or restore, 2 close.
-    callback caption(int);
+    in property <UpdateNotice> update;
+    in property <string> crash-text;
+    in property <bool> settings-open;
+    in property <[SettingLine]> settings-lines;
+    // The bridge puts a text here and reads back how wide it draws.
+    in property <string> ruler-text;
+    out property <length> ruler-width: ruler.preferred-width;
+    out property <FocusZone> focus-zone: root.title-editing ? FocusZone.tab-title : root.label-editing ? FocusZone.favorite : root.settings-open ? (Focus.settings-texts > 0 ? FocusZone.settings-text : FocusZone.settings) : root.focus-pane >= 0 ? root.pane-zone(root.focus-pane) : side-panel.has-focus ? FocusZone.tree : FocusZone.other;
+    // The pane keyboard focus is in, -1 when it is in none.
+    out property <int> focus-pane: p0.zone != FocusZone.other ? 0 : p1.zone != FocusZone.other ? 1 : p2.zone != FocusZone.other ? 2 : p3.zone != FocusZone.other ? 3 : -1;
+    // The side panel in window coordinates, for drops.
+    out property <length> side-x: side-panel.absolute-position.x;
+    out property <length> side-y: side-panel.absolute-position.y;
+    out property <length> side-shown-width: side-panel.width;
+    out property <length> side-height: side-panel.height;
 
-    public function focus-list() {
-        pane.focus-list();
+    public function focus-list(pane: int) {
+        if (pane == 0) {
+            p0.focus-list();
+        } else if (pane == 1) {
+            p1.focus-list();
+        } else if (pane == 2) {
+            p2.focus-list();
+        } else if (pane == 3) {
+            p3.focus-list();
+        }
+    }
+
+    public function focus-tree() {
+        side-panel.take-focus();
+    }
+
+    // The scroll view's own offsets: zero or negative.
+    public function scroll-to(pane: int, x: length, y: length) {
+        if (pane == 0) {
+            p0.scroll-to(x, y);
+        } else if (pane == 1) {
+            p1.scroll-to(x, y);
+        } else if (pane == 2) {
+            p2.scroll-to(x, y);
+        } else if (pane == 3) {
+            p3.scroll-to(x, y);
+        }
+    }
+
+    public pure function scroll-x(pane: int) -> length {
+        pane == 0 ? p0.scroll-x : pane == 1 ? p1.scroll-x : pane == 2 ? p2.scroll-x : p3.scroll-x
+    }
+
+    public pure function scroll-y(pane: int) -> length {
+        pane == 0 ? p0.scroll-y : pane == 1 ? p1.scroll-y : pane == 2 ? p2.scroll-y : p3.scroll-y
+    }
+
+    // The item area's viewport in window coordinates.
+    public pure function view-x(pane: int) -> length {
+        pane == 0 ? p0.view-x : pane == 1 ? p1.view-x : pane == 2 ? p2.view-x : p3.view-x
+    }
+
+    public pure function view-y(pane: int) -> length {
+        pane == 0 ? p0.view-y : pane == 1 ? p1.view-y : pane == 2 ? p2.view-y : p3.view-y
+    }
+
+    public pure function view-width(pane: int) -> length {
+        pane == 0 ? p0.view-width : pane == 1 ? p1.view-width : pane == 2 ? p2.view-width : p3.view-width
+    }
+
+    public pure function view-height(pane: int) -> length {
+        pane == 0 ? p0.view-height : pane == 1 ? p1.view-height : pane == 2 ? p2.view-height : p3.view-height
+    }
+
+    // Width the tab row has for its tools.
+    public pure function tools-width(pane: int) -> length {
+        pane == 0 ? p0.tools-width : pane == 1 ? p1.tools-width : pane == 2 ? p2.tools-width : p3.tools-width
+    }
+
+    // The tabs' part of the tab row: its width and its origin in window coordinates.
+    public pure function tabs-width(pane: int) -> length {
+        pane == 0 ? p0.tabs-width : pane == 1 ? p1.tabs-width : pane == 2 ? p2.tabs-width : p3.tabs-width
+    }
+
+    public pure function tabs-x(pane: int) -> length {
+        pane == 0 ? p0.tabs-x : pane == 1 ? p1.tabs-x : pane == 2 ? p2.tabs-x : p3.tabs-x
+    }
+
+    public pure function tabs-y(pane: int) -> length {
+        pane == 0 ? p0.tabs-y : pane == 1 ? p1.tabs-y : pane == 2 ? p2.tabs-y : p3.tabs-y
+    }
+
+    // A pane's place in window coordinates.
+    public pure function pane-x(pane: int) -> length {
+        pane == 0 ? p0.absolute-position.x : pane == 1 ? p1.absolute-position.x : pane == 2 ? p2.absolute-position.x : p3.absolute-position.x
+    }
+
+    public pure function pane-y(pane: int) -> length {
+        pane == 0 ? p0.absolute-position.y : pane == 1 ? p1.absolute-position.y : pane == 2 ? p2.absolute-position.y : p3.absolute-position.y
+    }
+
+    public pure function pane-width(pane: int) -> length {
+        pane == 0 ? p0.width : pane == 1 ? p1.width : pane == 2 ? p2.width : p3.width
+    }
+
+    public pure function pane-height(pane: int) -> length {
+        pane == 0 ? p0.height : pane == 1 ? p1.height : pane == 2 ? p2.height : p3.height
+    }
+
+    pure function pane-zone(pane: int) -> FocusZone {
+        pane == 0 ? p0.zone : pane == 1 ? p1.zone : pane == 2 ? p2.zone : p3.zone
     }
 
     property <bool> dark: Theme.dark;
+
+    // The splitter between the pane columns: the left column's width while it is dragged.
+    property <bool> col-dragging;
+    property <length> col-drag;
+    property <length> col-grab;
+    property <length> col-room: max(0px, panes.width - Theme.splitter);
+    property <length> col-least: min(Theme.pane-min-width, root.col-room / 2);
+    property <length> left: clamp(root.col-dragging ? root.col-drag : root.col-room * root.col-ratio, root.col-least, root.col-room - root.col-least);
+    // Where the two columns meet, each 3px into the splitter's cell.
+    property <length> cx: root.left + Theme.splitter / 2;
+
+    property <bool> row-dragging;
+    property <length> row-drag;
+    property <length> row-grab;
+    property <length> row-room: max(0px, panes.height - Theme.splitter);
+    property <length> row-least: min(Theme.pane-min-height, root.row-room / 2);
+    property <length> top: clamp(root.row-dragging ? root.row-drag : root.row-room * root.row-ratio, root.row-least, root.row-room - root.row-least);
+    property <length> cy: root.top + Theme.splitter / 2;
+
+    // The side panel's width while its splitter is dragged; it has no least width.
+    property <bool> side-dragging;
+    property <length> side-drag;
+    property <length> side-grab;
+    property <length> side-now: root.side == 0 ? 0px : root.side-dragging ? clamp(root.side-drag, 0px, max(0px, body.width - Theme.activity-width - Theme.splitter)) : root.side-width;
+    // Where the side panel and the panes meet.
+    property <length> bx: root.side == 0 ? 0px : root.side-now + Theme.splitter / 2;
+
+    pure function left-of(d: PaneData) -> length {
+        d.col == 0 ? 0px : root.cx
+    }
+
+    pure function right-of(d: PaneData) -> length {
+        d.col + d.col-span >= 3 ? panes.width : root.cx
+    }
+
+    pure function top-of(d: PaneData) -> length {
+        d.row == 0 ? 0px : root.cy
+    }
+
+    pure function bottom-of(d: PaneData) -> length {
+        d.row + d.row-span >= 3 ? panes.height : root.cy
+    }
 
     title: "flex-dir";
     no-frame: true;
@@ -101,91 +263,169 @@ export component Main inherits Window {
         focus-on-click: false;
 
         capture-key-pressed(e) => {
-            return root.key(root.focus-zone, e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) ? accept : reject;
+            return Wire.key(root.focus-zone, root.focus-pane, e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) ? accept : reject;
         }
 
         VerticalLayout {
             TitleBar {
                 split: root.split;
-                drag => {
-                    root.title-drag();
+                split-labels: root.split-labels;
+                maximized: root.window-maximized;
+                chrome: root.chrome;
+            }
+
+            body := Rectangle {
+                vertical-stretch: 1;
+                min-height: 0px;
+
+                ActivityBar {
+                    x: 0px;
+                    side: root.side;
+                    chrome: root.chrome;
                 }
-                caption(which) => {
-                    root.caption(which);
+
+                side-panel := SidePanel {
+                    x: Theme.activity-width;
+                    width: root.bx;
+                    visible: root.side != 0;
+                    side: root.side;
+                    tree: root.tree-rows;
+                    tree-selected: root.tree-selected;
+                    favorites: root.favorite-rows;
+                    favorites-selected: root.favorite-selected;
+                    chrome: root.chrome;
+                }
+
+                panes := Rectangle {
+                    x: Theme.activity-width + root.bx;
+                    width: max(0px, body.width - self.x);
+                    background: Theme.editor-inactive;
+
+                    p0 := Pane {
+                        pane: 0;
+                        data: root.pane0;
+                        chrome: root.chrome;
+                        focus-held: root.focus-zone != FocusZone.other;
+                        x: root.left-of(root.pane0);
+                        y: root.top-of(root.pane0);
+                        width: root.pane0.shown ? max(0px, root.right-of(root.pane0) - self.x) : 0px;
+                        height: root.pane0.shown ? max(0px, root.bottom-of(root.pane0) - self.y) : 0px;
+                    }
+
+                    p1 := Pane {
+                        pane: 1;
+                        data: root.pane1;
+                        chrome: root.chrome;
+                        focus-held: root.focus-zone != FocusZone.other;
+                        x: root.left-of(root.pane1);
+                        y: root.top-of(root.pane1);
+                        width: root.pane1.shown ? max(0px, root.right-of(root.pane1) - self.x) : 0px;
+                        height: root.pane1.shown ? max(0px, root.bottom-of(root.pane1) - self.y) : 0px;
+                    }
+
+                    p2 := Pane {
+                        pane: 2;
+                        data: root.pane2;
+                        chrome: root.chrome;
+                        focus-held: root.focus-zone != FocusZone.other;
+                        x: root.left-of(root.pane2);
+                        y: root.top-of(root.pane2);
+                        width: root.pane2.shown ? max(0px, root.right-of(root.pane2) - self.x) : 0px;
+                        height: root.pane2.shown ? max(0px, root.bottom-of(root.pane2) - self.y) : 0px;
+                    }
+
+                    p3 := Pane {
+                        pane: 3;
+                        data: root.pane3;
+                        chrome: root.chrome;
+                        focus-held: root.focus-zone != FocusZone.other;
+                        x: root.left-of(root.pane3);
+                        y: root.top-of(root.pane3);
+                        width: root.pane3.shown ? max(0px, root.right-of(root.pane3) - self.x) : 0px;
+                        height: root.pane3.shown ? max(0px, root.bottom-of(root.pane3) - self.y) : 0px;
+                    }
+
+                    // After the panes, so the splitters lie over their edges.
+                    if root.split >= 2: Splitter {
+                        accessible-id: "splitter-columns";
+                        upright: true;
+                        x: root.cx - Theme.splitter / 2;
+                        width: Theme.splitter;
+                        began(at) => {
+                            root.col-drag = root.left;
+                            root.col-grab = at - root.left;
+                            root.col-dragging = true;
+                        }
+                        dragged(at) => {
+                            root.col-drag = at - root.col-grab;
+                        }
+                        ended => {
+                            if (root.col-dragging) {
+                                Wire.splitter-drag-end(0, root.left, root.col-room - root.left);
+                                root.col-dragging = false;
+                            }
+                        }
+                    }
+
+                    // In a 3-way split the line between the rows is the right column's alone.
+                    if root.split >= 3: Splitter {
+                        accessible-id: "splitter-rows";
+                        x: root.split == 3 ? root.cx : 0px;
+                        y: root.cy - Theme.splitter / 2;
+                        width: panes.width - self.x;
+                        height: Theme.splitter;
+                        began(at) => {
+                            root.row-drag = root.top;
+                            root.row-grab = at - root.top;
+                            root.row-dragging = true;
+                        }
+                        dragged(at) => {
+                            root.row-drag = at - root.row-grab;
+                        }
+                        ended => {
+                            if (root.row-dragging) {
+                                Wire.splitter-drag-end(1, root.top, root.row-room - root.top);
+                                root.row-dragging = false;
+                            }
+                        }
+                    }
+                }
+
+                if root.side != 0: Splitter {
+                    accessible-id: "splitter-tree";
+                    upright: true;
+                    x: Theme.activity-width + root.bx - Theme.splitter / 2;
+                    width: Theme.splitter;
+                    began(at) => {
+                        root.side-drag = root.side-now;
+                        root.side-grab = at - root.side-now;
+                        root.side-dragging = true;
+                    }
+                    dragged(at) => {
+                        root.side-drag = at - root.side-grab;
+                    }
+                    ended => {
+                        if (root.side-dragging) {
+                            Wire.tree-width(root.side-now);
+                            root.side-dragging = false;
+                        }
+                    }
                 }
             }
 
-            HorizontalLayout {
-                vertical-stretch: 1;
+            if root.update.shown: UpdateBand {
+                notice: root.update;
+                chrome: root.chrome;
+            }
 
-                ActivityBar {
-                    tree-open: root.panel-open;
-                }
-
-                if root.panel-open: SidePanel { }
-
-                pane := Pane {
-                    horizontal-stretch: 1;
-                    active: true;
-                    tabs: root.tabs;
-                    tab-tools: root.tab-tools;
-                    nav-tools: root.nav-tools;
-                    crumbs: root.crumbs;
-                    address-text: root.address-text;
-                    address-editing: root.address-editing;
-                    address-focus-requests: root.address-focus-requests;
-                    details: root.details;
-                    columns: root.columns;
-                    sort-column: root.sort-column;
-                    sort-descending: root.sort-descending;
-                    cells: root.cells;
-                    template: root.template;
-                    content-width: root.content-width;
-                    content-height: root.content-height;
-                    empty-text: root.empty-text;
-                    marquee: root.marquee;
-                    rename: root.rename;
-                    rename-focus-requests: root.rename-focus-requests;
-                    tool(i, x, y) => {
-                        root.tool(i, x, y);
-                    }
-                    toolbar-width(w) => {
-                        root.toolbar-width(w);
-                    }
-                    address-edited(text) => {
-                        root.address-edited(text);
-                    }
-                    address-accepted(text) => {
-                        root.address-accepted(text);
-                    }
-                    address-blank-clicked => {
-                        root.address-blank-clicked();
-                    }
-                    address-blurred => {
-                        root.address-blurred();
-                    }
-                    crumb-clicked(i) => {
-                        root.crumb-clicked(i);
-                    }
-                    sort(column) => {
-                        root.sort(column);
-                    }
-                    viewport(x, y, w, h) => {
-                        root.viewport(x, y, w, h);
-                    }
-                    pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus) => {
-                        root.pointer(kind, button, x, y, ctrl, shift, alt, left-down, had-focus);
-                    }
-                    rename-commit(text) => {
-                        root.rename-commit(text);
-                    }
-                    rename-lost => {
-                        root.rename-lost();
-                    }
-                }
+            if root.crash-text != "": CrashBand {
+                text: root.crash-text;
+                chrome: root.chrome;
             }
 
             StatusBar {
+                panes: root.split;
+                active-pane: root.active-pane;
                 left: root.status-left;
                 error: root.status-error;
                 free: root.status-free;
@@ -193,6 +433,20 @@ export component Main inherits Window {
                 split: root.status-split;
             }
         }
+
+        if root.settings-open: SettingsOverlay {
+            y: Theme.title-height;
+            height: root.height - Theme.title-height;
+            lines: root.settings-lines;
+            chrome: root.chrome;
+        }
+    }
+
+    ruler := Text {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        text: root.ruler-text;
     }
 
     if Tip.text != "": Rectangle {

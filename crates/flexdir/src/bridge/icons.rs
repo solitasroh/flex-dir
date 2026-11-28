@@ -76,12 +76,12 @@ fn face(action: ButtonAction) -> Option<Face> {
 
 /// The `index`-th item of the projected toolbar as a button. One the mockup has no icon for
 /// is drawn with the core's own.
-pub(super) fn button(index: usize, button: &ButtonView, enabled: bool) -> ui::ToolItem {
+pub(super) fn button(index: usize, button: &ButtonView) -> ui::ToolItem {
     let mut item = ui::ToolItem {
         index: i32::try_from(index).unwrap_or(i32::MAX),
         id: "tool".into(),
         tooltip: button.tooltip.as_str().into(),
-        enabled,
+        enabled: button.enabled,
         checked: button.checked,
         // The mockup marks these two with a chevron; `···` opens a menu without one.
         dropdown: matches!(
