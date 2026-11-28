@@ -11,6 +11,7 @@ pub mod cancel;
 pub mod clipboard;
 mod com;
 pub mod ctxmenu;
+pub mod dragdrop;
 pub mod fileops;
 pub mod files;
 pub mod locale;
