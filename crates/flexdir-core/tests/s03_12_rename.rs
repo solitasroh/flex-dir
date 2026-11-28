@@ -132,6 +132,22 @@ fn s03_12_4_names_that_are_not_sent() {
     }
 }
 
+/// §12.4 거부 규칙: a trailing dot or space, a reserved device name and the length are not
+/// checked here; the shell answers for those.
+#[test]
+fn s03_12_4_names_the_pane_does_not_check() {
+    for text in ["a.", "a ", "CON", "nul.txt", &"x".repeat(300)] {
+        let mut h = renaming_a();
+        let tab = h.active_tab();
+        commit(&mut h, text);
+        let fx = h.take_effects();
+        assert!(
+            matches!(fx.job(tab, Slot::FileOp), Job::FileOp(FileOp::Rename { new_name, .. }) if String::from_utf16_lossy(new_name) == text),
+            "{text:?}"
+        );
+    }
+}
+
 /// §12.4 steps 5-6: the rename goes to the file operation as typed; the list waits for the
 /// watch, and a failure is a status line.
 #[test]
