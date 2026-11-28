@@ -33,9 +33,13 @@ pub(crate) fn array_of(v: &Value) -> Result<Option<&[Value]>, Malformed> {
 }
 
 /// A .NET string cannot come from an escaped unpaired surrogate: STJ fails the read.
+pub(crate) fn is_dotnet_string(s: &[u16]) -> bool {
+    char::decode_utf16(s.iter().copied()).all(|c| c.is_ok())
+}
+
 pub(crate) fn text_of(v: &Value) -> Result<Option<&[u16]>, Malformed> {
     match v {
-        Value::String(s) if char::decode_utf16(s.iter().copied()).all(|c| c.is_ok()) => Ok(Some(s)),
+        Value::String(s) if is_dotnet_string(s) => Ok(Some(s)),
         Value::Null => Ok(None),
         _ => Err(Malformed),
     }
@@ -44,6 +48,34 @@ pub(crate) fn text_of(v: &Value) -> Result<Option<&[u16]>, Malformed> {
 pub(crate) fn bool_of(v: &Value) -> Result<Option<bool>, Malformed> {
     match v {
         Value::Bool(b) => Ok(Some(*b)),
+        Value::Null => Ok(None),
+        _ => Err(Malformed),
+    }
+}
+
+/// STJ `GetDouble`: out-of-range text reads as infinity, not an error.
+pub(crate) fn f64_of(v: &Value) -> Result<Option<f64>, Malformed> {
+    match v {
+        Value::Number(n) => Ok(Some(n.as_f64())),
+        Value::Null => Ok(None),
+        _ => Err(Malformed),
+    }
+}
+
+pub(crate) fn i32_of(v: &Value) -> Result<Option<i32>, Malformed> {
+    match v {
+        Value::Number(n) => n.as_i32().map(Some).ok_or(Malformed),
+        Value::Null => Ok(None),
+        _ => Err(Malformed),
+    }
+}
+
+/// `JsonStringEnumConverter` (view-state): a name as `Enum.TryParse` reads it, or a JSON
+/// integer; anything else (an unknown name, `""`) fails the whole file.
+pub(crate) fn enum_of(v: &Value, names: &[&str]) -> Result<Option<i32>, Malformed> {
+    match v {
+        Value::String(s) => parse_enum(s, names).map(Some).ok_or(Malformed),
+        Value::Number(n) => n.as_i32().map(Some).ok_or(Malformed),
         Value::Null => Ok(None),
         _ => Err(Malformed),
     }
