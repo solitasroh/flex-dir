@@ -1,7 +1,9 @@
 //! Spec 01 §15: terminal presets and `{path}` substitution. §15.3 (`CanRunAt`) belongs to
 //! `location::Caps::can_run_tools` and is tested with location.
 use flexdir_core::location::Location;
-use flexdir_core::settings::{format_args, preset, TerminalPreset, PRESETS};
+use flexdir_core::settings::{
+    format_args, preset, terminal_command, TerminalChoice, TerminalPreset, PRESETS,
+};
 
 fn at(path: &str) -> Location {
     let units: Vec<u16> = path.encode_utf16().collect();
@@ -72,4 +74,29 @@ fn s01_15_2_format_args_keeps_utf16() {
         format_args(Some("{path}"), &folder).units(),
         units.as_slice()
     );
+}
+
+/// §15.1 what gets launched (choice, exe, argument template), `ExternalToolCommandTests.Resolve_*`.
+#[test]
+fn s01_15_1_terminal_command() {
+    for &(p, exe, args, _) in &TABLE[..5] {
+        assert_eq!(
+            terminal_command(&TerminalChoice::Preset(p)),
+            (exe, args),
+            "{p:?}"
+        );
+    }
+    let custom = TerminalChoice::Custom {
+        exe: Some("wezterm-gui.exe".to_string()),
+        args: Some("start --cwd \"{path}\"".to_string()),
+    };
+    assert_eq!(
+        terminal_command(&custom),
+        ("wezterm-gui.exe", "start --cwd \"{path}\"")
+    );
+    let empty = TerminalChoice::Custom {
+        exe: None,
+        args: None,
+    };
+    assert_eq!(terminal_command(&empty), ("", ""), "half-filled custom");
 }

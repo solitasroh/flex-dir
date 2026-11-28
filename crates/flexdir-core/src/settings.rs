@@ -254,6 +254,18 @@ pub const PRESETS: &[PresetSpec] = &[
     PresetSpec { preset: TerminalPreset::Custom, json: "Custom", exe: "", args: "", label: "사용자 지정" },
 ];
 
+/// (executable file name, argument template) to launch; a half-filled custom gives empty
+/// strings and a disabled button, never an error (spec 01 §15.1).
+pub fn terminal_command(choice: &TerminalChoice) -> (&str, &str) {
+    match choice {
+        TerminalChoice::Preset(p) => (preset(*p).exe, preset(*p).args),
+        TerminalChoice::Custom { exe, args } => (
+            exe.as_deref().unwrap_or_default(),
+            args.as_deref().unwrap_or_default(),
+        ),
+    }
+}
+
 pub fn preset(p: TerminalPreset) -> &'static PresetSpec {
     PRESETS
         .iter()

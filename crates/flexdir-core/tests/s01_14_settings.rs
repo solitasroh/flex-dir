@@ -126,13 +126,17 @@ fn s01_14_2_terminal_choice() {
         },
         "half-filled custom stays as is"
     );
-    assert_eq!(
-        terminal_choice(&with(
-            TerminalPreset::PowerShell7,
-            Some("old.exe"),
-            Some("--old")
-        )),
-        TerminalChoice::Preset(TerminalPreset::PowerShell7),
-        "old custom fields do not leak into a preset"
-    );
+    for p in [
+        TerminalPreset::WindowsTerminal,
+        TerminalPreset::PowerShell7,
+        TerminalPreset::WindowsPowerShell,
+        TerminalPreset::CommandPrompt,
+        TerminalPreset::GitBash,
+    ] {
+        assert_eq!(
+            terminal_choice(&with(p, Some("old.exe"), Some("--old"))),
+            TerminalChoice::Preset(p),
+            "old custom fields do not leak into {p:?}"
+        );
+    }
 }
