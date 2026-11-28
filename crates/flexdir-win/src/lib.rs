@@ -11,6 +11,7 @@ pub mod files;
 pub mod source;
 pub mod sta;
 pub mod stat;
+pub mod storage;
 pub mod watch;
 
 pub use cancel::Cancel;
