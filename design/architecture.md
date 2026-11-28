@@ -710,7 +710,7 @@ C# 의 포트 20여 개와 fake·계약 테스트가 하던 일을 "내보낸 Jo
 |---|---|
 | 코어 소유 가상화가 10만 항목에서 `ListView` 와 구분되지 않게 매끄럽다(자세히·큰 아이콘·타일) | `ScrollView` 의 `content-height` 를 Rust 가 주고 `changed content-y` / `changed visible-width` / `changed visible-height` 에서 Rust 콜백을 부른다. `content-y` 는 0 이하다(위 끝 = `-content-y`). `viewport-*` 는 1.19 에서 deprecated 라 쓰지 않는다. 칸은 고정 개수의 `VecModel` 을 고리로 돌려 바뀐 칸만 `set_row_data` 한다 |
 | 창 수준에서 키를 먼저 받을 수 있다 | 바깥 `FocusScope` 의 `capture-key-pressed`. 주소칸에 포커스가 있어도 `Ctrl+L`·`Ctrl+W`·`F6`·`Tab` 이 온다 |
-| 텍스트 상자가 편집 키를 스스로 먹는다 | `Delete`·`Backspace`·`Ctrl+A/C/V/X`·방향키·`Home/End` 는 바깥 `key-pressed` 로 올라오지 않는다. `Zone::RenameEditor`·`Zone::Address` 의 삼킴 행은 텍스트 상자가 먹지 않는 키에만 둔다 |
+| 텍스트 상자가 편집 키를 스스로 먹는다 | `Delete`·`Backspace`·`Ctrl+A/C/V/X`·방향키·`Home/End` 는 바깥 `key-pressed` 로 올라오지 않는다. bridge 는 텍스트 상자가 먹지 않은 키만 `command::handles`/`Input::Key` 로 넘긴다. 이름 편집기 행은 명세 표의 삼킴 목록 전부를 그대로 담고, 그중 텍스트 상자가 먹는 키의 행은 실제로는 불리지 않는다 |
 | 한글 조합 중 `Enter` 한 번이 글자 확정과 `accepted` 를 함께 낸다 | 이름 편집 확정에 별도 처리가 필요 없다 |
 | 목록에 포커스가 있을 때 한글 글자가 키 이벤트로 온다 | 타이핑 검색이 한글을 받는다 |
 | 키 이벤트에는 만들어진 글자와 수정키만 있고 물리 키가 없다. `Ctrl+Shift+1` 은 `!`(U+0021)로 온다 | `KEYMAP` 의 숫자 조합(`Ctrl+Shift+1~4`)을 Slint 글자로 맞추면 자판 배열에 묶인다. bridge 가 창 서브클래스에서 `WM_KEYDOWN`/`WM_SYSKEYDOWN` 의 가상 키 코드를 받아 두고, `Chord` 는 그 가상 키 + 수정키로 만든다. Slint 의 글자는 타이핑 검색에만 쓴다 |
