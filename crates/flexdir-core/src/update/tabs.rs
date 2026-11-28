@@ -91,7 +91,13 @@ fn hold_until_released(app: &mut App, busy: (Scope, Command), released: Option<C
             busy: Some(busy),
             then: FollowUp::Silent,
         };
-        app.inflight.insert(watch, pending);
+        // Two commands can come to wait on one watch (a tab closed, then the tab that took
+        // its place sent away before the watch ended); the earlier one is let go here.
+        if let Some(earlier) = app.inflight.insert(watch, pending).and_then(|p| p.busy) {
+            if earlier != busy {
+                app.busy.remove(&earlier);
+            }
+        }
     }
 }
 
