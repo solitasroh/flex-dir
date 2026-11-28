@@ -134,13 +134,22 @@ pub enum Job {
         args: String,
         cwd: Location,
     },
+    /// `Created(location)` for a new folder, with the name it really got; `End(Ok)` for the
+    /// rest; `End(Err)` when it could not run. Cancelled by the user in the shell's own dialog
+    /// is `End(Ok)`: the watch shows what happened.
     FileOp(FileOp),
+    /// `End(Ok)` or `End(Err)`.
     ClipboardSet {
         paths: Vec<Location>,
         cut: bool,
     },
+    /// `Paste { paths, cut }`, with no paths for a clipboard without files; `End(Err)` when
+    /// the clipboard could not be opened.
     ClipboardGet,
+    /// `End(Ok)` once the program started, `End(Err)` when it did not.
     Activate(Location),
+    /// `MenuChoice(Some(i))` when the app's own row `i` was picked, `MenuChoice(None)` for a
+    /// shell row or a dismissed menu; `End(Err)` when the menu could not be built.
     ShellMenu {
         folder: Location,
         names: Vec<WStr>,
