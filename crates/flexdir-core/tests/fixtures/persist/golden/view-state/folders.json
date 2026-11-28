@@ -1,0 +1,60 @@
+{
+  "global": null,
+  "folders": {
+    "\\\\?\\C:\\TEMP\\DOCS": {
+      "mode": "List",
+      "sort": [
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": null,
+      "collapsed": null
+    },
+    "\\\\?\\C:\\TEMP\\PHOTOS": {
+      "mode": "LargeIcons",
+      "sort": [
+        {
+          "key": "Modified",
+          "descending": true
+        },
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": "Modified",
+      "collapsed": [
+        "\uC5B4\uC81C",
+        "\uC624\uB298"
+      ]
+    },
+    "\\\\?\\UNC\\SERVER\\SHARE\\DIR": {
+      "mode": "List",
+      "sort": [
+        {
+          "key": "Type",
+          "descending": false
+        }
+      ],
+      "groupBy": "Name",
+      "collapsed": [
+        "A",
+        "\u3131",
+        "\uD83D\uDE00"
+      ]
+    },
+    "\\\\?\\C:\\\uC0AC\uC9C4\\\uC5EC\uB984": {
+      "mode": "Details",
+      "sort": [
+        {
+          "key": "Name",
+          "descending": true
+        }
+      ],
+      "groupBy": null,
+      "collapsed": null
+    }
+  }
+}

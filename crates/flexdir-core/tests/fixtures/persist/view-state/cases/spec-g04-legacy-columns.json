@@ -1,0 +1,1 @@
+{"global": { "splitterRatio": 0.4, "leftTabs": {"tabs": [{"folder": "C:\\Left"}]}, "rightTabs": {"tabs": [{"folder": "D:\\Right"}]}, "leftColumns": {"name": 400, "size": 70, "type": 200, "modified": 180}, "rightColumns": {"name": 200, "size": 60, "type": 90, "modified": 100} }, "folders": {"\\\\?\\C:\\PROBE": {"mode": "List", "sort": [{"key": "Name"}]}}}

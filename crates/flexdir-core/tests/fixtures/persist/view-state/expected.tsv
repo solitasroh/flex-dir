@@ -1,0 +1,396 @@
+doc-array.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+doc-bom-utf16le.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+doc-bom-utf16le.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+doc-bom-utf16le.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+doc-bom-utf8.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+doc-bom-utf8.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+doc-bom-utf8.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+doc-comment.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+doc-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+doc-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+doc-trailing-comma.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-blank.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-blank.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Name collapsed=[""," "]
+f-collapsed-blank.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-collapsed-element-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-element-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Name collapsed=[null,"a"]
+f-collapsed-element-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-collapsed-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-empty.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Name collapsed=[]
+f-collapsed-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-collapsed-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Name collapsed=[]
+f-collapsed-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-collapsed-number.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-number.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-collapsed-number.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-collapsed-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-string.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-collapsed-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-collapsed-unsorted.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-collapsed-unsorted.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Name collapsed=["B","a","b","\uD83D\uDE00","\uFF5E"]
+f-collapsed-unsorted.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-folders-array.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-folders-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-bogus.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-bogus.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-group-bogus.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-group-bool.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-bool.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-group-bool.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-group-int-99.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-int-99.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=7 collapsed=[]
+f-group-int-99.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-group-int.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-int.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Modified collapsed=[]
+f-group-int.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-group-lower.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-lower.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=Type collapsed=[]
+f-group-lower.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-group-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-group-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=null collapsed=[]
+f-group-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-key-display-form.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-key-display-form.json	folder	"C:\u005CDISPLAY"	null
+f-key-dup.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-key-dup.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=List sort=Name:asc group=null collapsed=[]
+f-key-lone.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-key-lowercase.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-key-lowercase.json	folder	"\u005C\u005C?\u005Cc:\u005Clower"	null
+f-key-unicode.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-key-unicode.json	folder	"\u005C\u005C?\u005CC:\u005C\uC0AC\uC9C4"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-key-unicode.json	folder	"\u005C\u005C?\u005CC:\u005C\u01C5"	null
+f-many-mixed-bad-one.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-many-mixed-bad-one.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-many-mixed-bad-one.json	folder	"\u005C\u005C?\u005CC:\u005CBAD"	null
+f-mode-bogus.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-bogus.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-bogus.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-bool.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-bool.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-bool.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-comma.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-comma.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=LargeIcons sort=Name:asc group=null collapsed=[]
+f-mode-comma.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-empty.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-float-int.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-float-int.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-float-int.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-float.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-float.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-float.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-int-99.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-int-99.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=99 sort=Name:asc group=null collapsed=[]
+f-mode-int-99.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-int-negative.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-int-negative.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=-1 sort=Name:asc group=null collapsed=[]
+f-mode-int-negative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-int-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-int-string.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-mode-int-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-int.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-int.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-mode-int.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-lower.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-lower.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-mode-lower.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-missing.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-missing.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=null collapsed=[]
+f-mode-missing.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-overflow.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-overflow.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-mode-overflow.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-mode-pad.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-pad.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-mode-pad.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-plus.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-plus.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-plus.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-string-99.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-string-99.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=99 sort=Name:asc group=null collapsed=[]
+f-mode-string-99.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-mode-upper.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-mode-upper.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-mode-upper.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-record-array.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-record-array.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-record-array.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-record-case.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-record-case.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Details sort=Name:asc group=null collapsed=[]
+f-record-case.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-record-dup-mode.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-record-dup-mode.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=List sort=Name:asc group=null collapsed=[]
+f-record-dup-mode.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-record-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-record-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	THROW NullReferenceException
+f-record-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-record-unknown.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-record-unknown.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-record-unknown.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-desc-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-desc-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-desc-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-sort-desc-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-desc-string.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-desc-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-sort-element-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-element-empty.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+f-sort-element-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-element-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-element-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	THROW NullReferenceException
+f-sort-element-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-key-99.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-key-99.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=99:asc group=null collapsed=[]
+f-sort-key-99.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-key-bogus.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-key-bogus.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-key-bogus.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-sort-key-int.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-key-int.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Modified:asc group=null collapsed=[]
+f-sort-key-int.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-key-lower.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-key-lower.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Size:desc group=null collapsed=[]
+f-sort-key-lower.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-key-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-key-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-key-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-sort-missing.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-missing.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-missing.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-multi.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-multi.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Type:asc,Name:desc,Type:asc group=null collapsed=[]
+f-sort-multi.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-null.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+f-sort-object.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-sort-object.json	folder	"\u005C\u005C?\u005CC:\u005CK"	null
+f-sort-object.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+f-unknown-top.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+f-unknown-top.json	folder	"\u005C\u005C?\u005CC:\u005CK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+g-array.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-array.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-case.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-case.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-exp.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-exp.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-count-five.json	global	ratio=0.5 window=none panes=none count=4 row=0.5 tree=true width=220
+g-count-five.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-float.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-float.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-count-fraction.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-fraction.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-count-int-max.json	global	ratio=0.5 window=none panes=none count=4 row=0.5 tree=true width=220
+g-count-int-max.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-int-min.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-int-min.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-neg-zero.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-neg-zero.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-negative.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-negative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-count-overflow.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-overflow.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-count-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-count-underflow.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-underflow.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-count-zero.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-count-zero.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-dup-member-bad-first.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-dup-member-bad-first.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-dup-member.json	global	ratio=0.3 window=none panes=none count=1 row=0.5 tree=true width=220
+g-dup-member.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-legacy-columns-only.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-legacy-columns-only.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-legacy-count.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Ca"/false/null active=0 cols=320,90,120,140] count=3 row=0.5 tree=true width=220
+g-legacy-count.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-legacy-folder-number.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-legacy-folder-number.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-legacy-ignored-with-panes.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-legacy-ignored-with-panes.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-legacy-left-bad-right-ok.json	global	ratio=0.5 window=none panes=[tabs="D:\u005Cd"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+g-legacy-left-bad-right-ok.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-legacy-right-only.json	global	ratio=0.5 window=none panes=[tabs="D:\u005Cr"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+g-legacy-right-only.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-legacy-tabs-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-legacy-tabs-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-legacy-tabs-null-folder.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cf"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+g-legacy-tabs-null-folder.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-missing.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-missing.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-active-1.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null,"D:\u005Cd"/false/null,"E:\u005Ce"/false/null active=1 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-active-1.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-active-float.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-active-float.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-panes-active-follows-tab.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null,"D:\u005Cd"/false/null active=1 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-active-follows-tab.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-active-negative.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null,"D:\u005Cd"/false/null,"E:\u005Ce"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-active-negative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-active-null.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null,"D:\u005Cd"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-active-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-active-on-dropped.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null,"D:\u005Cd"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-active-on-dropped.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-active-out-of-range.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null,"D:\u005Cd"/false/null,"E:\u005Ce"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-active-out-of-range.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-columns-default.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-columns-default.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-columns-empty.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=0,0,0,0] count=1 row=0.5 tree=true width=220
+g-panes-columns-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-columns-member-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-columns-member-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-panes-columns-partial.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=400,0,0,0] count=1 row=0.5 tree=true width=220
+g-panes-columns-partial.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-columns.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=1,2.5,-3,1000] count=1 row=0.5 tree=true width=220
+g-panes-columns.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-count-from-panes.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140;tabs="D:\u005Cd"/false/null active=0 cols=320,90,120,140;tabs="E:\u005Ce"/false/null active=0 cols=320,90,120,140] count=3 row=0.5 tree=true width=220
+g-panes-count-from-panes.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-element-empty.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-element-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-element-null.json	global	THROW NullReferenceException
+g-panes-element-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-empty-count.json	global	ratio=0.5 window=none panes=none count=3 row=0.5 tree=true width=220
+g-panes-empty-count.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-folder-null.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-folder-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-folder-number.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-folder-number.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-panes-folder-relative.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-folder-relative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-pinned-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-pinned-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-panes-pinned.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/true/null,"D:\u005Cd"/false/null,"E:\u005Ce"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-pinned.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-panes-tab-empty.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-tab-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-tab-null.json	global	THROW NullReferenceException
+g-panes-tab-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-tabs-null.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-tabs-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-tabs-tabs-empty.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-tabs-tabs-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-tabs-tabs-null.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-tabs-tabs-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-panes-title-number.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-panes-title-number.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-panes-title.json	global	ratio=0.5 window=none panes=[tabs="C:\u005Cc"/false/"\uC77C\uAC10","D:\u005Cd"/false/"","E:\u005Ce"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+g-panes-title.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-half.json	global	ratio=0.5 window=none panes=none count=1 row=0.25 tree=true width=300
+g-row-half.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=300
+g-row-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-one.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-row-one.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-row-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-row-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-row-zero.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-row-zero.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-almost-one.json	global	ratio=0.9999999999999999 window=none panes=none count=1 row=0.5 tree=true width=300
+g-splitter-almost-one.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-bool.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-bool.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-splitter-huge.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-huge.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-int.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-int.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-neg-zero.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-neg-zero.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-splitter-one.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-one.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-splitter-tiny.json	global	ratio=1E-300 window=none panes=none count=1 row=0.5 tree=true width=300
+g-splitter-tiny.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-splitter-zero.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-splitter-zero.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-visible-false.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=false width=220
+g-tree-visible-false.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-visible-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-tree-visible-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-visible-number.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-tree-visible-number.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-tree-visible-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-tree-visible-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-tree-width-fraction.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=123.456
+g-tree-width-fraction.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-width-huge.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=1E+308
+g-tree-width-huge.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-width-negative.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=-3
+g-tree-width-negative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-width-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-tree-width-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-tree-width-string.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-tree-width-string.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-unknown.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-unknown.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-array.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-window-array.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-window-case.json	global	ratio=0.5 window=0,0,0,0,false panes=none count=1 row=0.5 tree=true width=220
+g-window-case.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-empty.json	global	ratio=0.5 window=0,0,0,0,false panes=none count=1 row=0.5 tree=true width=220
+g-window-empty.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-full.json	global	ratio=0.5 window=-1920.5,0,1000,600,false panes=none count=1 row=0.5 tree=true width=220
+g-window-full.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-max-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-window-max-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-window-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-window-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-partial.json	global	ratio=0.5 window=10,0,0,0,true panes=none count=1 row=0.5 tree=true width=220
+g-window-partial.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-string-x.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-window-string-x.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+g-window-unknown.json	global	ratio=0.5 window=1,0,0,0,false panes=none count=1 row=0.5 tree=true width=220
+g-window-unknown.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+g-window-x-null.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+g-window-x-null.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	null
+spec-f01-empty-sort.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+spec-f01-empty-sort.json	folder	"\u005C\u005C?\u005CC:\u005CTEMP\u005CDOCS"	null
+spec-f01-empty-sort.json	folder	"\u005C\u005C?\u005CC:\u005CTEMP\u005COK"	mode=Tiles sort=Name:asc group=null collapsed=[]
+spec-f02-before-grouping.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+spec-f02-before-grouping.json	folder	"\u005C\u005C?\u005CC:\u005CTEMP\u005CDOCS"	mode=Tiles sort=Size:desc group=null collapsed=[]
+spec-g01-left-folder.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CTemp"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+spec-g01-left-folder.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g02-left-right-folder.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CTemp"/false/null active=0 cols=320,90,120,140;tabs="D:\u005C"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+spec-g02-left-right-folder.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g03-left-right-tabs.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CLeft"/false/null active=0 cols=320,90,120,140;tabs="D:\u005CRight"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+spec-g03-left-right-tabs.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g04-legacy-columns.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CLeft"/false/null active=0 cols=400,70,200,180;tabs="D:\u005CRight"/false/null active=0 cols=200,60,90,100] count=2 row=0.5 tree=true width=220
+spec-g04-legacy-columns.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g05-ratio-only.json	global	ratio=0.4 window=none panes=none count=1 row=0.5 tree=true width=220
+spec-g05-ratio-only.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g06-folded.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CShown"/false/null active=0 cols=320,90,120,140;tabs="C:\u005CFolded"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+spec-g06-folded.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g07-count-9.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CKept"/false/null active=0 cols=320,90,120,140] count=4 row=0.5 tree=true width=220
+spec-g07-count-9.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g08-row-negative.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+spec-g08-row-negative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g09-splitter-negative.json	global	ratio=0.5 window=none panes=none count=1 row=0.5 tree=true width=220
+spec-g09-splitter-negative.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g10-tabs-beat-folder.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CNew"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+spec-g10-tabs-beat-folder.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g11-panes-beat-legacy.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CNew"/false/null active=0 cols=320,90,120,140] count=1 row=0.5 tree=true width=220
+spec-g11-panes-beat-legacy.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g12-bad-tab-active.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CGood"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+spec-g12-bad-tab-active.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g13-bad-pane.json	global	ratio=0.4 window=none panes=[tabs="C:\u005CGood"/false/null active=0 cols=320,90,120,140] count=2 row=0.5 tree=true width=220
+spec-g13-bad-pane.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]
+spec-g14-only-bad-tab.json	global	ratio=0.4 window=none panes=none count=1 row=0.5 tree=true width=220
+spec-g14-only-bad-tab.json	folder	"\u005C\u005C?\u005CC:\u005CPROBE"	mode=List sort=Name:asc group=null collapsed=[]

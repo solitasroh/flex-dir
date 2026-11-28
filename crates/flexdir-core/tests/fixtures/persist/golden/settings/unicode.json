@@ -1,0 +1,9 @@
+{
+  "startMode": "Fixed",
+  "startFolder": "D:\\\uC0AC\uC9C4\\2026 \uC5EC\uB984",
+  "showHiddenItems": false,
+  "theme": "System",
+  "terminalPreset": "Custom",
+  "terminalExecutable": "C:\\\uB3C4\uAD6C\\\uD130\uBBF8\uB110.exe",
+  "terminalArguments": "--title \u0027\uC791\uC5C5\u0027 \u003C\u0026\u003E\u002B\u0060\t {path} \uD83D\uDE00 \u00E9"
+}

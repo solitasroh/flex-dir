@@ -1,0 +1,90 @@
+{
+  "global": {
+    "splitterRatio": 0.6,
+    "window": {
+      "x": 0,
+      "y": 0,
+      "width": 800,
+      "height": 600,
+      "maximized": false
+    },
+    "leftFolder": null,
+    "rightFolder": null,
+    "treeVisible": true,
+    "treeWidth": 220,
+    "leftColumns": null,
+    "rightColumns": null,
+    "leftTabs": null,
+    "rightTabs": null,
+    "panes": [
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "C:\\x",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 0
+        },
+        "columns": null
+      }
+    ],
+    "paneCount": 1,
+    "rowRatio": 0.5
+  },
+  "folders": {
+    "\\\\?\\C:\\M1": {
+      "mode": "Details",
+      "sort": [
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": null,
+      "collapsed": null
+    },
+    "\\\\?\\C:\\M2": {
+      "mode": "List",
+      "sort": [
+        {
+          "key": "Type",
+          "descending": false
+        }
+      ],
+      "groupBy": "Size",
+      "collapsed": null
+    },
+    "\\\\?\\C:\\M3": {
+      "mode": "Tiles",
+      "sort": [
+        {
+          "key": "Size",
+          "descending": false
+        }
+      ],
+      "groupBy": "Type",
+      "collapsed": [
+        "",
+        "TXT"
+      ]
+    },
+    "\\\\?\\C:\\M4": {
+      "mode": "LargeIcons",
+      "sort": [
+        {
+          "key": "Modified",
+          "descending": true
+        },
+        {
+          "key": "Size",
+          "descending": false
+        }
+      ],
+      "groupBy": null,
+      "collapsed": null
+    }
+  }
+}

@@ -1,0 +1,20 @@
+default	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null
+custom	startMode=Fixed startFolder="C:\u005Cwork" hidden=true theme=Dark preset=Custom exe="wezterm-gui.exe" args="start --cwd \u0022{path}\u0022"
+preset-WindowsTerminal	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsTerminal exe=null args=null
+preset-PowerShell7	startMode=LastFolder startFolder=null hidden=false theme=System preset=PowerShell7 exe=null args=null
+preset-WindowsPowerShell	startMode=LastFolder startFolder=null hidden=false theme=System preset=WindowsPowerShell exe=null args=null
+preset-CommandPrompt	startMode=LastFolder startFolder=null hidden=false theme=System preset=CommandPrompt exe=null args=null
+preset-GitBash	startMode=LastFolder startFolder=null hidden=false theme=System preset=GitBash exe=null args=null
+preset-Custom	startMode=LastFolder startFolder=null hidden=false theme=System preset=Custom exe=null args=null
+fixed-unc	startMode=Fixed startFolder="\u005C\u005C10.10.10.23\u005Chome\u005Csub" hidden=false theme=Light preset=WindowsTerminal exe=null args=null
+blank-custom	startMode=LastFolder startFolder=null hidden=false theme=System preset=Custom exe="   " args=""
+unicode	startMode=Fixed startFolder="D:\u005C\uC0AC\uC9C4\u005C2026 \uC5EC\uB984" hidden=false theme=System preset=Custom exe="C:\u005C\uB3C4\uAD6C\u005C\uD130\uBBF8\uB110.exe" args="--title '\uC791\uC5C5' <&>+`\u0009 {path} \uD83D\uDE00 \u00E9"
+example	count=2 items=["C:\u005Cwork"|"\uC791\uC5C5","\u005C\u005C10.10.10.23\u005Chome"|"NAS"]
+empty	count=0 items=[]
+special	count=3 items=["C:\u005Ca b\u005Cc"|"\u0022q\u0022 'x' <y> &z +w \u005C /","D:\u005C"|"D:\u005C","\u005C\u005Csrv"|"\uC11C\uBC84 \uD83D\uDE00"]
+example	ok
+default-global	ok
+folders	ok
+fractions	ok
+folded	ok
+both	ok

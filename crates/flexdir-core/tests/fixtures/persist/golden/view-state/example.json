@@ -1,0 +1,75 @@
+{
+  "global": {
+    "splitterRatio": 0.5,
+    "window": {
+      "x": 100,
+      "y": 80,
+      "width": 1280,
+      "height": 800,
+      "maximized": false
+    },
+    "leftFolder": null,
+    "rightFolder": null,
+    "treeVisible": true,
+    "treeWidth": 220,
+    "leftColumns": null,
+    "rightColumns": null,
+    "leftTabs": null,
+    "rightTabs": null,
+    "panes": [
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "C:\\work",
+              "isPinned": true,
+              "title": "\uC77C\uAC10"
+            },
+            {
+              "folder": "D:\\",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 1
+        },
+        "columns": {
+          "name": 400,
+          "size": 70,
+          "type": 200,
+          "modified": 180
+        }
+      },
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "\\\\10.10.10.23\\home",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 0
+        },
+        "columns": null
+      }
+    ],
+    "paneCount": 2,
+    "rowRatio": 0.5
+  },
+  "folders": {
+    "\\\\?\\C:\\WORK": {
+      "mode": "Details",
+      "sort": [
+        {
+          "key": "Name",
+          "descending": false
+        }
+      ],
+      "groupBy": "Type",
+      "collapsed": [
+        "PNG"
+      ]
+    }
+  }
+}

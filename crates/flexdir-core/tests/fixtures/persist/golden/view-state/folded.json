@@ -1,0 +1,45 @@
+{
+  "global": {
+    "splitterRatio": 0.25,
+    "window": null,
+    "leftFolder": null,
+    "rightFolder": null,
+    "treeVisible": true,
+    "treeWidth": 220,
+    "leftColumns": null,
+    "rightColumns": null,
+    "leftTabs": null,
+    "rightTabs": null,
+    "panes": [
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "C:\\Shown",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 0
+        },
+        "columns": null
+      },
+      {
+        "tabs": {
+          "tabs": [
+            {
+              "folder": "C:\\Folded",
+              "isPinned": null,
+              "title": null
+            }
+          ],
+          "activeIndex": 0
+        },
+        "columns": null
+      }
+    ],
+    "paneCount": 1,
+    "rowRatio": 0.5
+  },
+  "folders": null
+}

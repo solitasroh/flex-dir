@@ -1,0 +1,9 @@
+{
+  "startMode": "Fixed",
+  "startFolder": "C:\\work",
+  "showHiddenItems": true,
+  "theme": "Dark",
+  "terminalPreset": "Custom",
+  "terminalExecutable": "wezterm-gui.exe",
+  "terminalArguments": "start --cwd \u0022{path}\u0022"
+}

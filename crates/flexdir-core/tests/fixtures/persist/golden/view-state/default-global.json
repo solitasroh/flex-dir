@@ -1,0 +1,18 @@
+{
+  "global": {
+    "splitterRatio": 0.5,
+    "window": null,
+    "leftFolder": null,
+    "rightFolder": null,
+    "treeVisible": true,
+    "treeWidth": 220,
+    "leftColumns": null,
+    "rightColumns": null,
+    "leftTabs": null,
+    "rightTabs": null,
+    "panes": null,
+    "paneCount": 1,
+    "rowRatio": 0.5
+  },
+  "folders": null
+}
