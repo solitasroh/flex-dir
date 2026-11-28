@@ -523,7 +523,7 @@ pub fn pixels(app: &App, key: usize) -> Option<Pixels> {
             ThumbState::Asked => None,
         });
     let known = tabs().flat_map(|t| match &t.chrome.known_folders {
-        KnownFolders::Ready(rows) => rows.iter().filter_map(|r| r.2.as_ref()).collect(),
+        KnownFolders::Ready(rows, _) => rows.iter().filter_map(|r| r.2.as_ref()).collect(),
         _ => Vec::new(),
     });
     icons.chain(thumbs).chain(known).find(found).cloned()
@@ -704,7 +704,8 @@ fn rows(app: &App, items: &[BarItem], target: Target) -> Vec<MenuRowView> {
 /// Spec 05 3-2 알려진 폴더: icon and label per folder; a row whose icon has not come yet is
 /// still there and works.
 fn known_folders(app: &App, target: Target) -> Vec<MenuRowView> {
-    let Some(KnownFolders::Ready(list)) = app.tab(target).map(|t| &t.chrome.known_folders) else {
+    let Some(KnownFolders::Ready(list, _)) = app.tab(target).map(|t| &t.chrome.known_folders)
+    else {
         return Vec::new();
     };
     list.iter()

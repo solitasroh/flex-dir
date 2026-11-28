@@ -383,26 +383,40 @@ pub fn on_free_space(nav: &mut Nav, space: Option<(u64, u64)>, culture: &Culture
     });
 }
 
-/// Spec 03 §21. The list comes first and fills the menu without icons; each folder's icon
-/// is then asked for under the row's own number. A list that could not be read leaves the
-/// menu empty for good; an icon that could not be read leaves its row without one.
+/// Spec 03 §21. The list comes first and fills the menu without icons. The folders' icons
+/// are then asked for one after another, each under its row's number, and the menu gets
+/// them together when the last one is in. A list that could not be read leaves the menu
+/// empty for good; an icon that could not be read leaves its row without one.
 pub fn on_known_folders(tab: &mut Tab, key: CancelKey, body: Reply, out: &mut Out) {
+    let id = tab.id;
+    let ask = |row: usize, at: &Location, out: &mut Out| {
+        let job = Job::ItemIcon {
+            at: at.clone(),
+            px: KNOWN_FOLDER_ICON_PX,
+        };
+        out.io(id, Slot::KnownFolders, row as u32 + 1, job);
+    };
     match (key.gen, body, &mut tab.chrome.known_folders) {
         (0, Reply::Places(places), _) => {
-            for (row, (_, at)) in places.iter().enumerate() {
-                let job = Job::ItemIcon {
-                    at: at.clone(),
-                    px: KNOWN_FOLDER_ICON_PX,
-                };
-                out.io(tab.id, Slot::KnownFolders, row as u32 + 1, job);
+            if let Some((_, at)) = places.first() {
+                ask(0, at, out);
             }
             let rows = places.into_iter().map(|(label, at)| (label, at, None));
-            tab.chrome.known_folders = KnownFolders::Ready(rows.collect());
+            tab.chrome.known_folders = KnownFolders::Ready(rows.collect(), Vec::new());
         }
         (0, _, _) => tab.chrome.known_folders = KnownFolders::Failed,
-        (row, Reply::Image(icon), KnownFolders::Ready(rows)) => {
-            if let Some(shown) = rows.get_mut(row as usize - 1) {
-                shown.2 = icon;
+        (row, body, KnownFolders::Ready(rows, read)) if row as usize == read.len() + 1 => {
+            read.push(match body {
+                Reply::Image(icon) => icon,
+                _ => None,
+            });
+            match rows.get(read.len()) {
+                Some((_, at, _)) => ask(read.len(), at, out),
+                None => {
+                    for (shown, icon) in rows.iter_mut().zip(read.drain(..)) {
+                        shown.2 = icon;
+                    }
+                }
             }
         }
         _ => {}
@@ -411,7 +425,7 @@ pub fn on_known_folders(tab: &mut Tab, key: CancelKey, body: Reply, out: &mut Ou
 
 /// A row of the known-folder menu: that folder opens in this tab, with history.
 pub fn open_known_folder(tab: &mut Tab, row: u8, out: &mut Out) {
-    let KnownFolders::Ready(rows) = &tab.chrome.known_folders else {
+    let KnownFolders::Ready(rows, _) = &tab.chrome.known_folders else {
         return;
     };
     if let Some((_, at, _)) = rows.get(usize::from(row)) {

@@ -698,7 +698,9 @@ pub struct Chrome {
 pub enum KnownFolders {
     NotAsked,
     Asking,
-    Ready(Vec<(String, Location, Option<Pixels>)>),
+    /// The rows of the menu, and the icons read so far: they are asked for one after
+    /// another and reach the rows together, once the last one is in (spec 03 §21).
+    Ready(Vec<(String, Location, Option<Pixels>)>, Vec<Option<Pixels>>),
     Failed,
 }
 
