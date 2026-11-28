@@ -10,6 +10,7 @@ pub mod cancel;
 pub mod files;
 pub mod source;
 pub mod sta;
+pub mod stat;
 
 pub use cancel::Cancel;
 
