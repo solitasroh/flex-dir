@@ -10,6 +10,7 @@ pub mod activate;
 pub mod cancel;
 pub mod clipboard;
 mod com;
+pub mod fileops;
 pub mod files;
 pub mod locale;
 pub mod shell_info;
