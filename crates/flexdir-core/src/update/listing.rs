@@ -3,11 +3,11 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::effect::{ComputeJob, Effect, IoRequest, Job, RowPrep, Slot};
-use crate::item::{group_label, with_group_key, Entry, ListOp, Reconciled};
+use crate::effect::{ComputeJob, Effect, IoRequest, Job, RowPrep, Slot, NO_LABEL};
+use crate::item::{group_label, local_day, with_group_key, Entry, ListOp, Reconciled};
 use crate::persist::FolderView;
 use crate::sort::{Criterion, ItemOrder, SortKey, SortSpec};
-use crate::state::{Applying, Content, GroupedSlots, OpenPhase, Tab};
+use crate::state::{Applying, Content, GroupedSlots, Groups, OpenPhase, Tab};
 use crate::text::WStr;
 use crate::update::{input, nav, tab_key, watch, Env, Out};
 use crate::viewmode::{self, Grid, ViewMode, Viewport};
@@ -36,12 +36,14 @@ pub(crate) fn row_prep(view: &FolderView, show_hidden: bool, env: &Env) -> RowPr
 pub(crate) fn recompute(tab: &mut Tab, out: &mut Out) {
     let order = item_order(&tab.content.view);
     let (rev, entries) = (tab.content.rev, tab.content.entries.clone());
+    let labels = tab.content.groups.ids.clone();
     let job = match (&tab.nav.phase, &tab.watch.applying) {
         (OpenPhase::Settling { moving: false }, _) => ComputeJob::Merge {
             rev,
             current: entries,
             reread: tab.content.reread_buffer.clone(),
             order,
+            labels,
         },
         (
             _,
@@ -58,11 +60,13 @@ pub(crate) fn recompute(tab: &mut Tab, out: &mut Out) {
             removals: removals.clone(),
             renames: renames.clone(),
             order,
+            labels,
         },
         _ => ComputeJob::Sort {
             rev,
             entries,
             order,
+            labels,
         },
     };
     out.io(tab.id, Slot::Compute, tab.nav.gen.0, Job::Compute(job));
@@ -89,6 +93,7 @@ pub fn on_sorted(
     show_hidden: bool,
     rev: u64,
     entries: Vec<Arc<Entry>>,
+    labels: Vec<u32>,
     env: &Env,
     out: &mut Out,
 ) {
@@ -96,7 +101,7 @@ pub fn on_sorted(
         return;
     }
     tab.content.entries = entries;
-    list_changed(tab, &[], env);
+    list_changed(tab, Labels::Carried(labels), &[], env);
     if tab.nav.phase == (OpenPhase::Settling { moving: true }) {
         nav::finish_open(tab, show_hidden, env, out);
     }
@@ -107,6 +112,7 @@ pub fn on_reconciled(
     show_hidden: bool,
     rev: u64,
     result: Reconciled,
+    labels: Vec<u32>,
     env: &Env,
     out: &mut Out,
 ) {
@@ -116,19 +122,86 @@ pub fn on_reconciled(
     if tab.nav.phase == (OpenPhase::Settling { moving: false }) {
         tab.content.entries = result.entries;
         tab.content.reread_buffer.clear();
-        list_changed(tab, &result.ops, env);
+        list_changed(tab, Labels::Carried(labels), &result.ops, env);
         nav::finish_open(tab, show_hidden, env, out);
     } else if matches!(tab.watch.applying, Some(Applying::Reconcile { .. })) {
-        watch::apply_reconciled(tab, show_hidden, result, env, out);
+        watch::apply_reconciled(tab, show_hidden, result, labels, env, out);
     }
+}
+
+/// Where the group labels of a changed list come from.
+pub(crate) enum Labels {
+    /// The rows that were there keep theirs; rows after them are new.
+    Kept,
+    /// The list is another one: the labels the job that built it carried, `NO_LABEL` for a
+    /// row it brought in, or none at all.
+    Carried(Vec<u32>),
+}
+
+impl Groups {
+    fn intern(&mut self, label: WStr) -> u32 {
+        if let Some(&id) = self.index.get(&label) {
+            return id;
+        }
+        let id = self.names.len() as u32;
+        self.names.push(label.clone());
+        self.index.insert(label, id);
+        id
+    }
+}
+
+/// Gives every entry its group label, computing only the ones not known yet. A label is a
+/// function of the entry, the key and (for the modified date) the day, so all of them are
+/// computed again only when the key or the day moved. Returns how many entries from the
+/// front kept the label they had: the headers and slots built for those still hold.
+fn relabel(content: &mut Content, change: Labels, env: &Env) -> usize {
+    let groups = &mut content.groups;
+    let Some(key) = content.view.group else {
+        *groups = Groups::default();
+        return 0;
+    };
+    let day = match key {
+        SortKey::Modified => local_day(env.now, env.tz),
+        _ => 0,
+    };
+    let fresh = groups.key == Some(key) && groups.day == day;
+    if !fresh {
+        *groups = Groups {
+            key: Some(key),
+            day,
+            ..Groups::default()
+        };
+    }
+    let kept = match change {
+        Labels::Carried(ids) if fresh && ids.len() == content.entries.len() => {
+            groups.ids = ids;
+            0
+        }
+        Labels::Carried(_) => {
+            groups.ids.clear();
+            0
+        }
+        // A list that shrank is another list.
+        Labels::Kept if groups.ids.len() <= content.entries.len() => groups.ids.len(),
+        Labels::Kept => 0,
+    };
+    groups.ids.resize(content.entries.len(), NO_LABEL);
+    for i in kept..content.entries.len() {
+        if groups.ids[i] == NO_LABEL {
+            let label = group_label(&content.entries[i], key, env.now, env.tz);
+            groups.ids[i] = groups.intern(label);
+        }
+    }
+    kept
 }
 
 /// The list's content or order changed: results cut from the old one are void, the header
 /// slots are rebuilt, and the scroll offset stays where it was unless the content shrank
 /// under it.
-pub(crate) fn list_changed(tab: &mut Tab, ops: &[ListOp], env: &Env) {
+pub(crate) fn list_changed(tab: &mut Tab, labels: Labels, ops: &[ListOp], env: &Env) {
     tab.content.rev += 1;
-    rebuild_slots(&mut tab.content, env);
+    let kept = relabel(&mut tab.content, labels, env);
+    rebuild_slots(&mut tab.content, kept);
     let grid = grid(&tab.content, &tab.inter.viewport);
     tab.inter.viewport.offset = viewmode::anchor_after(ops, &grid, &tab.inter.viewport);
     input::retry_reveal(tab);
@@ -136,7 +209,8 @@ pub(crate) fn list_changed(tab: &mut Tab, ops: &[ListOp], env: &Env) {
 
 /// View mode, group key or collapsed set changed; the list did not.
 pub(crate) fn layout_changed(tab: &mut Tab, env: &Env) {
-    rebuild_slots(&mut tab.content, env);
+    relabel(&mut tab.content, Labels::Kept, env);
+    rebuild_slots(&mut tab.content, 0);
     let grid = grid(&tab.content, &tab.inter.viewport);
     tab.inter.viewport.offset = viewmode::anchor_after(&[], &grid, &tab.inter.viewport);
     input::retry_reveal(tab);
@@ -144,21 +218,33 @@ pub(crate) fn layout_changed(tab: &mut Tab, env: &Env) {
 
 /// Header rows exist only with a group key, in a mode that shows them, over a non-empty
 /// list; a header falls wherever the label changes along the sorted list (spec 03 §6.2).
-fn rebuild_slots(content: &mut Content, env: &Env) {
-    let headers = viewmode::spec(content.view.mode).shows_group_headers;
-    content.slots_cache = match content.view.group {
-        Some(key) if headers && !content.entries.is_empty() => {
-            let labels: Vec<WStr> = content
-                .entries
-                .iter()
-                .map(|e| group_label(e, key, env.now, env.tz))
-                .collect();
-            let collapsed: HashSet<WStr> = content.view.collapsed().iter().cloned().collect();
-            let (headers, slots) = viewmode::group_slots(&labels, &collapsed);
-            Some(GroupedSlots { headers, slots })
-        }
-        _ => None,
-    };
+/// The first `kept` entries are as they were when the slots were last built, under the same
+/// view: only what follows them is added.
+fn rebuild_slots(content: &mut Content, kept: usize) {
+    let shown = viewmode::spec(content.view.mode).shows_group_headers;
+    if content.view.group.is_none() || !shown || content.entries.is_empty() {
+        content.slots_cache = None;
+        return;
+    }
+    let grouped = content.slots_cache.get_or_insert_with(|| GroupedSlots {
+        headers: Vec::new(),
+        slots: Vec::new(),
+    });
+    let from = if grouped.headers.is_empty() { 0 } else { kept };
+    if from == 0 {
+        grouped.headers.clear();
+        grouped.slots.clear();
+    }
+    let names = &content.groups.names;
+    let collapsed: HashSet<&WStr> = content.view.collapsed().iter().collect();
+    viewmode::extend_group_slots(
+        &mut grouped.headers,
+        &mut grouped.slots,
+        &content.groups.ids,
+        from,
+        |&id| names[id as usize].clone(),
+        |&id| collapsed.contains(&names[id as usize]),
+    );
 }
 
 pub(crate) fn grid(content: &Content, viewport: &Viewport) -> Grid {

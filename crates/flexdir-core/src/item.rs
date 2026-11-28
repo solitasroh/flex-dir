@@ -439,6 +439,12 @@ const TICKS_PER_DAY: i64 = 86_400 * TICKS_PER_SECOND;
 /// 0001-01-01 (tick 0) counted from 1970-01-01.
 const DAYS_BEFORE_UNIX: i64 = 719_162;
 
+/// The zone's calendar day of an instant (day 0 = 0001-01-01). The modified-date group
+/// labels of a list are those of one such day.
+pub fn local_day(t: UtcTicks, tz: &dyn TimeZone) -> i64 {
+    local_ticks(t, tz).div_euclid(TICKS_PER_DAY)
+}
+
 /// UTC ticks moved into the zone's wall clock, as .NET `TimeZoneInfo.ConvertTime` does.
 fn local_ticks(t: UtcTicks, tz: &dyn TimeZone) -> i64 {
     t.0 + i64::from(tz.offset_minutes_at(t)) * 60 * TICKS_PER_SECOND

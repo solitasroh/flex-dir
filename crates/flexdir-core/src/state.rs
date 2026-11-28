@@ -16,6 +16,7 @@ use crate::msg::Target;
 use crate::persist::{FolderView, GlobalViewState, WindowPlacement, DEFAULT_COLUMNS};
 use crate::selection::Selection;
 use crate::settings::{terminal_choice, Settings, TerminalChoice};
+use crate::sort::SortKey;
 use crate::text::{Name, WStr};
 use crate::viewmode::{GroupHeader, Point, Rect, Slot, Viewport};
 
@@ -306,6 +307,7 @@ impl Tab {
                 view: FolderView::default(),
                 reread_buffer: Vec::new(),
                 slots_cache: None,
+                groups: Groups::default(),
             },
             inter: Interaction {
                 selection: Selection::default(),
@@ -417,6 +419,21 @@ pub struct Content {
     pub(crate) reread_buffer: Vec<Arc<Entry>>,
     /// Headers and slots of grouped Details; `None` while the list is drawn flat.
     pub(crate) slots_cache: Option<GroupedSlots>,
+    pub(crate) groups: Groups,
+}
+
+/// The group label of every entry, kept beside the list so a list change labels only the
+/// rows it brought. Empty while the folder has no group key.
+#[derive(Default)]
+pub struct Groups {
+    /// One per entry: an index into `names`.
+    pub(crate) ids: Vec<u32>,
+    pub(crate) names: Vec<WStr>,
+    pub(crate) index: HashMap<WStr, u32>,
+    /// What `ids` were computed for: the key, and for the modified-date key the local day
+    /// (`오늘` moves at midnight).
+    pub(crate) key: Option<SortKey>,
+    pub(crate) day: i64,
 }
 
 pub struct GroupedSlots {

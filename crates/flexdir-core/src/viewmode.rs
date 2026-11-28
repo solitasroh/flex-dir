@@ -190,11 +190,39 @@ pub struct GroupHeader {
 pub fn group_slots(labels: &[WStr], collapsed: &HashSet<WStr>) -> (Vec<GroupHeader>, Vec<Slot>) {
     let mut headers = Vec::new();
     let mut slots = Vec::with_capacity(labels.len() + 8);
-    let mut start = 0;
-    for run in labels.chunk_by(|a, b| a == b) {
-        let folded = collapsed.contains(&run[0]);
+    let folded = |l: &WStr| collapsed.contains(l);
+    extend_group_slots(&mut headers, &mut slots, labels, 0, WStr::clone, folded);
+    (headers, slots)
+}
+
+/// `group_slots` for the entries from `from` on, added to the headers and slots of the ones
+/// before: appending to a list costs what the appended rows cost. Any per-entry label will
+/// do; `name` is the header text of one and `folded` whether its group is collapsed.
+pub fn extend_group_slots<L: PartialEq>(
+    headers: &mut Vec<GroupHeader>,
+    slots: &mut Vec<Slot>,
+    labels: &[L],
+    from: usize,
+    name: impl Fn(&L) -> WStr,
+    folded: impl Fn(&L) -> bool,
+) {
+    let mut start = from;
+    // The last group goes on while the new entries carry its label.
+    if let (Some(last), Some(before)) = (headers.last_mut(), from.checked_sub(1)) {
+        let more = labels[from..]
+            .iter()
+            .take_while(|l| **l == labels[before])
+            .count();
+        last.count += more;
+        if !last.collapsed {
+            slots.extend((start..start + more).map(Slot::Entry));
+        }
+        start += more;
+    }
+    for run in labels[start..].chunk_by(|a, b| a == b) {
+        let folded = folded(&run[0]);
         headers.push(GroupHeader {
-            label: run[0].clone(),
+            label: name(&run[0]),
             count: run.len(),
             collapsed: folded,
             slot: slots.len(),
@@ -205,7 +233,6 @@ pub fn group_slots(labels: &[WStr], collapsed: &HashSet<WStr>) -> (Vec<GroupHead
         }
         start += run.len();
     }
-    (headers, slots)
 }
 
 fn count_in(axis: f32, pitch: f32) -> usize {

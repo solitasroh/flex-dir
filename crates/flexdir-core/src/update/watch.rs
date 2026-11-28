@@ -10,7 +10,8 @@ use crate::msg::TimerId;
 use crate::policy;
 use crate::state::{Applying, OpenPhase, OpenReason, Status, Tab, TabId, Watch};
 use crate::text::WStr;
-use crate::update::{listing, nav, tab_key, Env, Out};
+use crate::update::listing::{self, Labels};
+use crate::update::{nav, tab_key, Env, Out};
 
 /// A new open's watch replaces the previous one: what that one collected is dropped, and its
 /// answers are stale by generation (spec 03 §4.1).
@@ -143,12 +144,13 @@ pub(crate) fn apply_reconciled(
     tab: &mut Tab,
     show_hidden: bool,
     result: Reconciled,
+    labels: Vec<u32>,
     env: &Env,
     out: &mut Out,
 ) {
     tab.watch.applying = None;
     tab.content.entries = result.entries;
-    listing::list_changed(tab, &result.ops, env);
+    listing::list_changed(tab, Labels::Carried(labels), &result.ops, env);
     if policy::watch_update_overwrites_selection() {
         tab.inter.selection.replace(result.selection);
     } else {

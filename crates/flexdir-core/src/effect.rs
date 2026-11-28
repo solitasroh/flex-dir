@@ -178,14 +178,22 @@ pub enum Job {
     ErrorRecord(String),
 }
 
+/// A row a compute job brought in has no group label yet; the reducer gives it one.
+pub const NO_LABEL: u32 = u32::MAX;
+
 /// Each carries the list revision it was cut from; the reducer drops a result whose
 /// revision moved and asks again from a fresh snapshot.
+///
+/// `labels` are the rows' group labels as the tab numbers them, one per row of the list the
+/// job starts from, or empty when the list is not grouped. The result carries them in its
+/// own order, so a list of 100k rows is never labelled again on the UI thread.
 #[derive(Clone)]
 pub enum ComputeJob {
     Sort {
         rev: u64,
         entries: Vec<Arc<Entry>>,
         order: ItemOrder,
+        labels: Vec<u32>,
     },
     /// Same-folder reread (spec 03 §2.4 merge path): `reread` is the whole new listing.
     Merge {
@@ -193,6 +201,7 @@ pub enum ComputeJob {
         current: Vec<Arc<Entry>>,
         reread: Vec<Arc<Entry>>,
         order: ItemOrder,
+        labels: Vec<u32>,
     },
     Reconcile {
         rev: u64,
@@ -202,7 +211,24 @@ pub enum ComputeJob {
         removals: Vec<WStr>,
         renames: Vec<(WStr, WStr)>,
         order: ItemOrder,
+        labels: Vec<u32>,
     },
+}
+
+/// Labels follow their rows by identity: a row kept through the job keeps its label.
+fn carry(old: &[*const Entry], labels: &[u32], new: &[Arc<Entry>]) -> Vec<u32> {
+    if labels.len() != old.len() {
+        return Vec::new();
+    }
+    let by_row: HashMap<*const Entry, u32> =
+        old.iter().copied().zip(labels.iter().copied()).collect();
+    new.iter()
+        .map(|e| by_row.get(&Arc::as_ptr(e)).copied().unwrap_or(NO_LABEL))
+        .collect()
+}
+
+fn rows(entries: &[Arc<Entry>]) -> Vec<*const Entry> {
+    entries.iter().map(Arc::as_ptr).collect()
 }
 
 impl ComputeJob {
@@ -213,19 +239,32 @@ impl ComputeJob {
                 rev,
                 mut entries,
                 order,
+                labels,
             } => {
+                let before = rows(&entries);
                 order.sort(&mut entries);
-                Reply::Sorted { rev, entries }
+                let labels = carry(&before, &labels, &entries);
+                Reply::Sorted {
+                    rev,
+                    entries,
+                    labels,
+                }
             }
             ComputeJob::Merge {
                 rev,
                 current,
                 reread,
                 order,
-            } => Reply::Reconciled {
-                rev,
-                result: merge(&current, reread, &order),
-            },
+                labels,
+            } => {
+                let result = merge(&current, reread, &order);
+                let labels = carry(&rows(&current), &labels, &result.entries);
+                Reply::Reconciled {
+                    rev,
+                    result,
+                    labels,
+                }
+            }
             ComputeJob::Reconcile {
                 rev,
                 entries,
@@ -234,10 +273,16 @@ impl ComputeJob {
                 removals,
                 renames,
                 order,
-            } => Reply::Reconciled {
-                rev,
-                result: reconcile(&entries, &selection, reread, &removals, &renames, &order),
-            },
+                labels,
+            } => {
+                let result = reconcile(&entries, &selection, reread, &removals, &renames, &order);
+                let labels = carry(&rows(&entries), &labels, &result.entries);
+                Reply::Reconciled {
+                    rev,
+                    result,
+                    labels,
+                }
+            }
         }
     }
 }
@@ -295,10 +340,13 @@ pub enum Reply {
     Sorted {
         rev: u64,
         entries: Vec<Arc<Entry>>,
+        /// See `ComputeJob`: one per entry, or empty.
+        labels: Vec<u32>,
     },
     Reconciled {
         rev: u64,
         result: Reconciled,
+        labels: Vec<u32>,
     },
     FolderView(Option<FolderView>),
     FreeSpace(Option<(u64, u64)>),

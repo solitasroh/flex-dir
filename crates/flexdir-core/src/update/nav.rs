@@ -11,7 +11,8 @@ use crate::persist::FolderView;
 use crate::policy;
 use crate::selection::Selection;
 use crate::state::{Content, Gen, Nav, OpenPhase, OpenReason, Status, Tab, TabId, Workspace};
-use crate::update::{listing, watch, Env, Out};
+use crate::update::listing::{self, Labels};
+use crate::update::{watch, Env, Out};
 
 /// U+00B7 and U+2014 with spaces, as everywhere on the status line (spec 01 §0.2).
 const THROTTLED_TAIL: &str = " \u{00B7} 자동 갱신이 느려졌습니다 \u{2014} 새로 고침(F5)";
@@ -227,10 +228,10 @@ pub fn on_batch(tab: &mut Tab, batch: Vec<Arc<Entry>>, env: &Env) {
     } else if first {
         tab.content.entries = batch;
         tab.inter.viewport.offset = (0.0, 0.0);
-        listing::list_changed(tab, &[], env);
+        listing::list_changed(tab, Labels::Carried(Vec::new()), &[], env);
     } else {
         tab.content.entries.extend(batch);
-        listing::list_changed(tab, &[], env);
+        listing::list_changed(tab, Labels::Kept, &[], env);
     }
     tab.chrome.message = Some(format::reading(shown as u64, env.culture));
 }
@@ -258,7 +259,7 @@ pub fn on_end(
         Ok(()) if moving && batches <= 1 => {
             if shown == 0 {
                 tab.content.entries.clear();
-                listing::list_changed(tab, &[], env);
+                listing::list_changed(tab, Labels::Kept, &[], env);
             }
             finish_open(tab, show_hidden, env, out);
         }
@@ -308,7 +309,7 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
     let reason = error::describe(kind, &at);
     tab.content.entries.clear();
     tab.content.reread_buffer.clear();
-    listing::list_changed(tab, &[], env);
+    listing::list_changed(tab, Labels::Kept, &[], env);
     tab.chrome.status = Status::Error;
     tab.chrome.message = Some(reason.clone());
     tab.nav.phase = OpenPhase::Idle;
@@ -364,12 +365,12 @@ pub fn status_line(
     let mut line = if content.entries.is_empty() {
         format::EMPTY_FOLDER.to_string()
     } else {
-        let bytes = content
+        // Nothing selected is the common case, and 100k rows are not walked for it.
+        let selected = content
             .entries
             .iter()
-            .filter(|e| !e.is_dir() && selection.contains(&e.name))
-            .map(|e| e.size)
-            .sum();
+            .filter(|e| !selection.is_empty() && !e.is_dir() && selection.contains(&e.name));
+        let bytes = selected.map(|e| e.size).sum();
         format::selection(
             content.entries.len() as u64,
             selection.len() as u64,

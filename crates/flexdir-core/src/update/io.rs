@@ -77,12 +77,22 @@ fn tab_reply(
         (Slot::Watch, Reply::End(_)) => watch::on_ended(&mut tab.watch),
         (Slot::Stat, Reply::Stat(found)) => watch::on_stat(tab, show_hidden, found, out),
         (Slot::Stat, Reply::End(Err(_))) => watch::on_stat_failed(tab, show_hidden, env, out),
-        (Slot::Compute, Reply::Sorted { rev, entries }) => {
-            listing::on_sorted(tab, show_hidden, rev, entries, env, out)
-        }
-        (Slot::Compute, Reply::Reconciled { rev, result }) => {
-            listing::on_reconciled(tab, show_hidden, rev, result, env, out)
-        }
+        (
+            Slot::Compute,
+            Reply::Sorted {
+                rev,
+                entries,
+                labels,
+            },
+        ) => listing::on_sorted(tab, show_hidden, rev, entries, labels, env, out),
+        (
+            Slot::Compute,
+            Reply::Reconciled {
+                rev,
+                result,
+                labels,
+            },
+        ) => listing::on_reconciled(tab, show_hidden, rev, result, labels, env, out),
         (Slot::FreeSpace, Reply::FreeSpace(space)) => {
             nav::on_free_space(&mut tab.nav, space, env.culture)
         }
