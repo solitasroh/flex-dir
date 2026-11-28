@@ -107,6 +107,12 @@ fn code_points(units: impl Iterator<Item = u16>) -> impl Iterator<Item = u32> {
     char::decode_utf16(units).map(|r| r.map_or_else(|e| u32::from(e.unpaired_surrogate()), u32::from))
 }
 
+/// Code point order, a lone surrogate standing for itself. Differs from code unit order only
+/// where a surrogate pair meets U+E000..U+FFFF or a lone low surrogate.
+pub(crate) fn cmp_code_points(a: &[u16], b: &[u16]) -> Ordering {
+    code_points(a.iter().copied()).cmp(code_points(b.iter().copied()))
+}
+
 /// .NET `StringComparison.OrdinalIgnoreCase`: fold both sides, then compare code points;
 /// shorter prefix first. Never locale-aware. Its table is not `upper`'s (`ſ`, for one).
 pub fn cmp_ignore_case(a: &[u16], b: &[u16]) -> Ordering {
@@ -136,7 +142,8 @@ impl Name {
     pub fn raw(&self) -> &WStr {
         &self.raw
     }
-    /// Same length as `raw`, unit for unit. Folding it again changes nothing.
+    /// Same length as `raw`, unit for unit. Folding it again changes nothing, so slices of it
+    /// compare with `cmp_code_points` exactly as `cmp_ignore_case` compares the raw slices.
     pub fn folded(&self) -> &WStr {
         &self.folded
     }
