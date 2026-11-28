@@ -1,0 +1,8 @@
+[workspace]
+members = ["crates/*"]
+exclude = ["prototypes", "design/sketch"]
+resolver = "2"
+
+[workspace.package]
+version = "0.9.4"
+edition = "2021"

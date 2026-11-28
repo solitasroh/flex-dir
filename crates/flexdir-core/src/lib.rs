@@ -1,0 +1,11 @@
+//! flexdir-core. The whole application state and every rule, with no UI and no OS.
+//!
+//! Data flow, end to end:
+//!   Slint callback / executor reply  ->  `Msg`
+//!   `update::step(&mut App, Msg, &Env) -> Vec<Effect>`   (the only writer of `App`)
+//!   `Effect::Io`  -> executor (other crate) -> later `Msg::Io(reply)`
+//!   `Effect::Ui`  -> bridge on the UI thread (menus, drag-out, focus, window)
+//!   `view::project(&App) -> AppView`  -> Slint properties / small VecModels
+#![forbid(unsafe_code)]
+
+pub mod policy;

@@ -1,0 +1,8 @@
+[package]
+name = "flexdir-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# Never slint or windows: that is what keeps every rule testable on any OS.
+[dependencies]
