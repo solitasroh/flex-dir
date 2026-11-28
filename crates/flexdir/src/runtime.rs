@@ -151,15 +151,21 @@ impl Runtime {
                 }
             }
             let projected = {
+                #[cfg(all(test, windows))]
+                tests::trip(tests::Stage::Project);
                 let app = self.app.borrow();
                 let projected = view::project(&app);
                 let pixels = |key| view::pixels(&app, key);
                 self.bridge.load_images(&projected, &actions, pixels);
                 projected
             };
+            #[cfg(all(test, windows))]
+            tests::trip(tests::Stage::Sync);
             self.bridge.sync(&projected);
             let host = self.host.borrow().clone();
             for action in actions {
+                #[cfg(all(test, windows))]
+                tests::trip(tests::Stage::Action);
                 let left = match &host {
                     Some(host) => host(action, &projected),
                     None => Some(action),
@@ -219,5 +225,133 @@ impl Runtime {
                 Vec::new()
             }
         }
+    }
+}
+
+/// A panic outside the reducer goes the reducer's way (spec 06 §11): the crash rule, an
+/// `error.log` entry, and a runtime that still takes what comes next. The real executor
+/// writes into a state folder under the temp directory.
+#[cfg(all(test, windows))]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use flexdir_core::effect::{Effect, IoRequest, Job};
+    use flexdir_core::item::{Culture, TimeZone, UtcTicks};
+    use flexdir_core::location::Location;
+    use flexdir_core::msg::{Life, Msg};
+
+    use super::{Machine, Now};
+    use crate::exec::Exec;
+    use crate::ui::Main;
+
+    /// Where a turn leaves the reducer.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum Stage {
+        Project,
+        Sync,
+        Action,
+    }
+
+    thread_local! {
+        static TRIP: Cell<Option<Stage>> = const { Cell::new(None) };
+    }
+
+    /// Panics once at the stage a test armed.
+    pub(super) fn trip(at: Stage) {
+        if TRIP.get() == Some(at) {
+            TRIP.set(None);
+            panic!("tripped at {at:?}");
+        }
+    }
+
+    struct Utc;
+    impl TimeZone for Utc {
+        fn offset_minutes_at(&self, _utc: UtcTicks) -> i32 {
+            0
+        }
+    }
+
+    fn machine(state: &Location) -> Machine {
+        Machine {
+            culture: Culture {
+                group_separator: ",".into(),
+                decimal_separator: ".".into(),
+                date_separator: "-".into(),
+                time_separator: ":".into(),
+                short_date: "yyyy-MM-dd".into(),
+                short_time: "tt h:mm".into(),
+                am: "\u{C624}\u{C804}".into(),
+                pm: "\u{C624}\u{D6C4}".into(),
+            },
+            tz: Box::new(Utc),
+            clock: Box::new(|| Now {
+                utc: UtcTicks(639_028_224_000_000_000),
+                mono_ms: 0,
+            }),
+            double_click_ms: 500,
+            drag_threshold: (4.0, 4.0),
+            profile_folder: None,
+            state_folder: Some(state.clone()),
+        }
+    }
+
+    /// What a panic at `stage` leaves behind: whether it left the runtime, what `error.log`
+    /// holds, and how many saves the message after it asked for.
+    fn after_a_panic_at(stage: Stage) -> (bool, String, usize) {
+        let dir: PathBuf =
+            std::env::temp_dir().join(format!("flexdir-panic-{}-{stage:?}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the state folder");
+        let text = dir.display().to_string();
+        let state = Location::parse(&text.encode_utf16().collect::<Vec<_>>()).expect("parses");
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Main::new().expect("the window builds");
+        let exec = Arc::new(Exec::new(Some(state.clone()), || {}));
+        let saves = Rc::new(RefCell::new(0usize));
+        let (submit, counted) = (exec.clone(), saves.clone());
+        let rt = crate::start(&ui, machine(&state), move |effect| {
+            if let Effect::Io(IoRequest {
+                job: Job::SaveGlobal(_),
+                ..
+            }) = &effect
+            {
+                *counted.borrow_mut() += 1;
+            }
+            submit.submit(effect);
+        });
+
+        TRIP.set(Some(stage));
+        // Closing asks for a save and for the window to hide, which is a UI action.
+        let closing = || rt.dispatch(Msg::Life(Life::CloseRequested));
+        let escaped = catch_unwind(AssertUnwindSafe(closing)).is_err();
+        assert_eq!(TRIP.get(), None, "the turn reached {stage:?}");
+        let before = *saves.borrow();
+        rt.dispatch(Msg::Life(Life::SessionEnding));
+        let later_saves = *saves.borrow() - before;
+
+        assert!(exec.shutdown(Duration::from_secs(10)));
+        let log = std::fs::read_to_string(dir.join("error.log")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        (escaped, log, later_saves)
+    }
+
+    #[test]
+    fn a_panic_while_projecting_synchronizing_or_acting_is_logged_and_survived() {
+        let stages = [Stage::Project, Stage::Sync, Stage::Action];
+        let seen = stages.map(|stage| {
+            // Each on a thread of its own: the screen belongs to the thread that made it.
+            let seen = std::thread::spawn(move || after_a_panic_at(stage)).join();
+            let (escaped, log, later_saves) = seen.expect("the runtime was driven");
+            let entry = format!("\trecovered\ttripped at {stage:?}\r\n   at ");
+            let entries = log.matches("\r\n\r\n").count();
+            (stage, escaped, log.contains(&entry), entries, later_saves)
+        });
+        // Stayed inside the runtime, one `recovered` entry, and the next message handled.
+        assert_eq!(seen, stages.map(|stage| (stage, false, true, 1, 1)));
     }
 }
