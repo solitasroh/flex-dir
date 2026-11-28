@@ -51,23 +51,17 @@ mod os {
     use flexdir_win::logs;
     use flexdir_win::window::{self as native, Chrome, Event, Hooks, Shown};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use slint::{CloseRequestResponse, ComponentHandle};
-    use windows::core::{HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use slint::{CloseRequestResponse, ComponentHandle, Model};
+    use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::System::Ole::{IDropTarget, OleInitialize};
     use windows::Win32::UI::HiDpi::GetDpiForSystem;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, DestroyMenu, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, ShowWindow, TrackPopupMenuEx, HMENU, MENU_ITEM_FLAGS, MF_CHECKED,
-        MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, SW_MINIMIZE, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-        WM_NULL,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, ShowWindow, SW_MINIMIZE};
 
-    use crate::bridge::{menu_commands, Bridge};
+    use crate::bridge::Bridge;
     use crate::exec::Exec;
     use crate::runtime::Runtime;
-    use crate::{pending, ui};
+    use crate::{menu, ui};
 
     /// How often the native window is looked for until it exists.
     const LOOK_AGAIN: Duration = Duration::from_millis(10);
@@ -78,39 +72,34 @@ mod os {
     /// The DPI at which a pixel is a DIP.
     const DIP_DPI: f32 = 96.0;
 
-    /// `ui/titlebar.slint`, in logical pixels: a caption button's width (`Theme.caption-width`)
-    /// and a width the controls at the title bar's left end stay within. The title bar tells
-    /// nobody where its controls are, so the left figure is a bound, not a measurement: past
-    /// it the bar is taken for empty.
-    const CAPTION_BUTTON: f32 = 46.0;
-    const LEFT_CONTROLS: f32 = 320.0;
     /// The caption callback's numbers, as `ui/titlebar.slint` sends them.
     const MINIMIZE: i32 = 0;
     const MAXIMIZE: i32 = 1;
 
-    /// The title bar for the hit test, in physical pixels from the client's top-left. The bar
-    /// is `title_height` tall; the band the hit test takes for the caption starts below the
-    /// top resize border, so its own height is what is left of the bar under that border.
-    /// The maximize button is the middle one of three at the right end.
-    pub fn title_chrome(client_width: i32, title_height: i32, border_y: i32, scale: f32) -> Chrome {
+    /// The title bar for the hit test, in physical pixels from the client's top-left.
+    /// `controls` and `max_button` are where the screen draws its pressable parts, in
+    /// logical pixels. The bar is `title_height` tall; the band the hit test takes for the
+    /// caption starts below the top resize border, so its own height is what is left of
+    /// the bar under that border.
+    pub fn title_chrome(
+        controls: &[Rect],
+        max_button: Rect,
+        title_height: i32,
+        border_y: i32,
+        scale: f32,
+    ) -> Chrome {
+        // Both edges are rounded, not the size: neighbours then meet without a gap.
         let px = |v: f32| (v * scale).round() as i32;
-        let button = px(CAPTION_BUTTON);
-        let slot = |from_right: i32| ScreenRect {
-            x: client_width - button * from_right,
-            y: 0,
-            w: button,
-            h: title_height,
-        };
-        let left = ScreenRect {
-            x: 0,
-            y: 0,
-            w: px(LEFT_CONTROLS),
-            h: title_height,
+        let physical = |r: &Rect| ScreenRect {
+            x: px(r.x),
+            y: px(r.y),
+            w: px(r.x + r.w) - px(r.x),
+            h: px(r.y + r.h) - px(r.y),
         };
         Chrome {
             caption_height: (title_height - border_y).max(0),
-            max_button: Some(slot(2)),
-            interactive: vec![left, slot(3), slot(1)],
+            max_button: Some(physical(&max_button)),
+            interactive: controls.iter().map(physical).collect(),
         }
     }
 
@@ -187,72 +176,6 @@ mod os {
         })
     }
 
-    struct Popup(HMENU);
-
-    impl Drop for Popup {
-        fn drop(&mut self) {
-            // SAFETY: the menu was made by `CreatePopupMenu` and is destroyed once; a
-            // submenu appended to it goes with it.
-            let _ = unsafe { DestroyMenu(self.0) };
-        }
-    }
-
-    /// Appends `rows`; a command row's id is its place among the menu's command rows,
-    /// counted from 1 (0 is "nothing chosen").
-    fn fill(menu: HMENU, rows: &[MenuRowView], next_id: &mut usize) -> windows::core::Result<()> {
-        for row in rows {
-            // SAFETY: `menu` is a live popup menu and every string outlives its call.
-            unsafe {
-                match row {
-                    MenuRowView::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?,
-                    MenuRowView::Item {
-                        cmd,
-                        label,
-                        checked,
-                        enabled,
-                        ..
-                    } => {
-                        let mut flags = MF_STRING;
-                        if *checked {
-                            flags |= MF_CHECKED;
-                        }
-                        if !enabled {
-                            flags |= MF_GRAYED;
-                        }
-                        AppendMenuW(menu, flags, *next_id, &HSTRING::from(label.as_str()))?;
-                        *next_id += 1;
-                    }
-                    MenuRowView::Submenu { label, rows } => {
-                        let sub = CreatePopupMenu()?;
-                        fill(sub, rows, next_id)?;
-                        let flags: MENU_ITEM_FLAGS = MF_POPUP;
-                        AppendMenuW(menu, flags, sub.0 as usize, &HSTRING::from(label.as_str()))?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Shows `menu` at a screen point and waits in the menu's own loop until a row is picked
-    /// or the menu goes away.
-    fn track(hwnd: isize, menu: &MenuView, at: (i32, i32)) -> Option<Command> {
-        let owner = HWND(hwnd as *mut _);
-        // SAFETY: the menu is ours until `Popup` drops; `owner` is our own live window.
-        let chosen = unsafe {
-            let popup = Popup(CreatePopupMenu().ok()?);
-            fill(popup.0, &menu.rows, &mut 1).ok()?;
-            // Without it the menu does not close on a click elsewhere.
-            let _ = SetForegroundWindow(owner);
-            let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
-            let chosen = TrackPopupMenuEx(popup.0, flags.0, at.0, at.1, owner, None);
-            let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-            chosen.0
-        };
-        let index = usize::try_from(chosen).ok()?.checked_sub(1)?;
-        menu_commands(&menu.rows).get(index).copied()
-    }
-
     /// Shows the tray's menu and answers the row picked. May block in the menu's loop.
     type TrayMenu = Box<dyn Fn(&[MenuRowView]) -> Option<Command>>;
 
@@ -309,7 +232,7 @@ mod os {
                 CloseRequestResponse::KeepWindowShown
             });
             let weak = Rc::downgrade(&host);
-            ui.on_caption(move |which| {
+            host.bridge.set_caption_host(move |which| {
                 if let Some(host) = weak.upgrade() {
                     host.caption(which);
                 }
@@ -468,7 +391,11 @@ mod os {
             }
 
             let bridge = &self.bridge;
-            bridge.set_menu_host(move |menu, at| track(hwnd, menu, at));
+            let pictures = Rc::downgrade(bridge);
+            bridge.set_menu_host(move |shown, at| {
+                let picture = |key| pictures.upgrade()?.menu_image(key);
+                menu::track(hwnd, shown, at, &picture)
+            });
             bridge.set_drag_host(|paths| {
                 if let Err(e) = dragdrop::drag_out(paths) {
                     eprintln!("flex-dir: drag out: {e:?}");
@@ -502,10 +429,10 @@ mod os {
         }
 
         fn chrome(&self, hwnd: isize) -> Chrome {
-            let scale = match self.ui.upgrade() {
-                Some(ui) => ui.window().scale_factor(),
-                None => return Chrome::default(),
+            let Some(ui) = self.ui.upgrade() else {
+                return Chrome::default();
             };
+            let scale = ui.window().scale_factor();
             let Some((client, work)) = native::frame_metrics(hwnd) else {
                 return Chrome::default();
             };
@@ -523,7 +450,14 @@ mod os {
             } else {
                 native::resize_border(hwnd).1
             };
-            title_chrome(client.w, title, border_y, scale)
+            let area = |a: ui::Area| Rect {
+                x: a.x,
+                y: a.y,
+                w: a.w,
+                h: a.h,
+            };
+            let controls: Vec<Rect> = ui.get_title_controls().iter().map(area).collect();
+            title_chrome(&controls, area(ui.get_max_button()), title, border_y, scale)
         }
 
         fn on_event(&self, hwnd: isize, event: Event) {
@@ -539,9 +473,20 @@ mod os {
                 Event::SessionEnded { .. } => {}
                 Event::PlacementChanged => self.report_placement(hwnd),
                 Event::Deactivated => self.save_point(Life::WindowDeactivated),
-                // The screen has no way to be told its maximize button is hovered.
-                Event::MaxButtonHover(_) => {}
+                Event::MaxButtonHover(on) => {
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.set_max_hover(on);
+                    }
+                }
                 Event::MaxButtonClick => native::toggle_maximized(hwnd),
+                Event::NavButton { at, forward } => {
+                    let scale = self
+                        .ui
+                        .upgrade()
+                        .map_or(1.0, |ui| ui.window().scale_factor());
+                    let at = (at.0 as f32 / scale, at.1 as f32 / scale);
+                    self.bridge.nav_button(at, forward);
+                }
             }
         }
 

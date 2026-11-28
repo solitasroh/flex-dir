@@ -33,6 +33,9 @@ pub type MenuHost = Box<dyn Fn(&MenuView, (i32, i32)) -> Option<Command>>;
 /// Runs the OS drag loop for these paths until the button is let go.
 pub type DragHost = Box<dyn Fn(&[Location])>;
 
+/// Performs a caption button on the OS window: 0 minimize, 1 maximize or restore, 2 close.
+pub type CaptionHost = Rc<dyn Fn(i32)>;
+
 /// Where a message goes: the runtime's inbox.
 type Dispatch = Rc<dyn Fn(Msg)>;
 
@@ -93,6 +96,7 @@ pub struct Bridge {
     dispatch: RefCell<Option<Dispatch>>,
     menus: RefCell<Option<MenuHost>>,
     drags: RefCell<Option<DragHost>>,
+    captions: RefCell<Option<CaptionHost>>,
 }
 
 /// The command a menu row runs, rows of submenus included.
@@ -161,6 +165,7 @@ impl Bridge {
             dispatch: RefCell::new(None),
             menus: RefCell::new(None),
             drags: RefCell::new(None),
+            captions: RefCell::new(None),
         }
     }
 
@@ -182,6 +187,10 @@ impl Bridge {
 
     pub fn set_drag_host(&self, host: impl Fn(&[Location]) + 'static) {
         *self.drags.borrow_mut() = Some(Box::new(host));
+    }
+
+    pub fn set_caption_host(&self, host: impl Fn(i32) + 'static) {
+        *self.captions.borrow_mut() = Some(Rc::new(host));
     }
 
     /// Hands a message to the runtime, as a callback of the screen does. For what the window

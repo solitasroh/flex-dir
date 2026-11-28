@@ -5,9 +5,12 @@
 use flexdir::window::{placement_in_dips, placement_in_pixels, title_chrome};
 use flexdir_core::layout::ScreenRect;
 use flexdir_core::persist::WindowPlacement;
-use flexdir_win::window::{hit_test, Hit};
+use flexdir_core::viewmode::Rect;
+use flexdir_win::window::{hit_test, Chrome, Hit};
 
-/// A window whose client area is `w` wide and 600 high.
+/// A window whose client area is `w` wide and 600 high, with the title bar's parts where
+/// the screen says they are (logical pixels): the favorites button, the split presets, and
+/// three caption buttons at the right end.
 struct Frame {
     w: i32,
     title: i32,
@@ -35,6 +38,27 @@ const MAXIMIZED: Frame = Frame {
     scale: 1.0,
 };
 
+const fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect { x, y, w, h }
+}
+
+const PIN: Rect = rect(100.0, 4.0, 28.0, 24.0);
+const PRESETS: Rect = rect(145.0, 4.0, 130.0, 24.0);
+const MINIMIZE: Rect = rect(862.0, 0.0, 46.0, 32.0);
+const MAX_BUTTON: Rect = rect(908.0, 0.0, 46.0, 32.0);
+const CLOSE: Rect = rect(954.0, 0.0, 46.0, 32.0);
+
+fn chrome(frame: &Frame) -> Chrome {
+    let controls = [PIN, PRESETS, MINIMIZE, CLOSE];
+    title_chrome(
+        &controls,
+        MAX_BUTTON,
+        frame.title,
+        frame.border,
+        frame.scale,
+    )
+}
+
 #[rustfmt::skip]
 const HITS: &[(&Frame, (i32, i32), Hit)] = &[
     // The empty middle of the bar moves the window; its top edge resizes.
@@ -43,10 +67,19 @@ const HITS: &[(&Frame, (i32, i32), Hit)] = &[
     (&NORMAL, (500, 31), Hit::Caption),
     // Right under the bar is the tab strip, not a caption.
     (&NORMAL, (500, 32), Hit::Client),
-    // The controls at the left end and the buttons at the right stay pressable.
+    // The app's name and what lies between the controls move the window too.
+    (&NORMAL, (50, 20), Hit::Caption),
+    (&NORMAL, (99, 20), Hit::Caption),
+    (&NORMAL, (136, 20), Hit::Caption),
+    // The favorites button and the split presets stay pressable, in their own rectangles.
     (&NORMAL, (100, 20), Hit::Client),
-    (&NORMAL, (319, 20), Hit::Client),
-    (&NORMAL, (320, 20), Hit::Caption),
+    (&NORMAL, (127, 27), Hit::Client),
+    (&NORMAL, (128, 20), Hit::Caption),
+    (&NORMAL, (110, 28), Hit::Caption),
+    (&NORMAL, (145, 10), Hit::Client),
+    (&NORMAL, (274, 20), Hit::Client),
+    (&NORMAL, (275, 20), Hit::Caption),
+    // So do the buttons at the right end; the maximize button is the OS's.
     (&NORMAL, (861, 20), Hit::Caption),
     (&NORMAL, (862, 20), Hit::Client),
     (&NORMAL, (907, 20), Hit::Client),
@@ -64,8 +97,10 @@ const HITS: &[(&Frame, (i32, i32), Hit)] = &[
     // At 150 % everything is half as large again.
     (&AT_150, (750, 47), Hit::Caption),
     (&AT_150, (750, 48), Hit::Client),
-    (&AT_150, (479, 30), Hit::Client),
-    (&AT_150, (480, 30), Hit::Caption),
+    (&AT_150, (149, 30), Hit::Caption),
+    (&AT_150, (150, 30), Hit::Client),
+    (&AT_150, (191, 30), Hit::Client),
+    (&AT_150, (192, 30), Hit::Caption),
     (&AT_150, (1362, 30), Hit::MaxButton),
     (&AT_150, (1430, 30), Hit::MaxButton),
     (&AT_150, (1431, 30), Hit::Client),
@@ -81,10 +116,9 @@ const HITS: &[(&Frame, (i32, i32), Hit)] = &[
 #[test]
 fn the_title_bar_is_caption_buttons_and_resize_edges() {
     for (frame, point, hit) in HITS {
-        let chrome = title_chrome(frame.w, frame.title, frame.border, frame.scale);
         let border = (frame.border, frame.border);
         assert_eq!(
-            hit_test(*point, (frame.w, 600), border, &chrome),
+            hit_test(*point, (frame.w, 600), border, &chrome(frame)),
             *hit,
             "{point:?} of a {}-wide window at scale {}",
             frame.w,
@@ -94,8 +128,8 @@ fn the_title_bar_is_caption_buttons_and_resize_edges() {
 }
 
 #[test]
-fn the_maximize_button_is_the_middle_one_of_three_at_the_right_end() {
-    let chrome = title_chrome(1000, 32, 8, 1.0);
+fn the_maximize_button_is_where_the_screen_draws_it() {
+    let chrome = chrome(&NORMAL);
     let button = ScreenRect {
         x: 908,
         y: 0,

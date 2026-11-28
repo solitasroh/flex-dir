@@ -67,6 +67,14 @@ export struct ToolItem {
 }
 
 // A rectangle that may be absent: the marquee, in the item area's viewport coordinates.
+// A rectangle in window coordinates.
+export struct Area {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+}
+
 export struct Frame {
     shown: bool,
     x: length,

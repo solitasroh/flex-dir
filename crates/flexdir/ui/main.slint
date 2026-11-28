@@ -2,8 +2,8 @@ import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Tip } from "icons.slint";
 import {
-    Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem, SettingKind, SettingLine,
-    TabChip, ToolItem, TreeRow, UpdateNotice
+    Area, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem, SettingKind,
+    SettingLine, TabChip, ToolItem, TreeRow, UpdateNotice
 } from "types.slint";
 import { Focus, Wire } from "wire.slint";
 import { TitleBar } from "titlebar.slint";
@@ -15,8 +15,8 @@ import { SettingsOverlay } from "settings.slint";
 import { StatusBar } from "statusbar.slint";
 
 export {
-    Theme, Wire, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem, SettingKind,
-    SettingLine, TabChip, ToolItem, TreeRow, UpdateNotice
+    Theme, Wire, Area, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem,
+    SettingKind, SettingLine, TabChip, ToolItem, TreeRow, UpdateNotice
 }
 
 // The 6px strip between two neighbours that a drag resizes. What shows is a 1px line in
@@ -72,6 +72,8 @@ export component Main inherits Window {
     in property <float> col-ratio: 0.5;
     in property <float> row-ratio: 0.5;
     in property <bool> window-maximized;
+    // The pointer is on the maximize button, as the OS window sees it.
+    in property <bool> max-hover;
     in property <Chrome> chrome;
     // 0 folded, 1 folder tree, 2 favorites.
     in property <int> side: 1;
@@ -103,6 +105,9 @@ export component Main inherits Window {
     out property <length> side-y: side-panel.absolute-position.y;
     out property <length> side-shown-width: side-panel.width;
     out property <length> side-height: side-panel.height;
+    // The title bar's pressable parts, for the window's hit test.
+    out property <[Area]> title-controls: title.controls;
+    out property <Area> max-button: title.max-button;
 
     public function focus-list(pane: int) {
         if (pane == 0) {
@@ -270,7 +275,8 @@ export component Main inherits Window {
         }
 
         VerticalLayout {
-            TitleBar {
+            title := TitleBar {
+                max-hover: root.max-hover;
                 split: root.split;
                 split-labels: root.split-labels;
                 maximized: root.window-maximized;

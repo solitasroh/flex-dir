@@ -1,16 +1,22 @@
 import { Theme } from "theme.slint";
 import { Glyphs, Hint, Icon, IconButton } from "icons.slint";
-import { Chrome } from "types.slint";
+import { Area, Chrome } from "types.slint";
 import { Wire } from "wire.slint";
 
 component CaptionButton inherits Rectangle {
     in property <string> glyph;
     in property <bool> closes;
+    // The pointer is on the button though the button cannot see it: the OS takes the
+    // maximize button's place for its own.
+    in property <bool> hovered;
+    out property <Area> area: { x: self.absolute-position.x, y: self.absolute-position.y, w: self.width, h: self.height };
     callback clicked();
+
+    property <bool> lit: touch.has-hover || root.hovered;
 
     width: Theme.caption-width;
     height: Theme.title-height;
-    background: !touch.has-hover ? transparent : root.closes ? Theme.close-hover : Theme.hover;
+    background: !root.lit ? transparent : root.closes ? Theme.close-hover : Theme.hover;
     accessible-role: button;
     accessible-action-default => {
         root.clicked();
@@ -20,7 +26,7 @@ component CaptionButton inherits Rectangle {
         commands: root.glyph;
         size: 10px;
         stroke-width: 1px;
-        ink: !touch.has-hover ? Theme.text2 : root.closes ? white : Theme.text;
+        ink: !root.lit ? Theme.text2 : root.closes ? white : Theme.text;
     }
 
     touch := TouchArea {
@@ -120,6 +126,16 @@ export component TitleBar inherits Rectangle {
     in property <[string]> split-labels;
     in property <bool> maximized;
     in property <Chrome> chrome;
+    in property <bool> max-hover;
+    // The parts a press is meant for, which the window must not take for its caption; the
+    // maximize button apart, because the OS treats its place specially.
+    out property <[Area]> controls: [
+        { x: pin.absolute-position.x, y: pin.absolute-position.y, w: pin.width, h: pin.height },
+        { x: presets.absolute-position.x, y: presets.absolute-position.y, w: presets.width, h: presets.height },
+        minimize.area,
+        close.area,
+    ];
+    out property <Area> max-button: maximize.area;
 
     height: Theme.title-height;
     background: Theme.title;
@@ -162,7 +178,7 @@ export component TitleBar inherits Rectangle {
 
             VerticalLayout {
                 alignment: center;
-                IconButton {
+                pin := IconButton {
                     accessible-id: "pin-current";
                     width: 28px;
                     height: 24px;
@@ -186,7 +202,7 @@ export component TitleBar inherits Rectangle {
 
             VerticalLayout {
                 alignment: center;
-                Rectangle {
+                presets := Rectangle {
                     border-radius: 5px;
                     background: Theme.tabrow;
                     accessible-id: "split-presets";
@@ -220,7 +236,7 @@ export component TitleBar inherits Rectangle {
             horizontal-stretch: 1;
         }
 
-        CaptionButton {
+        minimize := CaptionButton {
             accessible-id: "caption-minimize";
             glyph: Glyphs.minimize;
             clicked => {
@@ -228,15 +244,16 @@ export component TitleBar inherits Rectangle {
             }
         }
 
-        CaptionButton {
+        maximize := CaptionButton {
             accessible-id: "caption-maximize";
+            hovered: root.max-hover;
             glyph: root.maximized ? Glyphs.restore : Glyphs.maximize;
             clicked => {
                 Wire.caption(1);
             }
         }
 
-        CaptionButton {
+        close := CaptionButton {
             accessible-id: "caption-close";
             glyph: Glyphs.close;
             closes: true;

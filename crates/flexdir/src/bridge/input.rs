@@ -37,8 +37,7 @@ const SLINT_NOTCH: f32 = 60.0;
 const WHEEL_DELTA: f32 = 120.0;
 
 /// Caption buttons, in the order `titlebar.slint` numbers them.
-const MINIMIZE: i32 = 0;
-const MAXIMIZE: i32 = 1;
+const CLOSE: i32 = 2;
 
 /// Activity bar icons, in the order `activity-bar.slint` numbers them; the panels come
 /// first, as the projection's activity buttons do.
@@ -381,18 +380,14 @@ impl Bridge {
         self.input(picked.map(|(key, value)| Input::SettingPick { key, value }));
     }
 
+    /// The OS window minimizes, maximizes and closes itself. A screen with no OS window
+    /// behind it can only be closed.
     fn caption(&self, which: i32) {
-        let window = self.ui.window();
-        match which {
-            MINIMIZE => {
-                window.set_minimized(true);
-                self.command(Command::Minimize, Target::Active);
-            }
-            MAXIMIZE => {
-                window.set_maximized(!window.is_maximized());
-                self.command(Command::ToggleMaximize, Target::Active);
-            }
-            _ => self.command(Command::CloseWindow, Target::Active),
+        let host = self.captions.borrow().clone();
+        match host {
+            Some(host) => host(which),
+            None if which == CLOSE => self.command(Command::CloseWindow, Target::Active),
+            None => {}
         }
     }
 

@@ -16,6 +16,8 @@ use flexdir_core::state::App;
 pub mod bridge;
 #[cfg(windows)]
 pub mod exec;
+#[cfg(windows)]
+pub mod menu;
 mod panics;
 pub mod runtime;
 pub mod ui;

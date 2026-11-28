@@ -496,8 +496,8 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
 
     let (split, tabs, rect, painted_dark) = seen.expect("the window was read");
     assert_eq!(split, ["2분할"]);
-    // Tabs on one line come back in name order, not left to right.
-    assert_eq!(tabs, ["two", "\u{C77C}\u{AC10}"]);
+    // Both panes' tabs: those on one line come back in name order, not left to right.
+    assert_eq!(tabs, ["three", "two", "\u{C77C}\u{AC10}"]);
     let wanted = WindowPlacement {
         x: 100.0,
         y: 80.0,

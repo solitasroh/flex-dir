@@ -8,6 +8,7 @@ mod panes;
 mod scene;
 mod screen;
 mod shots;
+mod titlebar;
 #[cfg(windows)]
 mod wired;
 

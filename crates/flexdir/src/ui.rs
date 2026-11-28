@@ -2,7 +2,7 @@
 slint::slint! {
     #[edition = "1.19"]
     export {
-        Main, Theme, Wire, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox,
+        Main, Theme, Wire, Area, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox,
         SettingItem, SettingKind, SettingLine, TabChip, ToolItem, TreeRow, UpdateNotice
     } from "ui/main.slint";
 }

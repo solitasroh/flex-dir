@@ -256,3 +256,23 @@ fn large_icons_draw_the_pictures_the_core_was_given() {
     assert!(shot.count((x, y), (w, h), (0x0f, 0x16, 0x20)) > 96 * 96);
     assert!(shot.count((x, y), (w, h), (0xf2, 0xb6, 0x30)) > 96 * 96);
 }
+
+#[test]
+fn the_maximize_button_lights_up_when_the_window_says_the_pointer_is_on_it() {
+    let s = desk();
+    let button = s.by_id("caption-maximize");
+    let (at, size) = (button.absolute_position(), button.size());
+    // A corner of the button, clear of its glyph.
+    let corner = (at.x + 4.0, at.y + 4.0);
+    let rest = shoot(&s, "caption-rest").at(corner.0, corner.1);
+    s.ui.set_max_hover(true);
+    let lit = shoot(&s, "caption-hover");
+    assert_ne!(lit.at(corner.0, corner.1), rest);
+    assert_eq!(
+        lit.count((at.x, at.y), (size.width, size.height), rest),
+        0,
+        "the whole button is lit"
+    );
+    s.ui.set_max_hover(false);
+    assert_eq!(shoot(&s, "caption-rest").at(corner.0, corner.1), rest);
+}
