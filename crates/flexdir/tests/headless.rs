@@ -453,6 +453,14 @@ fn closing_the_window_hides_it() {
 }
 
 #[test]
+fn the_title_bar_close_button_hides_the_window_too() {
+    let s = screen();
+    assert!(s.ui.window().is_visible());
+    s.click("caption-close");
+    assert!(!s.ui.window().is_visible());
+}
+
+#[test]
 fn a_message_sent_while_one_is_being_handled_waits_its_turn() {
     slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
         mock_time: true,
