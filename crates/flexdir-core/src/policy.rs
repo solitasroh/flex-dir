@@ -9,3 +9,52 @@
 pub fn tab_strip_wheel_notches(delta: i32) -> i32 {
     delta / 120
 }
+
+/// Spec 03 uncertain 1: whether a same-folder reread (F5, overflow reread, tab activation)
+/// resets the watch overflow count and the "auto refresh slowed" flag. Only leaving the folder
+/// does: the reread is the cure for an overflow, so resetting on it would hold the count at 0.
+pub fn reread_resets_watch_backoff() -> bool {
+    false
+}
+
+/// B-4 (spec 03 uncertain 2): whether a failed open blanks the free-space text. It stays, so
+/// the previous folder's drive shows beside the failure reason.
+pub fn failed_open_clears_free_space() -> bool {
+    false
+}
+
+/// Spec 03 uncertain 3: whether a rejected address puts the tab in the error status. It does,
+/// though list and watch live on, so the reason stays in the status bar until the next open.
+pub fn rejected_address_is_error_status() -> bool {
+    true
+}
+
+/// Spec 03 uncertain 8: whether a watch update takes the selection computed from the snapshot
+/// it started with, overwriting what the user selected while it ran.
+pub fn watch_update_overwrites_selection() -> bool {
+    true
+}
+
+/// Spec 03 uncertain 9: whether leaving the folder ends an inline rename. It does not, so the
+/// editor can attach to a same-named item in the new folder.
+pub fn leaving_folder_ends_rename() -> bool {
+    false
+}
+
+/// Spec 03 uncertain 12: whether a failed single-entry read ends the watch. It does, silently;
+/// external changes are missed until the next open or refresh.
+pub fn failed_reread_ends_watch() -> bool {
+    true
+}
+
+/// Spec 03 uncertain 14: whether restoring a folder's view with another group key re-sorts the
+/// list still on screen before the new folder's first batch replaces it.
+pub fn restored_group_resorts_shown_list() -> bool {
+    true
+}
+
+/// Spec 03 uncertain 19: whether a same-folder reread closes the address box and overwrites
+/// what was being typed with the folder's path.
+pub fn reread_closes_address_edit() -> bool {
+    true
+}
