@@ -344,8 +344,15 @@ impl Location {
         cells
     }
 
+    /// At `\\server` the entries are shares: no working directory for tools, nothing to watch.
     pub fn caps(&self) -> Caps {
-        todo!()
+        let folder = !self.is_server();
+        Caps {
+            can_write: true,
+            can_watch: folder,
+            can_run_tools: folder,
+            shell_menu: true,
+        }
     }
 }
 
