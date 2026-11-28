@@ -131,6 +131,50 @@ fn drives_fill_the_tree_a_node_opens_on_demand_and_a_click_opens_it_in_the_activ
     assert_eq!(s.labels("tree-node").len(), 3);
 }
 
+fn selected_node(s: &Screen) -> String {
+    let nodes = s.all("tree-node").into_iter();
+    let mut chosen = nodes.filter(|n| n.accessible_item_selected() == Some(true));
+    let label = chosen.next().and_then(|n| n.accessible_label());
+    label.unwrap_or_default().to_string()
+}
+
+/// Spec 05 키보드 맵 트리: the keys a tree control has. Left on a node that is not open
+/// goes to its parent, right on an open one to its first child, Home and End to the ends,
+/// PageUp and PageDown a screenful.
+#[test]
+fn the_tree_moves_to_the_parent_the_first_child_and_the_ends_by_key() {
+    let s = desk();
+    press(&labelled(&s, "tree-arrow", "데이터 (D:)"));
+    s.serve_children(&[("백업", "D:\\백업"), ("측정", "D:\\측정")]);
+    press(&labelled(&s, "tree-node", "측정"));
+    s.serve_opens(listing);
+    assert_eq!(selected_node(&s), "측정");
+
+    s.press(&[], Vk::LEFT, Key::LeftArrow);
+    s.serve_opens(listing);
+    assert_eq!(selected_node(&s), "데이터 (D:)", "left goes to the parent");
+    assert_eq!(s.labels("tree-node").len(), 5, "and folds nothing");
+
+    s.press(&[], Vk::RIGHT, Key::RightArrow);
+    s.serve_opens(listing);
+    assert_eq!(selected_node(&s), "백업", "right goes to the first child");
+
+    s.press(&[], Vk::HOME, Key::Home);
+    assert_eq!(selected_node(&s), "즐겨찾기");
+    s.press(&[], Vk::END, Key::End);
+    s.serve_opens(listing);
+    assert_eq!(selected_node(&s), "측정");
+    s.press(&[], Vk::PRIOR, Key::PageUp);
+    assert_eq!(
+        selected_node(&s),
+        "즐겨찾기",
+        "five rows are less than a screenful"
+    );
+    s.press(&[], Vk::NEXT, Key::PageDown);
+    s.serve_opens(listing);
+    assert_eq!(selected_node(&s), "측정");
+}
+
 #[test]
 fn a_favorite_is_renamed_in_place_from_its_menu() {
     let s = desk();
