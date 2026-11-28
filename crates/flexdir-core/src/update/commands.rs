@@ -3,7 +3,7 @@
 use crate::command::{self, Command};
 use crate::effect::{Owner, Slot};
 use crate::msg::Target;
-use crate::state::{App, FollowUp, OpenReason, Tab};
+use crate::state::{App, FollowUp, OpenReason, Opener, Tab};
 use crate::update::{
     files, input, io, lifecycle, listing, nav, settings, tabs, tools, tree, workspace,
 };
@@ -105,7 +105,7 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
     if let Some((id, before)) = opening {
         if let Some((tab, _)) = io::tab_mut(app, id) {
             if tab.nav.gen != before {
-                tab.nav.opened_by = Some(cmd);
+                tab.nav.opened_by = Some(Opener::Command(cmd));
             }
         }
     }

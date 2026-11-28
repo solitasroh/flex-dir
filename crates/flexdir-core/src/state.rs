@@ -432,9 +432,9 @@ pub struct Nav {
     /// The watch a leaving tab let go of; this tab opens when its `Reply::Released` arrives
     /// (spec 03 §4.6).
     pub(crate) awaiting_release: Option<CancelKey>,
-    /// The command that started the open still running; it is not taken again until that
-    /// open ends or a later one replaces it (spec 03 §2.8).
-    pub(crate) opened_by: Option<Command>,
+    /// What started the open still running; it is not taken again until that open ends or
+    /// a later one replaces it (spec 03 §2.8).
+    pub(crate) opened_by: Option<Opener>,
     /// When the folder changed, for the first-item timing; cleared by the first list change
     /// after it (spec 06 §12.4).
     pub(crate) first_item_since: Option<u64>,
@@ -442,6 +442,13 @@ pub struct Nav {
     pub(crate) address_editing: bool,
     /// Frozen when the answer arrives; empty while unknown, never `0 B` (spec 03 §18.2).
     pub(crate) free_space: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    Command(Command),
+    /// Enter in the address box or a breadcrumb click.
+    Address,
 }
 
 /// Where the current open is. Each phase names the reply it waits for.

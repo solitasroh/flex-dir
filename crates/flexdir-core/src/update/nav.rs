@@ -12,7 +12,7 @@ use crate::persist::{iso_local, perf_line, FolderView, PerfPoint};
 use crate::policy;
 use crate::selection::Selection;
 use crate::state::{
-    Content, Gen, KnownFolders, Nav, OpenPhase, OpenReason, Status, Tab, TabId, Workspace,
+    Content, Gen, KnownFolders, Nav, OpenPhase, OpenReason, Opener, Status, Tab, TabId, Workspace,
     FIRST_TAB,
 };
 use crate::update::listing::{self, Labels};
@@ -77,11 +77,19 @@ pub fn refresh(tab: &mut Tab, reason: OpenReason, out: &mut Out) {
     }
 }
 
-/// Enter in the address box or a breadcrumb click.
+/// Enter in the address box or a breadcrumb click. Not taken while the open the previous
+/// one started is still going (spec 03 §2.8).
 pub fn submit_address(tab: &mut Tab, text: &str, out: &mut Out) {
+    let running = tab.nav.opened_by == Some(Opener::Address) && tab.nav.phase != OpenPhase::Idle;
+    if running && policy::running_command_is_not_taken_again() {
+        return;
+    }
     let units: Vec<u16> = text.encode_utf16().collect();
     match Location::parse(&units) {
-        Ok(to) => navigate(tab, to, out),
+        Ok(to) => {
+            navigate(tab, to, out);
+            tab.nav.opened_by = Some(Opener::Address);
+        }
         Err(e) => on_address_rejected(tab, text, e),
     }
 }
@@ -360,8 +368,11 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
     let climbed = tab.nav.climbed_from.take().is_some();
     if kind == ErrorKind::NotFound && !climbed {
         if let Some(parent) = folder.parent() {
+            // The climb is part of the run that opened the vanished folder.
+            let opener = tab.nav.opened_by;
             tab.nav.history.navigate(parent.clone());
             open(tab, parent, OpenReason::Navigate, Some(reason), out);
+            tab.nav.opened_by = opener;
         }
     }
 }

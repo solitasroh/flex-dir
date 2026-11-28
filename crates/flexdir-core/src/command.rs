@@ -7,7 +7,7 @@
 use crate::msg::Target;
 use crate::policy;
 use crate::sort::SortKey;
-use crate::state::{App, OpenPhase, Scope, SidePanel};
+use crate::state::{App, OpenPhase, Opener, Scope, SidePanel};
 use crate::viewmode::{self, Move, ViewMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -785,7 +785,7 @@ pub fn scope(app: &App, cmd: Command, target: Target) -> Scope {
 /// the open it started has not ended.
 fn running(app: &App, cmd: Command, target: Target) -> bool {
     let opening = |tab: &crate::state::Tab| {
-        tab.nav.opened_by == Some(cmd) && tab.nav.phase != OpenPhase::Idle
+        tab.nav.opened_by == Some(Opener::Command(cmd)) && tab.nav.phase != OpenPhase::Idle
     };
     app.busy.contains(&(scope(app, cmd, target), cmd)) || app.tab(target).is_some_and(opening)
 }

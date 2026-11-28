@@ -162,7 +162,9 @@ fn s03_2_5_completion_sets_empty_or_idle() {
 fn s03_2_8_a_later_open_drops_the_earlier_ones_results() {
     let mut h = Harness::new();
     let tab = h.active_tab();
-    submit(&mut h, "C:\\slow");
+    // The slow open comes from `상위로`: an address is not taken while its own open runs.
+    h.open("C:\\slow\\sub", vec![]);
+    h.command(Command::GoUp, Target::Active);
     let slow = h.answer_view(None);
     h.reply(slow, Reply::Batch(vec![file("s000", 1)]));
     h.take_effects();
@@ -184,7 +186,7 @@ fn s03_2_8_a_later_open_drops_the_earlier_ones_results() {
 
     submit(&mut h, "C:\\x");
     let x_view = h.take_effects().io(tab, Slot::ViewState);
-    submit(&mut h, "C:\\y");
+    h.command(Command::Refresh, Target::Active);
     h.take_effects();
     h.reply(x_view, Reply::FolderView(None));
     assert!(

@@ -20,7 +20,7 @@ use flexdir::ui::{FocusZone, Main};
 use flexdir_core::command::Vk;
 use flexdir_core::effect::{Effect, Job, Reply, Slot};
 use flexdir_core::item::{FolderChange, TimeZone, UtcTicks};
-use flexdir_core::msg::{Input, Msg};
+use flexdir_core::msg::{Input, Life, Msg};
 use flexdir_core::testing::{dir, file};
 use flexdir_core::text::WStr;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -82,14 +82,15 @@ fn only_the_visible_window_is_drawn_and_the_wheel_moves_it() {
 #[test]
 fn a_late_batch_of_the_folder_left_behind_never_reaches_the_screen() {
     let s = screen();
-    s.submit_address("C:\\first");
+    s.submit_address("C:\\second\\first");
     let (view, _) = s.take(Slot::ViewState);
     s.reply(view, Reply::FolderView(None));
     let (first, _) = s.take(Slot::Enumerate);
     s.reply(first, Reply::Batch(vec![file("from-first.txt", 1)]));
     assert_eq!(s.rows(), ["from-first.txt"]);
 
-    s.submit_address("C:\\second");
+    // Up to `C:\second`: an address is not taken while the open it started still runs.
+    s.click("nav-up");
     let (view, _) = s.take(Slot::ViewState);
     s.reply(view, Reply::FolderView(None));
     s.reply(first, Reply::Batch(files("stale", 50)));
@@ -232,21 +233,20 @@ fn a_message_sent_while_one_is_being_handled_waits_its_turn() {
     testing_backend();
     let ui = Main::new().expect("the window builds");
     let slot: Rc<RefCell<Option<Rc<Runtime>>>> = Rc::new(RefCell::new(None));
-    let view_reads = Rc::new(RefCell::new(Vec::new()));
-    let (inner, seen) = (slot.clone(), view_reads.clone());
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let (inner, seen) = (slot.clone(), asked.clone());
     // `submit` runs in the middle of a dispatch, like a drop inside a drag-out loop. The
-    // first open's watch request sends a second open from in there.
+    // open's watch request sends a second message from in there: the window lost
+    // activation, which asks for a save.
     let rt = flexdir::start(&ui, machine(fixed_clock), move |e| {
         let Effect::Io(r) = e else { return };
-        match (r.key.slot, r.key.gen) {
-            (Slot::Watch, 1) => {
+        match (r.key.slot, &r.job) {
+            (Slot::Watch, _) => {
                 let rt = inner.borrow().clone().expect("the runtime is up");
-                rt.dispatch(Msg::Input(Input::AddressSubmit {
-                    tab: flexdir_core::state::TabId(2),
-                    text: "C:\\second".into(),
-                }));
+                rt.dispatch(Msg::Life(Life::WindowDeactivated));
             }
-            (Slot::ViewState, gen) => seen.borrow_mut().push(gen),
+            (Slot::ViewState, _) => seen.borrow_mut().push("view"),
+            (_, Job::SaveGlobal(_)) => seen.borrow_mut().push("save"),
             _ => {}
         }
     });
@@ -257,9 +257,9 @@ fn a_message_sent_while_one_is_being_handled_waits_its_turn() {
         text: "C:\\first".into(),
     }));
     assert_eq!(
-        *view_reads.borrow(),
-        [1, 2],
-        "the first open's effects all went out before the second open was handled"
+        *asked.borrow(),
+        ["view", "save"],
+        "the open's effects all went out before the second message was handled"
     );
 }
 
@@ -274,14 +274,10 @@ fn one_wake_handles_eight_milliseconds_of_messages_and_the_rest_comes_next() {
             mono_ms: ms.get(),
         }
     });
-    let submits = (0..10).map(|i| {
-        Msg::Input(Input::AddressSubmit {
-            tab: flexdir_core::state::TabId(2),
-            text: format!("C:\\dir{i}"),
-        })
-    });
-    s.rt.dispatch_all(submits);
-    let first_wake = s.count(Slot::ViewState);
+    // Each of these asks for one save: nothing was saved yet, so every one differs from it.
+    let losses = (0..10).map(|_| Msg::Life(Life::WindowDeactivated));
+    s.rt.dispatch_all(losses);
+    let first_wake = s.count(Slot::Store);
     assert!(
         (1..10).contains(&first_wake),
         "{first_wake} of 10 handled in one wake"
@@ -289,7 +285,7 @@ fn one_wake_handles_eight_milliseconds_of_messages_and_the_rest_comes_next() {
     for _ in 0..20 {
         tick();
     }
-    assert_eq!(s.count(Slot::ViewState), 10);
+    assert_eq!(s.count(Slot::Store), 10);
 }
 
 /// A time zone that fails once after it is told to: the reducer asks it inside a step.
