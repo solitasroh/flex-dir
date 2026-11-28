@@ -104,6 +104,29 @@ pub fn tree_columns(visible: bool, width: f32) -> (f32, f32) {
     (usable, SPLITTER)
 }
 
+/// Narrowest a column edge drag or autofit leaves a Details column (spec 05 컬럼 경계 끌기).
+/// The pane clamps again to its own range (spec 03 §24).
+pub const COLUMN_EDGE_MIN: f32 = 32.0;
+
+/// The width while a column edge is dragged: the width at the start plus how far the pointer
+/// is from where it started, not a sum of per-move steps (the handle moves with the edge, so
+/// steps come back with the opposite sign). NaN is the minimum too.
+pub fn column_drag_width(start_width: f32, start_x: f32, x: f32) -> f32 {
+    (start_width + (x - start_x)).max(COLUMN_EDGE_MIN)
+}
+
+/// Double click on a column edge: the widest of the measured header and visible cells, plus
+/// 2. Measurements that are not a positive finite width are dropped; with none left the
+/// width does not change.
+pub fn autofit_width(measured: &[f32]) -> Option<f32> {
+    measured
+        .iter()
+        .copied()
+        .filter(|w| w.is_finite() && *w > 0.0)
+        .reduce(f32::max)
+        .map(|w| (w + 2.0).max(COLUMN_EDGE_MIN))
+}
+
 /// Which toolbar items fold. `items` are (fold rank, natural width) in declaration order,
 /// right-aligned ones included and `···` left out. Rank 0 never folds; the lowest rank folds
 /// first and a rank folds as one group. Nothing folds while everything fits (`f32::INFINITY`
