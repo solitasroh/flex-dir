@@ -1,10 +1,11 @@
 //! Spec 03 §25: when each command can run, as the toolbar shows it and as running it finds,
 //! and its "async" column (spec 03 §2.8, 04 §13).
 use flexdir_core::command::{spec, Command, Extend};
-use flexdir_core::effect::{Reply, Slot};
-use flexdir_core::msg::Target;
+use flexdir_core::effect::{Failure, Job, Reply, Slot};
+use flexdir_core::error::ErrorKind;
+use flexdir_core::msg::{Input, Target};
 use flexdir_core::sort::SortKey;
-use flexdir_core::testing::{dir, file, Harness};
+use flexdir_core::testing::{dir, file, loc, Harness};
 use flexdir_core::view::{ButtonAction, ToolItemView};
 use flexdir_core::viewmode::{Move, ViewMode};
 
@@ -138,6 +139,71 @@ fn s03_25_a_running_paste_stays_disabled() {
     );
     h.reply(copy, Reply::End(Ok(())));
     assert!(h.enabled(C::Paste, Target::Active));
+}
+
+fn open_asked(h: &mut Harness) -> Option<String> {
+    let tab = h.active_tab();
+    let fx = h.take_effects();
+    fx.try_io(tab, Slot::ViewState)?;
+    match fx.job(tab, Slot::ViewState) {
+        Job::LoadFolderView(at) => Some(at.display().to_display()),
+        _ => None,
+    }
+}
+
+/// §2.8, the 주소 열기 row: while the open an address started is still going, Enter in the
+/// address box (and a breadcrumb click) is not taken again.
+#[test]
+fn s03_25_an_address_is_not_opened_again_while_its_open_runs() {
+    let mut h = Harness::new();
+    let tab = h.active_tab();
+    let submit = |h: &mut Harness, text: &str| {
+        h.input(Input::AddressSubmit {
+            tab,
+            text: text.into(),
+        })
+    };
+    submit(&mut h, "C:\\slow");
+    assert_eq!(open_asked(&mut h).as_deref(), Some("C:\\slow"));
+    submit(&mut h, "C:\\other");
+    assert_eq!(open_asked(&mut h), None, "the first open is still going");
+
+    h.serve(vec![file("a", 1)]);
+    h.take_effects();
+    submit(&mut h, "C:\\other");
+    assert_eq!(open_asked(&mut h).as_deref(), Some("C:\\other"));
+
+    // Another command's open replaces it, and the address is taken again.
+    h.command(C::Refresh, Target::Active);
+    h.take_effects();
+    submit(&mut h, "C:\\third");
+    assert_eq!(open_asked(&mut h).as_deref(), Some("C:\\third"));
+}
+
+/// §2.6, §2.8: the climb out of a vanished folder is part of the run that opened it. `뒤로`
+/// stays disabled until the parent is listed.
+#[test]
+fn s03_25_the_not_found_climb_belongs_to_the_command_that_opened() {
+    let mut h = Harness::new();
+    h.open("C:\\a", vec![]);
+    h.open("C:\\b\\gone", vec![]);
+    h.open("C:\\c", vec![]);
+    h.command(C::GoBack, Target::Active);
+    assert!(!h.enabled(C::GoBack, Target::Active));
+    let en = h.answer_view(None);
+    let gone = Failure::Location {
+        kind: ErrorKind::NotFound,
+        at: loc("C:\\b\\gone"),
+        code: 0,
+    };
+    h.reply(en, Reply::End(Err(gone)));
+    assert_eq!(open_asked(&mut h).as_deref(), Some("C:\\b"));
+    assert!(
+        !h.enabled(C::GoBack, Target::Active),
+        "the parent is still being opened"
+    );
+    h.serve(vec![]);
+    assert!(h.enabled(C::GoBack, Target::Active));
 }
 
 /// The 그룹 변경 row is always runnable; only its dropdown greys outside Details (05 3-2).
