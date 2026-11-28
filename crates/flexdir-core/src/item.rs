@@ -1,4 +1,5 @@
 //! Listing entries and the pure transforms over them. Spec 01 §3-§4, §7-§12.
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::location::Location;
@@ -142,8 +143,49 @@ pub struct ChangeBatch {
     pub full_refresh: bool,
 }
 impl ChangeBatch {
-    pub fn from(_changes: &[FolderChange]) -> ChangeBatch {
-        todo!()
+    /// The last notification for a name (case-insensitive) decides its fate; names keep their
+    /// first appearance's order and spelling. A rename rereads the new name and never removes
+    /// the old one: removal would drop it from the selection. One overflow voids the rest.
+    pub fn from(changes: &[FolderChange]) -> ChangeBatch {
+        if changes.iter().any(|c| matches!(c, FolderChange::Overflow)) {
+            return ChangeBatch {
+                full_refresh: true,
+                ..ChangeBatch::default()
+            };
+        }
+        let mut slot: HashMap<Name, usize> = HashMap::new();
+        let mut fate: Vec<(WStr, bool)> = Vec::new();
+        let mut mark = |name: &WStr, removed: bool| {
+            let i = *slot.entry(Name::new(name.clone())).or_insert_with(|| {
+                fate.push((name.clone(), removed));
+                fate.len() - 1
+            });
+            fate[i].1 = removed;
+        };
+        let mut renames = Vec::new();
+        let mut seen: HashSet<(Name, Name)> = HashSet::new();
+        for change in changes {
+            match change {
+                FolderChange::Added(n) | FolderChange::Changed(n) => mark(n, false),
+                FolderChange::Removed(n) => mark(n, true),
+                FolderChange::Renamed { old, new } => {
+                    mark(new, false);
+                    if !old.units().is_empty()
+                        && seen.insert((Name::new(old.clone()), Name::new(new.clone())))
+                    {
+                        renames.push((old.clone(), new.clone()));
+                    }
+                }
+                FolderChange::Overflow => unreachable!("handled above"),
+            }
+        }
+        let (removals, reread): (Vec<_>, Vec<_>) = fate.into_iter().partition(|&(_, r)| r);
+        ChangeBatch {
+            reread: reread.into_iter().map(|(n, _)| n).collect(),
+            removals: removals.into_iter().map(|(n, _)| n).collect(),
+            renames,
+            full_refresh: false,
+        }
     }
 }
 
