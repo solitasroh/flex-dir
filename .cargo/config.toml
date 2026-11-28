@@ -1,3 +1,7 @@
 # Element ids like `Main::items` reach the test backend and UI Automation only with this.
 [env]
 SLINT_EMIT_DEBUG_INFO = "1"
+
+# The C runtime is linked in: the app must start on a PC that has no VC++ redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
