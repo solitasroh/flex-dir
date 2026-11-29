@@ -758,8 +758,8 @@ C# 의 포트 20여 개와 fake·계약 테스트가 하던 일을 "내보낸 Jo
 | 트레이 아이콘·메뉴와 테마 변경 감지가 UI 스레드에서 된다 | 숨은 창 + `Shell_NotifyIconW`, 창 프로시저에서는 `upgrade_in_event_loop` 로 넘긴다. `SetWindowSubclass` 로 `WM_SETTINGCHANGE` 의 `ImmersiveColorSet` 을 받는다 |
 | `Path { commands: <문자열 속성> }` 가 컴파일된다 | 툴바 아이콘을 목록 모델의 경로 문자열로 그린다. 런타임에 다시 그려지는지는 사람이 보지 않았다 |
 | `slint!` 매크로는 `#[edition = "1.19"]` 가 없으면 deprecated 경고를 낸다 | 모든 `.slint` 진입점에 edition 을 적는다 |
-| 배율이 다른 모니터로 옮기면 winit 이 `WM_DPICHANGED` 를 받아 논리 크기가 같게 창 크기를 바꾸고(150% 의 1920×1200 ↔ 100% 의 1280×800), Slint 가 새 배율로 다시 배치한다. 두 렌더러 모두 같다(별도 데스크톱 실제 창 시험으로 확인) | 창 서브클래스는 `WM_DPICHANGED`·`WM_NCCALCSIZE`·`WM_GETMINMAXINFO` 를 다루지 않는다. 타이틀바 판정은 물을 때마다 `scale_factor()` 와 창에서 읽고, 끌기 거리는 `PlacementChanged` 때 배율을 다시 본다 |
-| Slint 의 winit 백엔드는 Windows 에서 모든 창을 `with_transparent(true)` 로 만들고, winit 은 그 창에 빈 영역의 `DwmEnableBlurBehindWindow` 를 건다 | 창 표면의 알파가 그대로 합성된다. 렌더러가 내놓지 않은 픽셀은 창 뒤가 비쳐 보인다. femtovg 는 매 프레임 창 배경색(불투명)으로 전체를 지우고 그린다 |
+| 최대화하지 않은 창을 배율이 다른 모니터로 옮기면 winit 이 `WM_DPICHANGED` 를 받아 논리 크기가 같게 창 크기를 바꾸고(150% 의 1920×1200 ↔ 100% 의 1280×800), Slint 가 새 배율로 다시 배치한다. 두 렌더러 모두 같다. 이 행은 시제품이 아니라 별도 데스크톱 실제 창 시험(`real_window.rs`)으로 확인했다 | 창 서브클래스는 `WM_DPICHANGED`·`WM_NCCALCSIZE`·`WM_GETMINMAXINFO` 를 다루지 않는다. 타이틀바 판정은 물을 때마다 `scale_factor()` 와 창에서 읽고, 끌기 거리는 `PlacementChanged` 때 배율을 다시 본다. 최대화한 창의 배율 변화는 확인하지 않았다 |
+| Slint 의 winit 백엔드는 Windows 에서 모든 창을 `with_transparent(true)` 로 만들고(`no-frame` 과 상관없다), winit 은 그 창에 빈 영역의 `DwmEnableBlurBehindWindow` 를 건다. 이 행은 시제품이 아니라 소스(`i-slint-backend-winit` 1.19.1 `WinitWindowAdapter::window_attributes`, winit 0.30.13 `on_create`)로 확인했다 | femtovg 는 매 프레임 창 배경색(불투명)으로 전체를 지우고 그린다. 합성된 화면에서 창 뒤가 비치는지는 확인하지 않았다 |
 
 코어 가상화가 통과했으므로 사용자 정의 `slint::Model` + 개별 행 알림 경로는 쓰지 않는다.
 
