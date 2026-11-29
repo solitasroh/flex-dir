@@ -758,8 +758,9 @@ C# 의 포트 20여 개와 fake·계약 테스트가 하던 일을 "내보낸 Jo
 | 트레이 아이콘·메뉴와 테마 변경 감지가 UI 스레드에서 된다 | 숨은 창 + `Shell_NotifyIconW`, 창 프로시저에서는 `upgrade_in_event_loop` 로 넘긴다. `SetWindowSubclass` 로 `WM_SETTINGCHANGE` 의 `ImmersiveColorSet` 을 받는다 |
 | `Path { commands: <문자열 속성> }` 가 컴파일된다 | 툴바 아이콘을 목록 모델의 경로 문자열로 그린다. 런타임에 다시 그려지는지는 사람이 보지 않았다 |
 | `slint!` 매크로는 `#[edition = "1.19"]` 가 없으면 deprecated 경고를 낸다 | 모든 `.slint` 진입점에 edition 을 적는다 |
-| 최대화하지 않은 창을 배율이 다른 모니터로 옮기면 winit 이 `WM_DPICHANGED` 를 받아 논리 크기가 같게 창 크기를 바꾸고(150% 의 1920×1200 ↔ 100% 의 1280×800), Slint 가 새 배율로 다시 배치한다. 두 렌더러 모두 같다. 이 행은 시제품이 아니라 별도 데스크톱 실제 창 시험(`real_window.rs`)으로 확인했다 | 창 서브클래스는 `WM_DPICHANGED`·`WM_NCCALCSIZE`·`WM_GETMINMAXINFO` 를 다루지 않는다. 타이틀바 판정은 물을 때마다 `scale_factor()` 와 창에서 읽고, 끌기 거리는 `PlacementChanged` 때 배율을 다시 본다. 최대화한 창의 배율 변화는 확인하지 않았다 |
-| Slint 의 winit 백엔드는 Windows 에서 모든 창을 `with_transparent(true)` 로 만들고(`no-frame` 과 상관없다), winit 은 그 창에 빈 영역의 `DwmEnableBlurBehindWindow` 를 건다. 이 행은 시제품이 아니라 소스(`i-slint-backend-winit` 1.19.1 `WinitWindowAdapter::window_attributes`, winit 0.30.13 `on_create`)로 확인했다 | femtovg 는 매 프레임 창 배경색(불투명)으로 전체를 지우고 그린다. 합성된 화면에서 창 뒤가 비치는지는 확인하지 않았다 |
+| 최대화하지 않은 창을 배율이 다른 모니터로 옮기면 winit 이 `WM_DPICHANGED` 를 받아 논리 크기가 같게 창 크기를 바꾸고(150% 의 1920×1200 ↔ 100% 의 1280×800), Slint 가 새 배율로 다시 배치한다. 이 행은 시제품이 아니라 별도 데스크톱 실제 창 시험(`real_window.rs`)으로 확인했다 | 창 서브클래스는 `WM_DPICHANGED`·`WM_NCCALCSIZE`·`WM_GETMINMAXINFO` 를 다루지 않는다. 타이틀바 판정은 물을 때마다 `scale_factor()` 와 창에서 읽고, 끌기 거리는 `PlacementChanged` 때 배율을 다시 본다. 최대화한 창의 배율 변화는 확인하지 않았다 |
+| 창은 CPU 가 그린다(소프트웨어 렌더러). 실행 파일에 GPU 렌더러가 들어 있지 않고 OpenGL 을 싣지 않는다. 그리기는 바뀐 영역만 한다: softbuffer 의 Win32 버퍼는 한 번 내보낸 뒤 나이가 1이라 렌더러가 버퍼를 다시 쓰고, 내보낼 때 바뀐 사각형만 창에 옮긴다(`i-slint-backend-winit` 1.19.1 `renderer/sw.rs`, softbuffer 0.4.8 `backends/win32.rs`). 소스로 확인했다 | `main` 이 `BackendSelector` 로 `winit` 백엔드와 `software` 렌더러를 고른다. `SLINT_BACKEND` 는 읽지 않는다. 별도 데스크톱 최대화 창(2560×1528, 144 DPI), 2만 항목을 휠로 넘길 때 한 번 그리는 데 든 시간의 중앙값은 1분할 6~8 ms, 4분할 2 ms 안팎이다(바뀐 페인만 다시 그린다). 측정마다 400 ms 넘는 그리기가 한두 번 있었고(GPU 렌더러를 넣은 판의 소프트웨어 렌더러에서도 같았다) 원인은 확인하지 않았다 |
+| Slint 의 winit 백엔드는 Windows 에서 모든 창을 `with_transparent(true)` 로 만든다(`no-frame` 과 상관없다, `WinitWindowAdapter::window_attributes`). winit 은 투명 창에만 빈 영역의 `DwmEnableBlurBehindWindow` 를 건다(winit 0.30.13 `window.rs` `on_create`). 소스로 확인했다 | `main` 이 `with_winit_window_attributes_hook` 으로 창을 불투명하게 만든다(slint 의 `unstable-winit-030`, 판은 `=1.19.1` 로 고정). 배율이 다른 모니터로 옮기면 창 대부분이 비치고 띠 하나만 그려진다는 신고가 있었고 자동으로 재현하지 못했다. Slint 의 `WM_ERASEBKGND` 서브클래스는 소프트웨어 렌더러에서 아무것도 칠하지 않고(`presentation_may_use_transparency` 가 기본값 거짓), winit 의 창 클래스에는 배경 붓이 없다. 그래서 창이 커진 직후 새로 드러난 곳은 다음 그리기까지 칠해지지 않는다(별도 데스크톱에서 `WM_SIZE` 뒤 `WM_PAINT` 까지 4~9 ms). 불투명 창에서 그곳이 화면에 어떻게 보이는지는 확인하지 못했다 |
 
 코어 가상화가 통과했으므로 사용자 정의 `slint::Model` + 개별 행 알림 경로는 쓰지 않는다.
 
@@ -934,11 +935,12 @@ UIA 좌표를 96 DPI 로 줄여서 준다. UIA 의 기본 동작은 요소에 �
 `Toggle`, 선택되는 행은 `Select`). 타이틀바의 판정은 창에 `WM_NCHITTEST` 를 보내 묻고, 수정키가 낀 단축키는 그 데스크톱의
 입력 스레드와 키 상태를 잠깐 공유해 키 메시지로 보낸다.
 
-실제 창 시험은 소프트웨어 렌더러(`SLINT_BACKEND=winit-software`)로 띄운다. 기본 렌더러(femtovg, OpenGL)의 창은
-별도 데스크톱에서도 GPU 로 그려지지만 `PrintWindow` 캡처가 전부 검정으로 나와 픽셀을 볼 수 없다. 그래서 배율이 다른
-모니터로 옮기는 시험은 두 렌더러로 띄워, 픽셀이 아니라 창 사각형·클라이언트 영역·DPI·UIA 사각형·`WM_NCHITTEST` 로 본다.
-이 시험은 배율이 다른 모니터가 둘 이상일 때만 돌고, 아니면 "건너뜀" 을 출력한다. 별도 데스크톱은 DWM 이 합성하지 않는다
-(화면 DC 의 `BitBlt` 가 실패한다). 창이 투명하게 합성되는지, 뒤가 비치는지는 거기서 볼 수 없다.
+실제 창 시험은 제품과 같은 소프트웨어 렌더러로 띄우고, `PrintWindow` 로 픽셀을 본다. 배율이 다른 모니터로 옮기는 시험은 창 사각형·클라이언트
+영역·DPI·UIA 사각형(탭과 첫 행이 새 배율의 자리에 있는지)·`WM_NCHITTEST` 로 본다. 이 시험은 배율이 다른 모니터가 둘 이상일 때만
+돌고, 아니면 `건너뜀` 을 출력한다. 별도 데스크톱은 DWM 이 합성하지 않는다(화면 DC 의 `BitBlt` 가 실패한다). 창이 합성된 모습,
+뒤가 비치는지는 거기서 볼 수 없다. `PrintWindow` 캡처의 알파는 창이 투명할 때도 전부 불투명으로 나와 투명 여부를 가리지 못한다.
+창 크기를 키운 직후의 캡처에는 검은 영역이 몇백 ms 남는 때가 있다(투명 창과 불투명 창이 같다). 그때도 앱은 `WM_SIZE`
+뒤의 `WM_PAINT` 에서 창 전체를 갱신 영역으로 받았다. 그 검정이 실제 화면에도 남는지는 확인하지 못했고, 시험하지 않는다.
 
 사용자의 화면을 건드리는 시험 — 전경 `SendInput`, 실제 클립보드 왕복 — 은 환경 변수로만 켜고 기본 실행에서는 돌지 않는다.
 `SendInput` 은 입력 데스크톱에서만 동작해 별도 데스크톱에서 쓸 수 없다. 그래서 단축키 판정은 `(가상 키, 수정키) -> Command` 인 core 의
@@ -956,7 +958,7 @@ UIA 좌표를 96 DPI 로 줄여서 준다. UIA 의 기본 동작은 요소에 �
 
 자동으로 확인하지 못하는 것: 한글 IME 조합과 확정, 탐색기와의 실제 끌어 놓기 루프, shell 컨텍스트 메뉴를 실제로 띄워 고르기와
 오너드로 하위 메뉴의 글자, 트레이 우클릭 메뉴에서 고르기, 스크롤·재클릭 타이밍의 조작감, 다중 모니터 배치, 화면에 합성된
-창의 모습(특히 서로 다른 GPU 에 붙은 모니터 사이로 옮긴 OpenGL 창), 마우스로 끄는 실제 이동 루프, 기존 설치본의 자동
+창의 모습(특히 서로 다른 GPU 에 붙은 모니터 사이로 옮긴 창), 마우스로 끄는 실제 이동 루프, 기존 설치본의 자동
 업데이트. 이 항목들은 통과로 적지 않고 "확인하지 못했다"로 적는다.
 
 ---
