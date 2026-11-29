@@ -3,8 +3,8 @@
 //! A subclass answers `WM_NCHITTEST` for the self-drawn title bar (resize edges, the caption
 //! band, `HTMAXBUTTON` for Windows 11 snap layouts) and reports theme changes, virtual keys,
 //! the mouse's back and forward buttons, the session end and placement changes to the
-//! caller's callbacks, which run on the window's
-//! own (UI) thread. The rules (point to hit code, key message to chord, the maximize toggle,
+//! caller's callbacks, which run on the window's own (UI) thread. It also puts a maximized
+//! window that changed scale at the rectangle the OS suggests. The rules (point to hit code, key message to chord, the maximize toggle,
 //! workspace to screen) are pure functions. Window handles cross as `isize`.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -30,8 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXDRAG, SM_CXICON, SM_CXPADDEDBORDER,
     SM_CXSIZEFRAME, SM_CXSMICON, SM_CYDRAG, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE,
-    WA_INACTIVE, WINDOWPLACEMENT, WINDOWPOS, WM_ACTIVATE, WM_ENDSESSION, WM_KEYDOWN, WM_MOUSEMOVE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WA_INACTIVE, WINDOWPLACEMENT, WINDOWPOS, WM_ACTIVATE, WM_DPICHANGED, WM_ENDSESSION, WM_KEYDOWN,
+    WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
     WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_SETICON, WM_SETTINGCHANGE,
     WM_SYSKEYDOWN, WM_WINDOWPOSCHANGED, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP,
     WS_EX_TOOLWINDOW, XBUTTON1, XBUTTON2,
@@ -640,6 +640,26 @@ unsafe extern "system" fn subclass(
             let flags = unsafe { (*(lparam.0 as *const WINDOWPOS)).flags };
             if !(flags.contains(SWP_NOMOVE) && flags.contains(SWP_NOSIZE)) {
                 state.emit(Event::PlacementChanged);
+            }
+        }
+        // winit keeps a maximized window's old pixel size on a monitor of another scale;
+        // the OS's suggested rectangle is the one that fills the new monitor.
+        WM_DPICHANGED if unsafe { IsZoomed(hwnd) }.as_bool() => {
+            // SAFETY: for WM_DPICHANGED lParam points at a RECT; it is copied before winit
+            // runs. The arguments are the ones this procedure received.
+            unsafe {
+                let r = *(lparam.0 as *const RECT);
+                let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                return result;
             }
         }
         WM_ACTIVATE if wparam.0 & 0xFFFF == WA_INACTIVE as usize => state.emit(Event::Deactivated),
