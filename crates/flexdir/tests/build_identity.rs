@@ -119,6 +119,22 @@ fn the_product_icon_and_the_dpi_manifest_are_in_the_executable() {
     assert!(Image::read().holds(b"PerMonitorV2").is_some());
 }
 
+/// The screen is drawn by the CPU. A GPU renderer would bring OpenGL with it.
+#[test]
+fn the_executable_carries_no_opengl() {
+    let image = Image::read();
+    let imports = image.imports();
+    assert!(
+        !imports.contains(&"opengl32.dll".to_string()),
+        "{imports:?}"
+    );
+    assert_eq!(
+        image.holds(b"opengl32"),
+        None,
+        "the name of the OpenGL library"
+    );
+}
+
 /// A debug build keeps its console for the diagnostics it prints there.
 #[test]
 fn a_release_build_opens_no_console() {

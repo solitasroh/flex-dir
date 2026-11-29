@@ -5,6 +5,8 @@ mod chrome;
 mod elements;
 mod input;
 mod panes;
+#[path = "../png/mod.rs"]
+mod png;
 mod scene;
 mod screen;
 mod shots;

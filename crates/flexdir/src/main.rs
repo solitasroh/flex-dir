@@ -232,6 +232,13 @@ mod app {
 
     /// The resident process, from its first activation to the end of its teardown.
     fn resident(primary: &Held, args: &[OsString]) -> Result<(), slint::PlatformError> {
+        // Slint makes every winit window transparent; a see-through window was reported
+        // after moving it to a monitor on another GPU.
+        slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .renderer_name("software".into())
+            .with_winit_window_attributes_hook(|attributes| attributes.with_transparent(false))
+            .select()?;
         let ui = Main::new()?;
         let machine = machine();
         let state_folder = machine.state_folder.clone();

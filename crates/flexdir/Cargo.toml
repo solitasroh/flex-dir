@@ -16,7 +16,17 @@ path = "src/main.rs"
 # need no executor. Only `exec`, `window` and `main` are Windows code.
 [dependencies]
 flexdir-core = { path = "../flexdir-core" }
-slint = { version = "=1.19.1", features = ["raw-window-handle-06"] }
+# The CPU draws the window and no GPU renderer is built in. `unstable-winit-030` is what lets
+# `main` make the window opaque; the exact version pin keeps that API from moving.
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "accessibility",
+    "backend-winit",
+    "renderer-software",
+    "raw-window-handle-06",
+    "unstable-winit-030",
+] }
 
 [target.'cfg(windows)'.dependencies]
 flexdir-win = { path = "../flexdir-win" }

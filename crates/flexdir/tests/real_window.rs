@@ -4,6 +4,7 @@
 #![cfg(windows)]
 
 mod desktop;
+mod png;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -52,15 +53,8 @@ impl Apart {
     }
 
     fn launch(&self, desk: &Desktop, args: &[&str]) -> Process {
-        // The software renderer needs no GPU surface, which a desktop nobody looks at may
-        // lack.
-        self.launch_on(desk, args, "winit-software")
-    }
-
-    fn launch_on(&self, desk: &Desktop, args: &[&str], backend: &str) -> Process {
         let state = self.state.display().to_string();
         let env = [
-            ("SLINT_BACKEND", backend),
             ("FLEXDIR_TEST_STATE_DIR", state.as_str()),
             ("FLEXDIR_TEST_INSTANCE_NAME", self.instance.as_str()),
             ("FLEXDIR_TEST_NO_TRAY_ICON", "1"),
@@ -829,12 +823,33 @@ struct Themed {
     icon_pixels: usize,
     light: Option<u32>,
     dark: Option<u32>,
+    /// Pixels the capture holds that are not opaque or are pure black, in each theme.
+    unpainted: [(usize, usize); 2],
+}
+
+/// How many pixels of what `PrintWindow` draws are not opaque, and how many are pure black:
+/// neither theme paints either. The outermost ring is the frame the OS draws in its own colour.
+fn unpainted(window: Window) -> (usize, usize) {
+    let (w, h, pixels) = window.argb();
+    let inside = |at: &usize| {
+        let (x, y) = ((*at as i32) % w, (*at as i32) / w);
+        x > 0 && y > 0 && x < w - 1 && y < h - 1
+    };
+    let drawn: Vec<u32> = (0..pixels.len())
+        .filter(inside)
+        .map(|at| pixels[at])
+        .collect();
+    let see_through = drawn.iter().filter(|p| **p >> 24 != 0xff).count();
+    let black = drawn.iter().filter(|p| **p & 0x00ff_ffff == 0).count();
+    (see_through, black)
 }
 
 #[test]
 fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_and_saved() {
     let apart = Apart::new("theme");
     let (folder, name) = folder_with_a_file(&apart, "themed");
+    // The software renderer draws the glyphs itself; a Hangul name shows they come out.
+    std::fs::write(apart.root.join("themed").join("한글 이름.txt"), b"x").expect("write");
     let desk = Desktop::new("theme");
     let app = apart.launch(&desk, &[&folder]);
     let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
@@ -853,7 +868,7 @@ fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_an
         };
         let icon_pixels = wait_for(STEP, drawn).unwrap_or(0);
 
-        let pick = |theme: &str, face: u32| -> Result<Option<u32>, String> {
+        let pick = |theme: &str, face: u32| -> Result<(Option<u32>, (usize, usize)), String> {
             for (id, name) in [
                 ("activity-settings", "설정"),
                 ("setting-radio", theme),
@@ -864,14 +879,17 @@ fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_an
                     .ok_or_else(|| format!("no {id} {name} among {:?}", uia.names(id)))?;
             }
             let painted = || window.colour_from_corner(60, 120).filter(|c| *c == face);
-            Ok(wait_for(STEP, painted).or_else(|| window.colour_from_corner(60, 120)))
+            let colour = wait_for(STEP, painted).or_else(|| window.colour_from_corner(60, 120));
+            window.save(&format!("{}dpi-{theme}", window.dpi()));
+            Ok((colour, unpainted(window)))
         };
-        let light = pick("라이트", EDITOR_LIGHT)?;
-        let dark = pick("다크", EDITOR_DARK)?;
+        let (light, in_light) = pick("라이트", EDITOR_LIGHT)?;
+        let (dark, in_dark) = pick("다크", EDITOR_DARK)?;
         Ok(Themed {
             icon_pixels,
             light,
             dark,
+            unpainted: [in_light, in_dark],
         })
     });
     let saved = wait_for(STEP, || {
@@ -891,10 +909,16 @@ fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_an
     assert_eq!(hex(themed.light), hex(Some(EDITOR_LIGHT)));
     assert_eq!(hex(themed.dark), hex(Some(EDITOR_DARK)));
     assert!(saved.is_some(), "settings.json says the theme is dark");
+    assert_eq!(
+        themed.unpainted,
+        [(0, 0), (0, 0)],
+        "every pixel is painted and opaque in the light theme and the dark one"
+    );
 }
 
-/// The window on one monitor: its DPI, rectangle, client area, where the status bar ends
-/// and what the hit test answers on the maximize button.
+/// The window on one monitor: its DPI, rectangle, client area, where the status bar ends,
+/// what the hit test answers on the maximize button, and where UI Automation puts the tab
+/// and the first row, from the client's top-left.
 #[derive(Debug, PartialEq)]
 struct Seated {
     dpi: u32,
@@ -902,6 +926,17 @@ struct Seated {
     client: Quad,
     status_bottom: i32,
     max_button: isize,
+    tab: Quad,
+    row: Quad,
+}
+
+/// Where UI Automation puts the element `id` named `name`, from the client's top-left.
+fn in_client(window: Window, uia: &Uia, id: &str, name: &str) -> Result<Quad, String> {
+    let (x, y, w, h) = uia
+        .rect(id, name)
+        .ok_or_else(|| format!("no {id} {name:?} among {:?}", uia.names(id)))?;
+    let (cx, cy, _, _) = window.client();
+    Ok((x - cx, y - cy, w, h))
 }
 
 /// Moves the window to `to` and waits until it has the DPI `dpi` and the spec's first size
@@ -934,12 +969,25 @@ fn seat(window: Window, uia: &Uia, to: (i32, i32), dpi: u32) -> Result<Seated, S
         client,
         status_bottom,
         max_button: window.send(WM_NCHITTEST, 0, packed(middle(max))),
+        tab: in_client(window, uia, "tab", "moved")?,
+        row: in_client(window, uia, "row", "file.txt")?,
     })
 }
 
+/// A rectangle measured at `from` DPI, in the pixels of `to` DPI.
+fn rescaled((x, y, w, h): Quad, from: u32, to: u32) -> Quad {
+    let px = |v: i32| (f64::from(v) * f64::from(to) / f64::from(from)).round() as i32;
+    (px(x), px(y), px(w), px(h))
+}
+
+fn near(a: Quad, b: Quad) -> bool {
+    let close = |p: i32, q: i32| (p - q).abs() <= 2;
+    close(a.0, b.0) && close(a.1, b.1) && close(a.2, b.2) && close(a.3, b.3)
+}
+
 /// Spec 05 창 동작: a window moved to a monitor of another scale keeps its size in logical
-/// pixels, fills its client area and keeps its title bar. Both renderers: the GPU one is the
-/// default, the software one is what the other tests draw with.
+/// pixels, fills its client area and keeps its title bar, and UI Automation sees the screen
+/// laid out at the new scale.
 #[test]
 fn a_window_moved_to_a_monitor_of_another_scale_keeps_its_logical_size_and_title_bar() {
     let screens = {
@@ -955,38 +1003,58 @@ fn a_window_moved_to_a_monitor_of_another_scale_keeps_its_logical_size_and_title
         return;
     };
 
-    for backend in ["winit-software", "winit-femtovg"] {
-        let apart = Apart::new("scales");
-        let (folder, name) = folder_with_a_file(&apart, "moved");
-        let desk = Desktop::new("scales");
-        let app = apart.launch_on(&desk, &[&folder], backend);
-        let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
-        let seen = desk.on(WHOLE, move || -> Result<_, String> {
-            let uia = live_root(window).ok_or("no automation root")?;
-            let corner = |((x, y, _, _), _): ((i32, i32, i32, i32), u32)| (x + 60, y + 40);
-            Ok([
+    let apart = Apart::new("scales");
+    let (folder, name) = folder_with_a_file(&apart, "moved");
+    let desk = Desktop::new("scales");
+    let app = apart.launch(&desk, &[&folder]);
+    let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
+    let seen = desk.on(WHOLE, move || -> Result<_, String> {
+        let uia = live_root(window).ok_or("no automation root")?;
+        let at_start = (
+            window.dpi(),
+            in_client(window, &uia, "tab", "moved")?,
+            until(
+                "the first row",
+                || in_client(window, &uia, "row", "file.txt"),
+                Result::is_ok,
+            )??,
+        );
+        let corner = |((x, y, _, _), _): ((i32, i32, i32, i32), u32)| (x + 60, y + 40);
+        Ok((
+            at_start,
+            [
                 seat(window, &uia, corner(away), away.1)?,
                 seat(window, &uia, corner(home), home.1)?,
-            ])
-        });
-        apart.quit();
-        assert_eq!(app.wait_exit(STEP), Some(0));
+            ],
+        ))
+    });
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
 
-        let seen = seen.unwrap_or_else(|e| panic!("{backend}: {e}"));
-        for (seated, monitor) in seen.iter().zip([away, home]) {
-            let (w, h) = (pixels(FIRST.0, monitor.1), pixels(FIRST.1, monitor.1));
-            let ((x, y, _, _), dpi) = monitor;
-            assert_eq!(
-                *seated,
-                Seated {
-                    dpi,
-                    window: (x + 60, y + 40, w, h),
-                    client: (x + 60, y + 40, w, h),
-                    status_bottom: seated.status_bottom,
-                    max_button: HTMAXBUTTON,
-                },
-                "{backend} at {dpi} dpi"
-            );
-        }
+    let ((start_dpi, tab, row), seen) = seen.unwrap_or_else(|e| panic!("{e}"));
+    for (seated, monitor) in seen.iter().zip([away, home]) {
+        let (w, h) = (pixels(FIRST.0, monitor.1), pixels(FIRST.1, monitor.1));
+        let ((x, y, _, _), dpi) = monitor;
+        assert_eq!(
+            *seated,
+            Seated {
+                dpi,
+                window: (x + 60, y + 40, w, h),
+                client: (x + 60, y + 40, w, h),
+                status_bottom: seated.status_bottom,
+                max_button: HTMAXBUTTON,
+                tab: seated.tab,
+                row: seated.row,
+            },
+            "at {dpi} dpi"
+        );
+        let (tab_now, row_now) = (rescaled(tab, start_dpi, dpi), rescaled(row, start_dpi, dpi));
+        assert!(
+            near(seated.tab, tab_now) && near(seated.row, row_now),
+            "at {dpi} dpi UI Automation puts the tab at {:?} and the first row at {:?}, not at \
+             {tab_now:?} and {row_now:?}",
+            seated.tab,
+            seated.row
+        );
     }
 }

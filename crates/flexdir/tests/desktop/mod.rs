@@ -496,6 +496,33 @@ impl Window {
 
     /// Width, height and the pixels of the window as `PrintWindow` draws it, row by row.
     fn capture(self) -> (i32, i32, Vec<u32>) {
+        let (w, h, pixels) = self.argb();
+        (w, h, pixels.into_iter().map(|p| p & 0x00ff_ffff).collect())
+    }
+
+    /// Saves what `PrintWindow` draws as `name`.png in the folder `FLEXDIR_SHOTS` names, when
+    /// the run names one.
+    pub fn save(self, name: &str) {
+        let Some(dir) = std::env::var_os("FLEXDIR_SHOTS") else {
+            return;
+        };
+        let (w, h, pixels) = self.argb();
+        let rgba: Vec<u8> = pixels
+            .iter()
+            .flat_map(|p| {
+                let [b, g, r, a] = p.to_le_bytes();
+                [r, g, b, a]
+            })
+            .collect();
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).expect("the pictures' directory");
+        let png = crate::png::encode(w as u32, h as u32, &rgba);
+        std::fs::write(dir.join(format!("{name}.png")), png).expect("the picture");
+    }
+
+    /// Width, height and the pixels of the window as `PrintWindow` draws it, row by row, as
+    /// `0xAARRGGBB`.
+    pub fn argb(self) -> (i32, i32, Vec<u32>) {
         // SAFETY: GDI objects made here are released here; `bits` is valid for `w * h`
         // pixels while the bitmap lives.
         unsafe {
@@ -521,10 +548,7 @@ impl Window {
                 .expect("a bitmap to print into");
             let previous = SelectObject(dc, bitmap.into());
             let _ = PrintWindow(self.hwnd(), dc, FULL_CONTENT);
-            let pixels: Vec<u32> = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize)
-                .iter()
-                .map(|p| p & 0x00ff_ffff)
-                .collect();
+            let pixels = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).to_vec();
             SelectObject(dc, previous);
             let _ = DeleteObject(bitmap.into());
             let _ = DeleteDC(dc);

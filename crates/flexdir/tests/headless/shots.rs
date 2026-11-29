@@ -19,63 +19,6 @@ const EDITOR_INACTIVE_DARK: (u8, u8, u8) = (0x1b, 0x1d, 0x21);
 const SIDE_DARK: (u8, u8, u8) = (0x18, 0x1a, 0x1e);
 const UPDATE_DARK: (u8, u8, u8) = (0x2a, 0x23, 0x18);
 
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb8_8320 & (!(crc & 1)).wrapping_add(1));
-        }
-    }
-    !crc
-}
-
-fn adler32(bytes: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for &byte in bytes {
-        a = (a + u32::from(byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    (b << 16) | a
-}
-
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend((data.len() as u32).to_be_bytes());
-    let mut body = kind.to_vec();
-    body.extend(data);
-    out.extend(&body);
-    out.extend(crc32(&body).to_be_bytes());
-}
-
-/// An RGBA picture as a PNG whose data is stored, not compressed.
-fn png(shot: &SharedPixelBuffer<Rgba8Pixel>) -> Vec<u8> {
-    let (width, height) = (shot.width(), shot.height());
-    let mut raw = Vec::with_capacity((width as usize * 4 + 1) * height as usize);
-    for line in shot.as_bytes().chunks(width as usize * 4) {
-        raw.push(0);
-        raw.extend(line);
-    }
-    let mut data = vec![0x78, 0x01];
-    let mut blocks = raw.chunks(65_535).peekable();
-    while let Some(block) = blocks.next() {
-        data.push(u8::from(blocks.peek().is_none()));
-        data.extend((block.len() as u16).to_le_bytes());
-        data.extend((!(block.len() as u16)).to_le_bytes());
-        data.extend(block);
-    }
-    data.extend(adler32(&raw).to_be_bytes());
-
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-    let mut header = Vec::new();
-    header.extend(width.to_be_bytes());
-    header.extend(height.to_be_bytes());
-    header.extend([8, 6, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &header);
-    chunk(&mut out, b"IDAT", &data);
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
-
 struct Shot(SharedPixelBuffer<Rgba8Pixel>);
 
 impl Shot {
@@ -104,7 +47,8 @@ fn shoot(s: &Screen, name: &str) -> Shot {
     if let Some(dir) = std::env::var_os("FLEXDIR_SHOTS") {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).expect("the pictures' directory");
-        std::fs::write(dir.join(format!("{name}.png")), png(&shot)).expect("the picture");
+        let png = crate::png::encode(shot.width(), shot.height(), shot.as_bytes());
+        std::fs::write(dir.join(format!("{name}.png")), png).expect("the picture");
     }
     Shot(shot)
 }
