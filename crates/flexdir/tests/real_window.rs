@@ -1058,3 +1058,106 @@ fn a_window_moved_to_a_monitor_of_another_scale_keeps_its_logical_size_and_title
         );
     }
 }
+
+/// The window maximized on one monitor: whether it still is, its DPI, and how far each edge
+/// of its rectangle reaches past the monitor's work area (left, top, right, bottom).
+#[derive(Debug, PartialEq)]
+struct Filled {
+    maximized: bool,
+    dpi: u32,
+    overhang: Quad,
+}
+
+fn filled(window: Window, (x, y, w, h): Quad) -> Filled {
+    let (wx, wy, ww, wh) = window.rect();
+    Filled {
+        maximized: window.is_maximized(),
+        dpi: window.dpi(),
+        overhang: (x - wx, y - wy, wx + ww - (x + w), wy + wh - (y + h)),
+    }
+}
+
+/// Spec 05 창 동작: a maximized window moved to a monitor of another scale stays maximized
+/// and fills that monitor, the way it fills the one it started on.
+#[test]
+fn a_maximized_window_moved_to_a_monitor_of_another_scale_stays_maximized_and_fits_it() {
+    let screens = {
+        let desk = Desktop::new("max-scales");
+        desk.on(STEP, desktop::monitors)
+    };
+    // The saved spot is on the primary monitor, at the origin.
+    let home = screens
+        .iter()
+        .find(|((x, y, _, _), _)| (*x, *y) == (0, 0))
+        .copied();
+    let Some(home) = home else {
+        println!("건너뜀: 원점에 모니터가 없다 {screens:?}");
+        return;
+    };
+    let mut visits: Vec<_> = screens
+        .iter()
+        .filter(|(_, d)| *d != home.1)
+        .copied()
+        .collect();
+    if visits.is_empty() {
+        println!("건너뜀: 배율이 다른 모니터가 둘 이상 있어야 한다 {screens:?}");
+        return;
+    }
+    visits.push(home);
+
+    let apart = Apart::new("max-scales");
+    let (first, _) = folder_with_a_file(&apart, "one");
+    let (second, second_name) = folder_with_a_file(&apart, "two");
+    let (third, _) = folder_with_a_file(&apart, "three");
+    std::fs::create_dir_all(&apart.state).expect("create the state folder");
+    std::fs::write(
+        apart.state.join("view-state.json"),
+        csharp_view_state(&first, &second, &third, true),
+    )
+    .expect("write the state");
+    let desk = Desktop::new("max-scales");
+    let app = apart.launch(&desk, &[]);
+    let window = showing(&desk, app.pid, &second_name).expect("the window comes up");
+    let seen = desk.on(WHOLE, move || -> Result<_, String> {
+        let uia = live_root(window).ok_or("no automation root")?;
+        until("maximized", || window.is_maximized(), |m| *m)?;
+        let work = |((x, y, _, _), _): (Quad, u32)| desktop::work_area((x, y));
+        let at_home = filled(window, work(home));
+        for monitor in visits {
+            let (x, y, w, h) = work(monitor);
+            // Where moving a maximized window to another monitor puts its corner.
+            window.move_to(x - at_home.overhang.0, y - at_home.overhang.1);
+            let overhang = rescaled(at_home.overhang, at_home.dpi, monitor.1);
+            until(
+                &format!("at {} dpi the maximized window", monitor.1),
+                || filled(window, (x, y, w, h)),
+                |f| f.maximized && f.dpi == monitor.1 && near(f.overhang, overhang),
+            )?;
+            let status = || {
+                let name = uia.names("status-left").concat();
+                uia.rect("status-left", &name)
+                    .map(|(_, top, _, height)| top + height)
+                    .unwrap_or(0)
+            };
+            until(
+                &format!("at {} dpi the status bar's bottom", monitor.1),
+                status,
+                |bottom| (y + h - bottom).abs() <= 2,
+            )?;
+            let max = uia
+                .rect("caption-maximize", "")
+                .ok_or("no maximize button")?;
+            let hit = window.send(WM_NCHITTEST, 0, packed(middle(max)));
+            if hit != HTMAXBUTTON {
+                return Err(format!(
+                    "at {} dpi the maximize button hits {hit}",
+                    monitor.1
+                ));
+            }
+        }
+        Ok(())
+    });
+    apart.quit();
+    assert_eq!(app.wait_exit(STEP), Some(0));
+    seen.unwrap_or_else(|e| panic!("{e}"));
+}

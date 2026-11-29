@@ -10,8 +10,9 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
-    EnumDisplayMonitors, GetDC, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    DIB_RGB_COLORS, HDC, HMONITOR,
+    EnumDisplayMonitors, GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC, HMONITOR, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::Com::{
@@ -107,6 +108,25 @@ pub fn monitors() -> Vec<((i32, i32, i32, i32), u32)> {
         );
     }
     found
+}
+
+/// The work area (left, top, width, height) of the monitor nearest a point, in physical
+/// pixels: what a maximized window fills.
+pub fn work_area((x, y): (i32, i32)) -> (i32, i32, i32, i32) {
+    see_real_pixels();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: plain values and a local out structure of the size it names.
+    let _ = unsafe {
+        GetMonitorInfoW(
+            MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        )
+    };
+    let r = info.rcWork;
+    (r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
 /// Makes the test process see the pixels the app draws. Without it the OS hands this
