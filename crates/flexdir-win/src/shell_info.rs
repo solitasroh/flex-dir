@@ -4,7 +4,7 @@
 //! Pixels leave as core `Pixels` (RGBA, premultiplied); `HICON`, `HBITMAP` and DCs are
 //! released inside the function that made them.
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, TryLockError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, TryLockError};
 use std::time::Duration;
 
 use windows::core::PCWSTR;
@@ -145,15 +145,80 @@ pub fn query_type_name(ext: &[u16], dir: bool) -> Option<String> {
     (r != 0).then(|| String::from_utf16_lossy(until_nul(&info.szTypeName)))
 }
 
-/// The smallest system image list that holds the request. Larger and shrunk wastes a 256 KB
-/// jumbo buffer; smaller and stretched is blurry. The real pixel size follows the DPI.
-pub fn image_list(px: u32) -> i32 {
-    (match px {
-        0..=16 => SHIL_SMALL,
-        17..=32 => SHIL_LARGE,
-        33..=48 => SHIL_EXTRALARGE,
-        _ => SHIL_JUMBO,
-    }) as i32
+/// The smallest system image list that holds the request, from the lists' real sizes in
+/// this process (they follow the system DPI: 20, 40, 60 and 256 at 120 DPI); the largest when
+/// none does. Larger and shrunk wastes a 256 KB jumbo buffer; smaller and stretched is blurry.
+pub fn image_list(px: u32, sizes: &[(i32, u32)]) -> i32 {
+    let holds = sizes
+        .iter()
+        .filter(|(_, size)| *size >= px)
+        .min_by_key(|(_, size)| *size);
+    let largest = || sizes.iter().max_by_key(|(_, size)| *size);
+    holds
+        .or_else(largest)
+        .map_or(SHIL_JUMBO as i32, |(list, _)| *list)
+}
+
+/// The system image lists and their icon sizes, read once: they do not change while the
+/// process runs.
+fn list_sizes() -> &'static [(i32, u32)] {
+    static SIZES: OnceLock<Vec<(i32, u32)>> = OnceLock::new();
+    SIZES.get_or_init(|| {
+        let lists = [SHIL_SMALL, SHIL_LARGE, SHIL_EXTRALARGE, SHIL_JUMBO];
+        let size = |list: u32| {
+            // SAFETY: plain COM calls with valid out-pointers.
+            let list: IImageList = unsafe { SHGetImageList(list as i32) }.ok()?;
+            let (mut cx, mut cy) = (0, 0);
+            unsafe { list.GetIconSize(&mut cx, &mut cy) }.ok()?;
+            u32::try_from(cx).ok().map(|cx| cx.max(cy.max(0) as u32))
+        };
+        lists
+            .iter()
+            .filter_map(|&list| Some((list as i32, size(list)?)))
+            .collect()
+    })
+}
+
+/// Premultiplied BGRA of `w`×`h` as `px`×`px`, each pixel the average of the area it covers.
+/// The renderer would shrink by skipping whole rows and columns, an icon's outline among them.
+pub fn fit(w: u32, h: u32, bgra: &[u8], px: u32) -> Vec<u8> {
+    if (w, h) == (px, px) {
+        return bgra.to_vec();
+    }
+    // The spans of the source, in its pixels, that one pixel of the result covers.
+    let spans = |from: u32| -> Vec<Vec<(usize, f64)>> {
+        let step = f64::from(from) / f64::from(px);
+        (0..px)
+            .map(|i| {
+                let (a, b) = (f64::from(i) * step, f64::from(i + 1) * step);
+                (a.floor() as u32..(b.ceil() as u32).min(from))
+                    .map(|j| {
+                        let cover = (f64::from(j + 1)).min(b) - f64::from(j).max(a);
+                        (j as usize, cover)
+                    })
+                    .filter(|(_, cover)| *cover > 0.0)
+                    .collect()
+            })
+            .collect()
+    };
+    let (columns, rows) = (spans(w), spans(h));
+    let mut out = Vec::with_capacity(px as usize * px as usize * 4);
+    for row in &rows {
+        for column in &columns {
+            let (mut sum, mut area) = ([0.0f64; 4], 0.0);
+            for &(y, wy) in row {
+                for &(x, wx) in column {
+                    let at = (y * w as usize + x) * 4;
+                    for (c, total) in sum.iter_mut().enumerate() {
+                        *total += f64::from(bgra[at + c]) * wx * wy;
+                    }
+                    area += wx * wy;
+                }
+            }
+            out.extend(sum.map(|total| (total / area).round().min(255.0) as u8));
+        }
+    }
+    out
 }
 
 /// Top-down BGRA from the shell as core pixels: R and B swapped, nothing else. The alpha is
@@ -244,7 +309,7 @@ fn icon(
         }
         // The system owns the list: it is only released, never destroyed.
         // SAFETY: plain COM calls; the icon is destroyed below.
-        let list: IImageList = unsafe { SHGetImageList(image_list(px)) }.ok()?;
+        let list: IImageList = unsafe { SHGetImageList(image_list(px, list_sizes())) }.ok()?;
         let icon = unsafe { list.GetIcon(info.iIcon, ILD_TRANSPARENT.0) }.ok()?;
         let drawn = draw(icon);
         // SAFETY: the icon came from GetIcon and is destroyed once.
@@ -253,7 +318,7 @@ fn icon(
     })?;
     Ok(bgra.and_then(|(w, h, mut bgra)| {
         opaque_if_blank(&mut bgra);
-        pixels(w, h, &bgra).ok()
+        pixels(px, px, &fit(w, h, &bgra, px)).ok()
     }))
 }
 

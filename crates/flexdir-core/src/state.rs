@@ -228,6 +228,7 @@ impl App {
             window: WindowState {
                 placement: None,
                 minimized: false,
+                scale: 1.0,
             },
             pointer: Pointer {
                 press: Press::Idle,
@@ -643,7 +644,7 @@ pub struct Visuals {
     pub(crate) visible: Vec<ThumbKey>,
     /// What those rows were worked out from: list revision, viewport, view mode and slot
     /// count. While it stands the rows are the same and are not worked out again.
-    pub(crate) drawn_from: Option<(u64, Viewport, ViewMode, Option<usize>)>,
+    pub(crate) drawn_from: Option<(u64, Viewport, ViewMode, Option<usize>, u32)>,
     pub(crate) thumbs: HashMap<ThumbKey, ThumbState>,
     /// Thumbnails of the current generation not asked for yet: the type icons of the drawn
     /// rows are filled first (spec 03 §17.2-4).
@@ -789,4 +790,6 @@ pub struct WindowState {
     /// maximized.
     pub(crate) placement: Option<WindowPlacement>,
     pub(crate) minimized: bool,
+    /// Physical pixels per logical pixel on the window's monitor.
+    pub(crate) scale: f32,
 }

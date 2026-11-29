@@ -123,6 +123,11 @@ pub fn handle(app: &mut App, input: Input, env: &Env, out: &mut Out) {
             maximized,
             minimized,
         } => lifecycle::placement_changed(app, (x, y, w, h), maximized, minimized),
+        Input::DisplayScale { scale } => {
+            if scale.is_finite() && scale > 0.0 {
+                app.window.scale = scale;
+            }
+        }
     }
 }
 

@@ -405,7 +405,7 @@ mod os {
             }
             // The windowing library registers its window class without an icon.
             native::set_icon_from_exe(hwnd);
-            self.rescale_drag_distance();
+            self.rescale();
 
             let bridge = &self.bridge;
             let pictures = Rc::downgrade(bridge);
@@ -484,7 +484,7 @@ mod os {
                 Event::SessionEnded { .. } => {}
                 // A move to a monitor of another scale comes as a change of size.
                 Event::PlacementChanged => {
-                    self.rescale_drag_distance();
+                    self.rescale();
                     self.report_placement(hwnd);
                 }
                 Event::Deactivated => self.save_point(Life::WindowDeactivated),
@@ -505,14 +505,16 @@ mod os {
             }
         }
 
-        /// Tells the core and the screen the drag distance in the window's present scale.
-        fn rescale_drag_distance(&self) {
+        /// Tells the core and the screen the window's present scale, and the drag distance
+        /// in it.
+        fn rescale(&self) {
             let (Some(ui), Some(rt)) = (self.ui.upgrade(), self.rt.upgrade()) else {
                 return;
             };
             let scale = ui.window().scale_factor();
             if self.drag_scale.replace(scale) != scale {
                 rt.set_drag_threshold(drag_threshold(native::drag_distance(), scale));
+                self.send(Msg::Input(Input::DisplayScale { scale }));
             }
         }
 

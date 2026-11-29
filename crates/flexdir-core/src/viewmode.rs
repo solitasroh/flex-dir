@@ -132,6 +132,12 @@ pub const VIEW_MODES: &[ViewModeSpec] = &[
 /// (`MainWindow.xaml:921`).
 pub const GROUP_HEADER_HEIGHT: f32 = 28.0;
 
+/// The size, in the screen's pixels, of the pictures `mode` draws at `scale`: the renderer
+/// draws a picture of that size as it is and shrinks or stretches any other.
+pub fn picture_px(mode: ViewMode, scale: f32) -> u32 {
+    (spec(mode).icon_px as f32 * scale).round().max(1.0) as u32
+}
+
 pub fn spec(mode: ViewMode) -> &'static ViewModeSpec {
     VIEW_MODES
         .iter()

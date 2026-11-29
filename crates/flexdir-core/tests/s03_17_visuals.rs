@@ -309,3 +309,79 @@ fn s03_17_3_folder_change_and_reread() {
     );
     assert_eq!(thumbs(&fx).last(), Some(&("a.png".to_string(), 16)));
 }
+
+/// §17.2: pictures are asked for in the screen's pixels, so a type icon is drawn at its own
+/// size and not shrunk or stretched by the renderer.
+#[test]
+fn s03_17_2_request_size_is_in_the_screen_pixels() {
+    #[rustfmt::skip]
+    const CASES: &[(f32, ViewMode, u32)] = &[
+        (1.0,  ViewMode::Details,    16),
+        (1.25, ViewMode::Details,    20),
+        (1.25, ViewMode::Tiles,      40),
+        (1.25, ViewMode::LargeIcons, 120),
+        (1.5,  ViewMode::List,       24),
+    ];
+    for &(scale, mode, px) in CASES {
+        let mut h = Harness::new();
+        h.input(Input::DisplayScale { scale });
+        h.open("C:\\pics", vec![file("a.png", 1)]);
+        h.command(Command::ViewAs(mode), Target::Active);
+        let fx = h.take_pictures();
+        assert_eq!(
+            icons(&fx).last(),
+            Some(&("png".to_string(), false, px)),
+            "{scale} {mode:?}"
+        );
+        assert_eq!(
+            thumbs(&fx).last(),
+            Some(&("a.png".to_string(), px)),
+            "{scale} {mode:?}"
+        );
+    }
+}
+
+/// §17.2: moved to a monitor of another scale, the rows ask for their icons again at the new
+/// size and draw those; a thumbnail's verdict stands, as it does for a change of view mode.
+#[test]
+fn s03_17_2_a_new_scale_asks_the_icons_again() {
+    let mut h = Harness::new();
+    h.hold_icons();
+    h.open("C:\\pics", vec![file("a.png", 1), file("b.txt", 1)]);
+    let fx = h.take_pictures();
+    let icon_of = |fx: &Effects, ext: &str| {
+        fx.key_of(|j| matches!(j, Job::TypeIcon { ext: e, .. } if e.to_display() == ext))
+            .unwrap()
+    };
+    h.reply(icon_of(&fx, "png"), Reply::Image(None));
+    h.reply(icon_of(&fx, "txt"), Reply::Image(Some(pixels(16))));
+    let fx = h.take_pictures();
+    let reply = Reply::Thumbnail {
+        at: loc("C:\\pics\\a.png"),
+        image: Some(pixels(1)),
+    };
+    h.reply(thumb_key(&fx, "a.png"), reply);
+    assert_eq!(image_of(&h, "b.txt").map(|p| p.rgba[0]), Some(16));
+
+    h.input(Input::DisplayScale { scale: 1.25 });
+    let fx = h.take_pictures();
+    assert_eq!(
+        icons(&fx),
+        [
+            ("png".to_string(), false, 20),
+            ("txt".to_string(), false, 20)
+        ]
+    );
+    assert!(thumbs(&fx).is_empty(), "the verdict stands");
+    assert_eq!(
+        image_of(&h, "b.txt").map(|p| p.rgba[0]),
+        None,
+        "the icon of the old size is not drawn"
+    );
+    h.reply(icon_of(&fx, "txt"), Reply::Image(Some(pixels(20))));
+    assert_eq!(image_of(&h, "b.txt").map(|p| p.rgba[0]), Some(20));
+    assert_eq!(image_of(&h, "a.png").map(|p| p.rgba[0]), Some(1));
+
+    h.input(Input::DisplayScale { scale: 1.25 });
+    assert!(h.take_pictures().is_empty(), "the same scale asks nothing");
+}

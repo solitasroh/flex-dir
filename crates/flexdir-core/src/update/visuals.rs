@@ -46,24 +46,26 @@ fn visible_rows(tab: &Tab) -> Vec<Arc<Entry>> {
 /// follow at once only when every icon they wait for is in already.
 pub(crate) fn refresh(app: &mut App, out: &mut Out) {
     let mut icons: Vec<IconKey> = Vec::new();
+    let scale = app.window.scale;
     let visible = app.ws.visible_panes().len();
     for pane in &mut app.ws.panes[..visible] {
         let tab = pane.active_tab_mut();
         // What is drawn can only have changed with the list, the scroll position or size,
-        // the view mode, or a group folding; most steps touch none of them.
+        // the view mode, a group folding, or the screen's scale; most steps touch none.
         let slots = tab.content.slots_cache.as_ref().map(|g| g.slots.len());
+        let px = viewmode::picture_px(tab.content.view.mode, scale);
         let drawn_from = (
             tab.content.rev,
             tab.inter.viewport,
             tab.content.view.mode,
             slots,
+            px,
         );
         if tab.nav.folder.is_none() || tab.visuals.drawn_from == Some(drawn_from) {
             continue;
         }
         tab.visuals.drawn_from = Some(drawn_from);
         let rows = visible_rows(tab);
-        let px = viewmode::spec(tab.content.view.mode).icon_px;
         let keys: Vec<ThumbKey> = rows.iter().map(|e| thumb_key(e)).collect();
         if keys == tab.visuals.visible && px == tab.visuals.px {
             continue;

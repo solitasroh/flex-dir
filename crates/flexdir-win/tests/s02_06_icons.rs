@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use flexdir_core::location::Location;
 use flexdir_core::state::Pixels;
-use flexdir_win::shell_info::{image_list, item_icon, opaque_if_blank, pixels, type_icon};
+use flexdir_win::shell_info::{fit, image_list, item_icon, opaque_if_blank, pixels, type_icon};
 use flexdir_win::storage::{known_folders, KnownKind};
 use flexdir_win::{Cancel, Failure, Halt};
 use limit::within;
@@ -25,19 +25,60 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
+/// The lists' real sizes in a process at 120 DPI: 16, 32, 48 and 256 scaled, but the jumbo.
+const AT_120: &[(i32, u32)] = &[(1, 20), (0, 40), (2, 60), (4, 256)];
+
 #[rustfmt::skip]
 const LISTS: &[(u32, i32)] = &[
-    (1, 1), (16, 1),          // SHIL_SMALL
-    (17, 0), (32, 0),         // SHIL_LARGE
-    (33, 2), (48, 2),         // SHIL_EXTRALARGE
-    (49, 4), (96, 4), (256, 4), // SHIL_JUMBO
+    (1, 1), (16, 1), (20, 1),   // SHIL_SMALL
+    (21, 0), (32, 0), (40, 0),  // SHIL_LARGE
+    (41, 2), (60, 2),           // SHIL_EXTRALARGE
+    (61, 4), (120, 4), (256, 4), (300, 4), // SHIL_JUMBO
 ];
 
 #[test]
 fn s02_6_1_the_smallest_list_that_holds_the_request() {
     for &(px, list) in LISTS {
-        assert_eq!(image_list(px), list, "{px}");
+        assert_eq!(image_list(px, AT_120), list, "{px}");
     }
+}
+
+/// A picture of `w`×`h` BGRA, white with a grey outer ring one pixel wide.
+fn ringed(w: u32, h: u32) -> Vec<u8> {
+    let mut bgra = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+            let v = if edge { 0x80 } else { 0xff };
+            bgra.extend([v, v, v, 0xff]);
+        }
+    }
+    bgra
+}
+
+/// Shrinking a picture to the size asked keeps every edge of it: no row or column is dropped.
+#[test]
+fn s02_6_1_a_larger_picture_is_shrunk_to_the_size_without_losing_an_edge() {
+    for (from, to) in [(20, 16), (40, 32), (60, 48), (256, 120)] {
+        let out = fit(from, from, &ringed(from, from), to);
+        assert_eq!(out.len(), (to * to * 4) as usize, "{from} to {to}");
+        let at = |x: u32, y: u32| out[((y * to + x) * 4) as usize];
+        for i in 0..to {
+            for (x, y) in [(i, 0), (i, to - 1), (0, i), (to - 1, i)] {
+                assert!(
+                    at(x, y) < 0xff,
+                    "{from} to {to}: the edge at {x},{y} is white"
+                );
+            }
+        }
+        assert_eq!(
+            at(to / 2, to / 2),
+            0xff,
+            "{from} to {to}: the middle stays white"
+        );
+    }
+    let same = ringed(16, 16);
+    assert_eq!(fit(16, 16, &same, 16), same, "the size asked is left alone");
 }
 
 #[rustfmt::skip]
@@ -95,6 +136,16 @@ fn icon(ext: &str, dir: bool, px: u32) -> Option<Pixels> {
 
 fn visible(p: &Pixels) -> bool {
     p.rgba.chunks(4).any(|c| c[3] != 0)
+}
+
+/// The renderer draws a picture at its own size as it is; any other it shrinks or stretches.
+#[test]
+fn s02_6_1_a_type_icon_comes_at_the_size_asked() {
+    for px in [16, 20, 24, 32, 40, 120] {
+        let p = icon("txt", false, px).expect("txt icon");
+        assert_eq!((p.w, p.h), (px, px));
+        assert!(visible(&p), "{px}");
+    }
 }
 
 #[test]

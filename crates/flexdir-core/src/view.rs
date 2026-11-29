@@ -501,7 +501,7 @@ fn row_image<'a>(app: &'a App, tab: &'a Tab, entry: &Entry) -> Option<&'a Pixels
     if let Some(ThumbState::Done(Some(thumb))) = tab.visuals.thumbs.get(&key) {
         return Some(thumb);
     }
-    let px = viewmode::spec(tab.content.view.mode).icon_px;
+    let px = viewmode::picture_px(tab.content.view.mode, app.window.scale);
     match app.icons.get(&visuals::icon_key(entry, px)) {
         Some(IconState::Done(icon)) => icon.as_ref(),
         _ => None,

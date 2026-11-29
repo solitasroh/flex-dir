@@ -164,6 +164,10 @@ pub enum Input {
         maximized: bool,
         minimized: bool,
     },
+    /// Physical pixels per logical pixel on the window's monitor.
+    DisplayScale {
+        scale: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
