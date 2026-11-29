@@ -129,6 +129,7 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
 
     let seen = desk.on(WHOLE, move || -> Result<Seen, String> {
         let window = wait_for(STEP, || Window::of(pid, "flex-dir")).ok_or("no window")?;
+        on_screen(window);
         let uia = wait_for(STEP, || live_root(window)).ok_or("no automation root")?;
         let listed = |uia: &Uia| uia.names("status-left") == ["항목 3개"];
         wait_for(STEP, || listed(&uia).then_some(()))
@@ -827,6 +828,15 @@ struct Themed {
     unpainted: [(usize, usize); 2],
 }
 
+/// Moves the window to its monitor's top-left corner. The OS cascades a new window and may
+/// leave its bottom past the monitor; that part is drawn only once it comes on screen, so a
+/// capture holds it black until then.
+fn on_screen(window: Window) {
+    let (wx, wy, _, _) = window.rect();
+    let (x, y, _, _) = desktop::work_area((wx, wy));
+    window.move_to(x, y);
+}
+
 /// How many pixels of what `PrintWindow` draws are not opaque, and how many are pure black:
 /// neither theme paints either. The outermost ring is the frame the OS draws in its own colour.
 fn unpainted(window: Window) -> (usize, usize) {
@@ -855,6 +865,7 @@ fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_an
     let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
 
     let seen = desk.on(WHOLE, move || -> Result<Themed, String> {
+        on_screen(window);
         let uia = live_root(window).ok_or("no automation root")?;
         let row = until("the rows", || uia.rect("row", "file.txt"), Option::is_some)?;
         let (x, y, _, h) = row.ok_or("no row")?;
