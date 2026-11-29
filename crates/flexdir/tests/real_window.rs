@@ -52,11 +52,15 @@ impl Apart {
     }
 
     fn launch(&self, desk: &Desktop, args: &[&str]) -> Process {
+        // The software renderer needs no GPU surface, which a desktop nobody looks at may
+        // lack.
+        self.launch_on(desk, args, "winit-software")
+    }
+
+    fn launch_on(&self, desk: &Desktop, args: &[&str], backend: &str) -> Process {
         let state = self.state.display().to_string();
         let env = [
-            // The software renderer needs no GPU surface, which a desktop nobody looks at
-            // may lack.
-            ("SLINT_BACKEND", "winit-software"),
+            ("SLINT_BACKEND", backend),
             ("FLEXDIR_TEST_STATE_DIR", state.as_str()),
             ("FLEXDIR_TEST_INSTANCE_NAME", self.instance.as_str()),
             ("FLEXDIR_TEST_NO_TRAY_ICON", "1"),
@@ -887,4 +891,102 @@ fn the_real_window_draws_type_icons_and_a_theme_picked_in_settings_is_painted_an
     assert_eq!(hex(themed.light), hex(Some(EDITOR_LIGHT)));
     assert_eq!(hex(themed.dark), hex(Some(EDITOR_DARK)));
     assert!(saved.is_some(), "settings.json says the theme is dark");
+}
+
+/// The window on one monitor: its DPI, rectangle, client area, where the status bar ends
+/// and what the hit test answers on the maximize button.
+#[derive(Debug, PartialEq)]
+struct Seated {
+    dpi: u32,
+    window: Quad,
+    client: Quad,
+    status_bottom: i32,
+    max_button: isize,
+}
+
+/// Moves the window to `to` and waits until it has the DPI `dpi` and the spec's first size
+/// at that DPI.
+fn seat(window: Window, uia: &Uia, to: (i32, i32), dpi: u32) -> Result<Seated, String> {
+    window.move_to(to.0, to.1);
+    let size = (pixels(FIRST.0, dpi), pixels(FIRST.1, dpi));
+    let read = || {
+        let (_, _, w, h) = window.rect();
+        (window.dpi(), (w, h))
+    };
+    until("the DPI and size", read, |seen| *seen == (dpi, size))?;
+    let client = window.client();
+    // The status bar is laid out again for the new scale a moment after the move.
+    let status = || {
+        let name = uia.names("status-left").concat();
+        uia.rect("status-left", &name)
+            .map(|(_, y, _, h)| y + h)
+            .unwrap_or(0)
+    };
+    let status_bottom = until("the status bar's bottom", status, |bottom| {
+        (client.1 + client.3 - bottom).abs() <= 2
+    })?;
+    let max = uia
+        .rect("caption-maximize", "")
+        .ok_or("no maximize button")?;
+    Ok(Seated {
+        dpi: window.dpi(),
+        window: window.rect(),
+        client,
+        status_bottom,
+        max_button: window.send(WM_NCHITTEST, 0, packed(middle(max))),
+    })
+}
+
+/// Spec 05 창 동작: a window moved to a monitor of another scale keeps its size in logical
+/// pixels, fills its client area and keeps its title bar. Both renderers: the GPU one is the
+/// default, the software one is what the other tests draw with.
+#[test]
+fn a_window_moved_to_a_monitor_of_another_scale_keeps_its_logical_size_and_title_bar() {
+    let screens = {
+        let desk = Desktop::new("scales");
+        desk.on(STEP, desktop::monitors)
+    };
+    // The window starts at the system DPI, so going away and back changes the scale twice.
+    let system = system_dpi();
+    let home = screens.iter().find(|(_, dpi)| *dpi == system).copied();
+    let away = screens.iter().find(|(_, dpi)| *dpi != system).copied();
+    let (Some(away), Some(home)) = (away, home) else {
+        println!("건너뜀: 배율이 다른 모니터가 둘 이상 있어야 한다 {screens:?}");
+        return;
+    };
+
+    for backend in ["winit-software", "winit-femtovg"] {
+        let apart = Apart::new("scales");
+        let (folder, name) = folder_with_a_file(&apart, "moved");
+        let desk = Desktop::new("scales");
+        let app = apart.launch_on(&desk, &[&folder], backend);
+        let window = showing(&desk, app.pid, &name).expect("the window shows its folder");
+        let seen = desk.on(WHOLE, move || -> Result<_, String> {
+            let uia = live_root(window).ok_or("no automation root")?;
+            let corner = |((x, y, _, _), _): ((i32, i32, i32, i32), u32)| (x + 60, y + 40);
+            Ok([
+                seat(window, &uia, corner(away), away.1)?,
+                seat(window, &uia, corner(home), home.1)?,
+            ])
+        });
+        apart.quit();
+        assert_eq!(app.wait_exit(STEP), Some(0));
+
+        let seen = seen.unwrap_or_else(|e| panic!("{backend}: {e}"));
+        for (seated, monitor) in seen.iter().zip([away, home]) {
+            let (w, h) = (pixels(FIRST.0, monitor.1), pixels(FIRST.1, monitor.1));
+            let ((x, y, _, _), dpi) = monitor;
+            assert_eq!(
+                *seated,
+                Seated {
+                    dpi,
+                    window: (x + 60, y + 40, w, h),
+                    client: (x + 60, y + 40, w, h),
+                    status_bottom: seated.status_bottom,
+                    max_button: HTMAXBUTTON,
+                },
+                "{backend} at {dpi} dpi"
+            );
+        }
+    }
 }

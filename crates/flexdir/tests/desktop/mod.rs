@@ -4,11 +4,14 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use windows::core::{BSTR, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM};
+use windows::core::{BOOL, BSTR, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+    EnumDisplayMonitors, GetDC, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HDC, HMONITOR,
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::Com::{
@@ -35,13 +38,14 @@ use windows::Win32::UI::Accessibility::{
     UIA_TogglePatternId,
 };
 use windows::Win32::UI::HiDpi::{
-    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForMonitor, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-    IsZoomed, PostMessageW, SendMessageW, MINMAXINFO, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN,
-    WM_KEYUP,
+    FindWindowExW, FindWindowW, GetClientRect, GetWindowRect, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, IsZoomed, PostMessageW, SendMessageW, SetWindowPos, MINMAXINFO,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP,
 };
 
 /// GENERIC_ALL: the test creates windows' owner process there and reads them.
@@ -70,6 +74,39 @@ pub fn wait_for<T>(limit: Duration, mut f: impl FnMut() -> Option<T>) -> Option<
 pub struct Desktop {
     handle: HDESK,
     name: String,
+}
+
+/// The monitors the calling thread's desktop has: rectangle (left, top, width, height) in
+/// physical pixels and DPI.
+pub fn monitors() -> Vec<((i32, i32, i32, i32), u32)> {
+    see_real_pixels();
+    unsafe extern "system" fn each(
+        monitor: HMONITOR,
+        _: HDC,
+        rect: *mut RECT,
+        found: LPARAM,
+    ) -> BOOL {
+        // SAFETY: `found` is the vector below and `rect` the OS's, both alive for the call.
+        unsafe {
+            let found = &mut *(found.0 as *mut Vec<((i32, i32, i32, i32), u32)>);
+            let r = *rect;
+            let (mut dpi, mut _y) = (0u32, 0u32);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut _y);
+            found.push(((r.left, r.top, r.right - r.left, r.bottom - r.top), dpi));
+        }
+        true.into()
+    }
+    let mut found: Vec<((i32, i32, i32, i32), u32)> = Vec::new();
+    // SAFETY: the callback reads the vector only during the call.
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(each),
+            LPARAM(&mut found as *mut Vec<_> as isize),
+        );
+    }
+    found
 }
 
 /// Makes the test process see the pixels the app draws. Without it the OS hands this
@@ -426,6 +463,35 @@ impl Window {
         let (x, y) = (w - left_of, h - above);
         let inside = x >= 0 && y >= 0 && x < w && y < h;
         inside.then(|| pixels[(y * w + x) as usize])
+    }
+
+    /// The client area on the screen: left, top, width, height in physical pixels.
+    pub fn client(self) -> (i32, i32, i32, i32) {
+        let mut rect = RECT::default();
+        let mut origin = POINT::default();
+        // SAFETY: locals as out pointers.
+        unsafe {
+            GetClientRect(self.hwnd(), &mut rect).expect("the window has a client area");
+            let _ = ClientToScreen(self.hwnd(), &mut origin);
+        }
+        (origin.x, origin.y, rect.right, rect.bottom)
+    }
+
+    /// Moves the window's top-left corner to a point of the screen, its size untouched.
+    pub fn move_to(self, x: i32, y: i32) {
+        // SAFETY: a window handle and plain values.
+        unsafe {
+            SetWindowPos(
+                self.hwnd(),
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .expect("move the window");
     }
 
     /// Width, height and the pixels of the window as `PrintWindow` draws it, row by row.
