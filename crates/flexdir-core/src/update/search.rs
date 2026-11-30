@@ -77,6 +77,9 @@ pub fn submit(app: &mut App, id: TabId, env: &Env, out: &mut Out) {
         }
     };
     if let Some(start) = tab.results.as_ref().map(|r| r.start.clone()) {
+        if narrows(tab, &query, regex, show_hidden) {
+            return narrow(tab, &start, text, &query, env, out);
+        }
         let asked = Asked {
             start,
             text,
@@ -187,6 +190,8 @@ fn run(tab: &mut Tab, asked: Asked, env: &Env, out: &mut Out) {
         gen,
         phase: SearchPhase::Searching,
         counts: Counts::default(),
+        show_hidden,
+        narrowed: false,
     });
     show_below(tab, &start, Vec::new(), env, out);
     tab.chrome.status = Status::Enumerating;
@@ -202,6 +207,35 @@ fn run(tab: &mut Tab, asked: Asked, env: &Env, out: &mut Out) {
             prep: listing::row_prep(&tab.content, show_hidden, env),
         },
     );
+}
+
+/// Spec 07 §5.5: the finished search before, under the same policy, holds every row `query`
+/// can match.
+fn narrows(tab: &Tab, query: &Query, regex: bool, show_hidden: bool) -> bool {
+    let Some(r) = &tab.results else {
+        return false;
+    };
+    r.phase == SearchPhase::Done
+        && !regex
+        && !r.regex
+        && r.show_hidden == show_hidden
+        && Query::parse(&r.text, false).is_ok_and(|was| query.narrows(&was))
+}
+
+fn narrow(tab: &mut Tab, start: &Location, text: String, query: &Query, env: &Env, out: &mut Out) {
+    let rows: Vec<Arc<Entry>> = tab
+        .content
+        .entries
+        .iter()
+        .filter(|e| query.matches(e.leaf.raw().units()))
+        .cloned()
+        .collect();
+    if let Some(r) = &mut tab.results {
+        r.text = text;
+        r.narrowed = true;
+    }
+    show_below(tab, start, rows, env, out);
+    settle(tab, env.culture);
 }
 
 /// The list becomes results below `start`: a fresh screen, nothing selected, no pictures of
@@ -391,6 +425,7 @@ pub(crate) fn line(tab: &Tab, c: &Culture) -> String {
         SearchPhase::Searching => format!("찾는 중\u{2026} {found}개{DOT}폴더 {folders}개"),
         _ if selected > 0 => nav::status_line(&tab.content, &tab.inter.selection, false, c),
         SearchPhase::Stopped => format!("멈춤{DOT}{found}개 찾음{DOT}폴더 {folders}개 훑음"),
+        SearchPhase::Done if r.narrowed => format!("{found}개 찾음{DOT}이전 결과에서 걸러냄"),
         SearchPhase::Done | SearchPhase::Failed => {
             format!("{found}개 찾음{DOT}폴더 {folders}개 훑음")
         }
@@ -398,6 +433,9 @@ pub(crate) fn line(tab: &Tab, c: &Culture) -> String {
     if r.counts.skipped > 0 {
         let skipped = format::count(r.counts.skipped, c);
         line.push_str(&format!("{DOT}열지 못한 폴더 {skipped}개"));
+    }
+    if r.narrowed && r.phase == SearchPhase::Done && selected == 0 {
+        line.push_str(&format!("{DOT}F5로 다시 검색"));
     }
     line
 }

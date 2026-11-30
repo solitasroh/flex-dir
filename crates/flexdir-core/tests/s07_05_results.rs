@@ -561,3 +561,108 @@ fn s07_5_3_results_tell_their_full_path() {
     );
     assert_eq!(h.area().cells[0].tip, "C:\\a\\src\\x.rs");
 }
+
+/// `rep` searched to the end over three rows.
+fn finished_rep() -> (Harness, TabId) {
+    let (mut h, tab, key) = searched("rep");
+    h.reply(
+        key,
+        Reply::Found {
+            rows: vec![
+                below("a\\report.txt", 1),
+                below("b\\rep.doc", 1),
+                below("c\\Report2025.txt", 1),
+            ],
+            counts: counts(3, 4, 0),
+        },
+    );
+    h.reply(key, Reply::End(Ok(())));
+    h.take_effects();
+    (h, tab)
+}
+
+fn submit(h: &mut Harness, tab: TabId, text: &str) -> usize {
+    h.input(Input::SearchEdit {
+        tab,
+        text: text.into(),
+    });
+    h.input(Input::SearchSubmit { tab });
+    h.take_effects().count(tab, Slot::Search)
+}
+
+#[test]
+fn s07_5_5_a_narrower_text_filters_the_rows_without_reading() {
+    let (mut h, tab) = finished_rep();
+    assert_eq!(submit(&mut h, tab, "REPORT"), 0, "no search is asked");
+    assert_eq!(h.names(), ["Report2025.txt", "report.txt"]);
+    assert_eq!(
+        h.status(),
+        "2개 찾음 · 이전 결과에서 걸러냄 · F5로 다시 검색"
+    );
+    assert_eq!(h.view().panes[0].tabs[1].title, "검색: REPORT");
+    assert_eq!(submit(&mut h, tab, "report 2025"), 0, "narrowed again");
+    assert_eq!(h.names(), ["Report2025.txt"]);
+}
+
+#[test]
+fn s07_5_5_f5_after_a_filter_reads_again_with_the_new_text() {
+    let (mut h, tab) = finished_rep();
+    submit(&mut h, tab, "report");
+    h.command(Command::Refresh, Target::Active);
+    match h.take_effects().job(tab, Slot::Search) {
+        Job::Search { query, .. } => {
+            assert!(query.matches(&"report.txt".encode_utf16().collect::<Vec<_>>()));
+            assert!(!query.matches(&"rep.doc".encode_utf16().collect::<Vec<_>>()));
+        }
+        _ => panic!("a search"),
+    }
+}
+
+#[test]
+fn s07_5_5_a_wider_or_other_text_reads_again() {
+    for text in ["re", "doc", "rep*"] {
+        let (mut h, tab) = finished_rep();
+        assert_eq!(submit(&mut h, tab, text), 1, "{text}");
+    }
+}
+
+#[test]
+fn s07_5_5_a_stopped_search_is_not_filtered() {
+    let (mut h, tab, key) = searched("rep");
+    h.reply(
+        key,
+        Reply::Found {
+            rows: vec![below("a\\report.txt", 1)],
+            counts: counts(1, 2, 0),
+        },
+    );
+    h.key(Zone::List, Mods::default(), Vk::ESCAPE, None);
+    h.take_effects();
+    assert_eq!(submit(&mut h, tab, "report"), 1);
+}
+
+#[test]
+fn s07_5_5_regex_mode_or_a_new_hidden_policy_reads_again() {
+    let (mut h, tab) = finished_rep();
+    h.input(Input::SearchRegex { tab, on: true });
+    assert_eq!(submit(&mut h, tab, "report"), 1, "regex");
+
+    let (mut h, tab) = finished_rep();
+    h.set_show_hidden(true);
+    h.take_effects();
+    assert_eq!(submit(&mut h, tab, "report"), 1, "hidden policy");
+}
+
+#[test]
+fn s07_5_5_a_filter_clears_the_selection_and_adds_no_history() {
+    let (mut h, tab) = finished_rep();
+    h.select(&["report.txt"]);
+    assert!(!h.enabled(Command::GoBack, Target::Active));
+    submit(&mut h, tab, "report");
+    assert!(h.selected().is_empty());
+    assert_eq!(h.focused(), None);
+    assert!(
+        !h.enabled(Command::GoBack, Target::Active),
+        "the filter is not a step back"
+    );
+}

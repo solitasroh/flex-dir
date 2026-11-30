@@ -63,6 +63,17 @@ impl Query {
         Ok(Query(Test::Words(words.collect())))
     }
 
+    /// Whether every name this query matches is also matched by `wider` (spec 07 §5.5): each
+    /// of its words has one here that contains it. Regex is never compared.
+    pub fn narrows(&self, wider: &Query) -> bool {
+        match (&self.0, &wider.0) {
+            (Test::Words(now), Test::Words(was)) => {
+                was.iter().all(|w| now.iter().any(|n| n.contains(w)))
+            }
+            _ => false,
+        }
+    }
+
     pub fn matches(&self, name: &[u16]) -> bool {
         match &self.0 {
             Test::Regex(r) => r.is_match(&String::from_utf16_lossy(name)),
@@ -84,6 +95,15 @@ fn word(text: &str) -> Word {
 }
 
 impl Word {
+    /// A name holding `self` holds `other` too. A glob holds only itself.
+    fn contains(&self, other: &Word) -> bool {
+        match (self, other) {
+            (Word::Contains(a), Word::Contains(b)) => a.windows(b.len()).any(|w| w == b),
+            (Word::Glob(a), Word::Glob(b)) => a == b,
+            _ => false,
+        }
+    }
+
     fn matches(&self, folded: &[u16]) -> bool {
         match self {
             Word::Contains(needle) => folded.windows(needle.len()).any(|w| w == needle),

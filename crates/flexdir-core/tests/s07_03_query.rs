@@ -125,3 +125,20 @@ fn query_is_shared_across_threads() {
     fn shared<T: Send + Sync>() {}
     shared::<Query>();
 }
+
+#[test]
+fn s07_5_5_narrower_texts_are_the_spec_examples() {
+    for (was, now) in [
+        ("report", "report 2025"),
+        ("rep", "report"),
+        ("*.rs main", "*.rs main2"),
+        ("Rep", "REPORT"),
+        ("a b", "ab"),
+    ] {
+        assert!(words(now).narrows(&words(was)), "{was} -> {now}");
+    }
+    for (was, now) in [("report", "rep"), ("*.rs", "*.r?"), ("ab", "a b")] {
+        assert!(!words(now).narrows(&words(was)), "{was} -> {now}");
+    }
+    assert!(!regex("report").narrows(&words("rep")));
+}

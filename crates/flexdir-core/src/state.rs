@@ -486,6 +486,10 @@ pub struct Results {
     pub(crate) gen: u32,
     pub(crate) phase: SearchPhase,
     pub(crate) counts: Counts,
+    /// The hidden-items policy the walk ran under.
+    pub(crate) show_hidden: bool,
+    /// The rows were filtered out of an earlier search's rows, not read (spec 07 §5.5).
+    pub(crate) narrowed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
