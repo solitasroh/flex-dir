@@ -221,6 +221,15 @@ fn walking_20k_folders_against_fd() {
         let _ = ours(&start, text, 8);
         let (_, fd_hits) = fd(dir.path(), fd_args);
         let fd_ms = middle((0..RUNS).map(|_| fd(dir.path(), fd_args).0).collect());
+        let j1 = [&["-j", "1"][..], fd_args].concat();
+        let fd1_ms = middle((0..RUNS).map(|_| fd(dir.path(), &j1).0).collect());
+        let one = middle((0..RUNS).map(|_| ours(&start, text, 1).1).collect());
+        println!(
+            "{label:<8} one thread: ours {} fd -j 1 {} ratio {:.2}",
+            ms(one),
+            ms(fd1_ms),
+            one.as_secs_f64() / fd1_ms.as_secs_f64()
+        );
         for threads in [4, 8, 16, 24, 28] {
             let runs: Vec<_> = (0..RUNS).map(|_| ours(&start, text, threads)).collect();
             let hits = runs[0].2;
