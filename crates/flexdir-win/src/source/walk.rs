@@ -1,9 +1,12 @@
 //! Name search down a folder tree. Spec 07 §4.
 //!
-//! Worker threads share one stack of folders still to read. Each reads a whole folder through
-//! one handle and a reused buffer, tests every name, and pushes the subfolders it may enter.
+//! Worker threads share one first-in-first-out queue of folders still to read, so the walk
+//! goes level by level and hits near the start folder come first. Each reads a whole folder
+//! through one handle and a reused buffer, tests every name, and queues the subfolders it may
+//! enter.
 //! The caller's thread batches the hits (the first alone, then 256 or every 0.1 s) and checks
 //! the token before every emit, so nothing reaches `emit` after a cancel was seen.
+use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -235,7 +238,7 @@ struct Queue {
 }
 
 struct Pending {
-    folders: Vec<Location>,
+    folders: VecDeque<Location>,
     busy: usize,
     stopped: bool,
 }
@@ -244,7 +247,7 @@ impl Queue {
     fn new(start: Location) -> Queue {
         Queue {
             state: Mutex::new(Pending {
-                folders: vec![start],
+                folders: VecDeque::from([start]),
                 busy: 0,
                 stopped: false,
             }),
@@ -263,7 +266,7 @@ impl Queue {
             if s.stopped || cancel.is_cancelled() {
                 return None;
             }
-            if let Some(folder) = s.folders.pop() {
+            if let Some(folder) = s.folders.pop_front() {
                 s.busy += 1;
                 return Some(folder);
             }

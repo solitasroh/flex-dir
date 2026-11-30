@@ -85,6 +85,40 @@ fn ok(cmd: &mut Command) {
 }
 
 #[test]
+fn s07_4_2_shallow_folders_are_read_first() {
+    // Two deep branches with a hit at every level: one reader reaches no level before it has
+    // read every folder above it.
+    let dir = TempDir::new("shallow-first");
+    for branch in ["a", "b", "c"] {
+        let mut at = dir.path().to_path_buf();
+        for level in 1..=6 {
+            at = at.join(format!("{branch}{level}"));
+            touch(&at.join(format!("n{level}.txt")));
+        }
+    }
+    let start = dir.location();
+    let query = Query::parse("n", false).expect("query");
+    let order = within(LIMIT, move || {
+        let mut order = Vec::new();
+        walk(
+            &Walk {
+                start: &start,
+                query: &query,
+                show_hidden: false,
+                threads: 1,
+            },
+            &Cancel::new(),
+            &mut |batch, _| order.extend(batch.iter().map(|h| h.found.name.to_display())),
+        )
+        .expect("ends");
+        order
+    });
+    let levels: Vec<u32> = order.iter().map(|n| n[1..2].parse().unwrap()).collect();
+    assert_eq!(levels.len(), 18);
+    assert!(levels.is_sorted(), "{order:?}");
+}
+
+#[test]
 fn s07_4_1_every_depth_but_not_the_start_folder() {
     // The start folder's own name matches; it must not be a hit.
     let dir = TempDir::new("target-start");
