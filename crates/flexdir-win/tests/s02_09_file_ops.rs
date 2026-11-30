@@ -44,6 +44,26 @@ fn ops() -> Vec<(&'static str, FileOp, u32, Location)> {
             0,
             at(r"C:\D"),
         ),
+        // FOF_RENAMEONCOLLISION: a copy into the folder it came from is put beside the
+        // original under another name, as Explorer's paste does ("a - 복사본").
+        (
+            "copy into its own folder",
+            FileOp::Copy {
+                sources: vec![at(r"C:\S\a")],
+                dest: at(r"C:\S"),
+            },
+            0x8,
+            at(r"C:\S"),
+        ),
+        (
+            "copy into its own folder spelled in other case",
+            FileOp::Copy {
+                sources: vec![at(r"C:\S\a"), at(r"C:\T\b")],
+                dest: at(r"c:\s"),
+            },
+            0x8,
+            at(r"c:\s"),
+        ),
         (
             "move",
             FileOp::Move {
@@ -217,6 +237,29 @@ fn s02_9_copy_keeps_the_source() {
     assert!(src.join("a.txt").exists() && src.join("한글.txt").exists());
     assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"copy me");
     assert!(dst.join("한글.txt").exists());
+}
+
+/// Pasted into the folder it was copied from, a file gets a copy beside it and the original
+/// stays as it was.
+#[test]
+fn s02_9_copy_into_its_own_folder_makes_a_second_file() {
+    let dir = TempDir::new("op-copy-here");
+    std::fs::write(dir.path().join("a.txt"), b"copy me").unwrap();
+    let r = run(FileOp::Copy {
+        sources: vec![location(&dir.path().join("a.txt"))],
+        dest: location(dir.path()),
+    });
+    assert_eq!(r, Ok(None));
+    let mut names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2, "{names:?}");
+    let copy = names.iter().find(|n| *n != "a.txt").expect("a second file");
+    assert!(copy.starts_with('a') && copy.ends_with(".txt"), "{copy}");
+    assert_eq!(std::fs::read(dir.path().join(copy)).unwrap(), b"copy me");
+    assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"copy me");
 }
 
 #[test]

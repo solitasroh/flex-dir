@@ -33,10 +33,22 @@ const USER_CANCELLED: [i32; 2] = [0x8007_04C7u32 as i32, 0x8027_0000u32 as i32];
 /// Operation flags. Recycling is forced with `FOFX_RECYCLEONDELETE`: `FOF_ALLOWUNDO` alone is
 /// silently turned into a permanent delete once the drive's Recycle Bin quota is exceeded.
 /// Nothing else gets `FOF_ALLOWUNDO`: the app has no undo, and Explorer's Ctrl+Z would undo
-/// what we did.
+/// what we did. A copy into the folder it came from is renamed on collision, as Explorer's
+/// paste does; anywhere else a collision is the shell's dialog.
 pub fn flags(op: &FileOp) -> u32 {
     match op {
-        FileOp::Copy { .. } | FileOp::Move { .. } | FileOp::Rename { .. } => 0,
+        FileOp::Copy { sources, dest } => {
+            let here = |s: &Location| {
+                s.parent()
+                    .is_some_and(|p| p.folder_key() == dest.folder_key())
+            };
+            if sources.iter().any(here) {
+                FOF_RENAMEONCOLLISION
+            } else {
+                0
+            }
+        }
+        FileOp::Move { .. } | FileOp::Rename { .. } => 0,
         FileOp::Recycle(_) => FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE,
         FileOp::NewFolder { .. } => FOF_RENAMEONCOLLISION,
     }
