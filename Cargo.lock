@@ -1229,7 +1229,7 @@ dependencies = [
 
 [[package]]
 name = "flexdir"
-version = "0.9.4"
+version = "1.0.0"
 dependencies = [
  "flexdir-core",
  "flexdir-win",
@@ -1242,14 +1242,14 @@ dependencies = [
 
 [[package]]
 name = "flexdir-core"
-version = "0.9.4"
+version = "1.0.0"
 dependencies = [
  "flexdir-core",
 ]
 
 [[package]]
 name = "flexdir-win"
-version = "0.9.4"
+version = "1.0.0"
 dependencies = [
  "flexdir-core",
  "velopack",
