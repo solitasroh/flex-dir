@@ -6,6 +6,7 @@ publish = false
 
 # Never slint or windows: that is what keeps every rule testable on any OS.
 [dependencies]
+regex = "1.13"
 
 [features]
 # The scenario harness (`testing::Harness`), for this crate's tests and other crates'.

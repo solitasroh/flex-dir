@@ -19,6 +19,7 @@ pub mod location;
 pub mod msg;
 pub mod persist;
 pub mod policy;
+pub mod search;
 pub mod selection;
 pub mod settings;
 pub mod sort;

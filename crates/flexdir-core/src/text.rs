@@ -107,7 +107,12 @@ pub fn cmp_ordinal(a: &[u16], b: &[u16]) -> Ordering {
     a.cmp(b)
 }
 
-fn code_points(units: impl Iterator<Item = u16>) -> impl Iterator<Item = u32> {
+/// The `OrdinalIgnoreCase` key: same length and plane as `units`, unit for unit.
+pub(crate) fn fold(units: &[u16]) -> Vec<u16> {
+    mapped(units, FOLD).collect()
+}
+
+pub(crate) fn code_points(units: impl Iterator<Item = u16>) -> impl Iterator<Item = u32> {
     char::decode_utf16(units)
         .map(|r| r.map_or_else(|e| u32::from(e.unpaired_surrogate()), u32::from))
 }
@@ -141,7 +146,7 @@ pub struct Name {
 
 impl Name {
     pub fn new(raw: WStr) -> Self {
-        let folded = WStr::from(mapped(raw.units(), FOLD).collect::<Vec<u16>>());
+        let folded = WStr::from(fold(raw.units()));
         Name { raw, folded }
     }
     pub fn raw(&self) -> &WStr {
