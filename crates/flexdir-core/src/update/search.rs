@@ -2,7 +2,7 @@
 //! its own, rows stream in sorted, Esc stops, F5 searches again. Spec 07.
 use std::sync::Arc;
 
-use crate::effect::{Effect, Failure, Job, Slot, UiAction};
+use crate::effect::{Effect, Failure, Job, Slot, UiAction, NO_LABEL};
 use crate::error::{self, ErrorKind};
 use crate::history::Visit;
 use crate::item::{format, Culture, Entry};
@@ -307,7 +307,7 @@ pub(crate) fn on_rechecked(tab: &mut Tab, rows: &[Recheck], found: &[bool], env:
             let renamed = Arc::new(old.renamed(new));
             let order = listing::item_order(&tab.content);
             let current = std::mem::take(&mut tab.content.entries);
-            tab.content.entries = merge(current, vec![renamed], &order);
+            tab.content.entries = merge(current, vec![renamed], &order, Vec::new()).0;
         }
         changed = true;
     }
@@ -336,8 +336,10 @@ pub fn on_found(tab: &mut Tab, rows: Vec<Arc<Entry>>, counts: Counts, env: &Env)
     if !rows.is_empty() {
         let order = listing::item_order(&tab.content);
         let current = std::mem::take(&mut tab.content.entries);
-        tab.content.entries = merge(current, rows, &order);
-        listing::list_changed(tab, Labels::Carried(Vec::new()), &[], env);
+        let ids = std::mem::take(&mut tab.content.groups.ids);
+        let (entries, ids) = merge(current, rows, &order, ids);
+        tab.content.entries = entries;
+        listing::list_changed(tab, Labels::Carried(ids), &[], env);
     }
     tab.chrome.message = Some(line(tab, env.culture));
 }
@@ -400,21 +402,42 @@ pub(crate) fn line(tab: &Tab, c: &Culture) -> String {
     line
 }
 
-fn merge(old: Vec<Arc<Entry>>, mut new: Vec<Arc<Entry>>, order: &ItemOrder) -> Vec<Arc<Entry>> {
+/// `old` with `new` merged in, and `ids` (the group labels of `old`, if it has them) with a
+/// `NO_LABEL` where each new row went, so only the new rows are labelled.
+fn merge(
+    old: Vec<Arc<Entry>>,
+    mut new: Vec<Arc<Entry>>,
+    order: &ItemOrder,
+    ids: Vec<u32>,
+) -> (Vec<Arc<Entry>>, Vec<u32>) {
     order.sort(&mut new);
+    // A batch is a few hundred rows against up to millions: binary search each one's place
+    // instead of comparing it with every old row on the way.
+    let mut places = Vec::with_capacity(new.len());
+    let mut lo = 0;
+    for y in &new {
+        lo += old[lo..].partition_point(|x| !order.cmp(y, x).is_lt());
+        places.push(lo);
+    }
+    let labelled = ids.len() == old.len();
+    let mut labels = Vec::with_capacity(if labelled { ids.len() + new.len() } else { 0 });
     let mut out = Vec::with_capacity(old.len() + new.len());
-    let (mut a, mut b) = (old.into_iter().peekable(), new.into_iter().peekable());
-    while let (Some(x), Some(y)) = (a.peek(), b.peek()) {
-        let next = if order.cmp(y, x).is_lt() {
-            b.next()
-        } else {
-            a.next()
-        };
-        out.extend(next);
+    let mut a = old.into_iter();
+    let mut taken = 0;
+    for (y, at) in new.into_iter().zip(places) {
+        out.extend(a.by_ref().take(at - taken));
+        if labelled {
+            labels.extend_from_slice(&ids[taken..at]);
+            labels.push(NO_LABEL);
+        }
+        taken = at;
+        out.push(y);
     }
     out.extend(a);
-    out.extend(b);
-    out
+    if labelled {
+        labels.extend_from_slice(&ids[taken..]);
+    }
+    (out, labels)
 }
 
 /// The pane holding `id`, and its hidden-items policy.

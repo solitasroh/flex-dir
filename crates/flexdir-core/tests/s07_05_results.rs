@@ -6,8 +6,10 @@ use flexdir_core::effect::{FileOp, Job, Reply, Slot};
 use flexdir_core::location::Location;
 use flexdir_core::msg::{Input, Target};
 use flexdir_core::search::Counts;
+use flexdir_core::sort::SortKey;
 use flexdir_core::state::TabId;
 use flexdir_core::testing::{below, dir, file, loc, Harness};
+use flexdir_core::view::CellKind;
 
 fn shown(paths: &[Location]) -> Vec<String> {
     paths.iter().map(|p| p.display().to_display()).collect()
@@ -234,6 +236,82 @@ fn s07_5_3_the_location_column_is_the_folder_below_the_start() {
         .map(|c| (c.name.as_str(), c.location.as_str()))
         .collect();
     assert_eq!(at, [("x.rs", "src\\deep"), ("x.txt", "")]);
+}
+
+#[test]
+fn s07_4_2_every_batch_lands_in_order_among_the_rows_before_it() {
+    let (mut h, _, key) = searched("x");
+    let batches = [
+        vec!["p\\d.x", "p\\b.x", "p\\f.x"],
+        vec!["q\\g.x", "q\\a.x", "q\\e.x", "q\\b.x"],
+        vec!["r\\c.x", "a\\b.x", "r\\h.x"],
+    ];
+    let mut sent = 0;
+    for rows in batches {
+        sent += rows.len() as u64;
+        h.reply(
+            key,
+            Reply::Found {
+                rows: rows.into_iter().map(|p| below(p, 1)).collect(),
+                counts: counts(sent, 1, 0),
+            },
+        );
+    }
+    let cells = h.area().cells;
+    let at: Vec<(&str, &str)> = cells
+        .iter()
+        .map(|c| (c.name.as_str(), c.location.as_str()))
+        .collect();
+    assert_eq!(
+        at,
+        [
+            ("a.x", "q"),
+            ("b.x", "a"),
+            ("b.x", "p"),
+            ("b.x", "q"),
+            ("c.x", "r"),
+            ("d.x", "p"),
+            ("e.x", "q"),
+            ("f.x", "p"),
+            ("g.x", "q"),
+            ("h.x", "r"),
+        ]
+    );
+}
+
+#[test]
+fn s07_4_2_grouped_results_keep_their_headers_as_batches_land() {
+    let (mut h, _, key) = searched("x");
+    h.command(Command::GroupBy(Some(SortKey::Name)), Target::Active);
+    let batches = [
+        vec!["p\\b1.x", "p\\d1.x"],
+        vec!["q\\a1.x", "q\\b2.x"],
+        vec!["r\\d2.x", "r\\c1.x"],
+    ];
+    let mut sent = 0;
+    for rows in batches {
+        sent += rows.len() as u64;
+        h.reply(
+            key,
+            Reply::Found {
+                rows: rows.into_iter().map(|p| below(p, 1)).collect(),
+                counts: counts(sent, 1, 0),
+            },
+        );
+    }
+    let shown: Vec<String> = h
+        .area()
+        .cells
+        .iter()
+        .map(|c| match &c.kind {
+            CellKind::GroupHeader { label, count, .. } => format!("[{label} {count}]"),
+            CellKind::Entry => c.name.clone(),
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        ["[A 1]", "a1.x", "[B 2]", "b1.x", "b2.x", "[C 1]", "c1.x", "[D 2]", "d1.x", "d2.x"]
+    );
 }
 
 #[test]
