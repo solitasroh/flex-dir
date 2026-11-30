@@ -99,7 +99,7 @@ fn apply(tab: &mut Tab, show_hidden: bool, changes: &[FolderChange], env: &Env, 
         Job::Stat {
             folder,
             names: batch.reread.clone(),
-            prep: listing::row_prep(&tab.content.view, show_hidden, env),
+            prep: listing::row_prep(&tab.content, show_hidden, env),
         },
     );
     tab.watch.applying = Some(Applying::Stat(batch));

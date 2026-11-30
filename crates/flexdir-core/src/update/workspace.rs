@@ -4,7 +4,7 @@ use crate::layout;
 use crate::msg::{Axis, Target};
 use crate::persist::{DEFAULT_COLUMNS, MAX_PANES};
 use crate::policy;
-use crate::state::{App, Pane, PaneId, Tab, TabId, Workspace};
+use crate::state::{App, Pane, PaneId, Tab, TabId, Workspace, LOCATION_WIDTH};
 use crate::update::{nav, tools, tree, watch, Out};
 
 /// Spec 03 §24: a Details column is never narrower or wider than this; NaN is the minimum.
@@ -76,6 +76,7 @@ pub(crate) fn new_pane(app: &mut App, out: &mut Out) {
         tabs: vec![tab],
         active: tab_id,
         columns: DEFAULT_COLUMNS,
+        location_width: LOCATION_WIDTH,
         show_hidden: from.show_hidden,
         terminal: from.terminal.clone(),
         strip_offset: 0.0,
@@ -158,12 +159,21 @@ fn clamp_column(width: f64) -> f64 {
 }
 
 /// Spec 03 §24, 04 §6.3: the width belongs to the pane, so every tab of it draws the same.
+/// Columns 0-3 are the saved four; 4 is the results tab's location column.
 pub fn set_column(ws: &mut Workspace, pane: PaneId, column: u8, width: f64) {
-    let pane = ws.panes.iter_mut().find(|p| p.id == pane);
-    if let Some(slot) = pane.and_then(|p| p.columns.get_mut(usize::from(column))) {
+    let Some(pane) = ws.panes.iter_mut().find(|p| p.id == pane) else {
+        return;
+    };
+    let slot = match column {
+        LOCATION_COLUMN => Some(&mut pane.location_width),
+        _ => pane.columns.get_mut(usize::from(column)),
+    };
+    if let Some(slot) = slot {
         *slot = clamp_column(width);
     }
 }
+
+pub const LOCATION_COLUMN: u8 = 4;
 
 /// A restored pane's widths, each clamped like a dragged one.
 pub(crate) fn clamp_columns(columns: [f64; 4]) -> [f64; 4] {

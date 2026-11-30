@@ -102,6 +102,9 @@ pub fn natural_cmp(a: &Name, b: &Name) -> Ordering {
 pub struct ItemOrder {
     pub sort: SortSpec,
     pub folders_first: bool,
+    /// Search results by location first, descending when true (spec 07 §5.3); then `sort`
+    /// within a location. Never part of a saved view.
+    pub by_location: Option<bool>,
 }
 
 impl ItemOrder {
@@ -112,6 +115,13 @@ impl ItemOrder {
             } else {
                 Ordering::Greater
             };
+        }
+        if let Some(descending) = self.by_location {
+            let ord = crate::text::cmp_ignore_case(a.folder_part(), b.folder_part());
+            let ord = if descending { ord.reverse() } else { ord };
+            if ord != Ordering::Equal {
+                return ord;
+            }
         }
         let size = |e: &Entry| if e.is_dir() { 0 } else { e.size };
         for c in self.sort.criteria() {

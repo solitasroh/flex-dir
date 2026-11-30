@@ -44,6 +44,7 @@ fn order() -> ItemOrder {
     ItemOrder {
         sort: SortSpec::name_ascending(),
         folders_first: true,
+        by_location: None,
     }
 }
 

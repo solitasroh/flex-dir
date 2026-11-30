@@ -196,6 +196,7 @@ impl App {
                     tabs: vec![Tab::new(tab)],
                     active: tab,
                     columns: DEFAULT_COLUMNS,
+                    location_width: LOCATION_WIDTH,
                     show_hidden: settings.show_hidden,
                     terminal: terminal_choice(&settings),
                     strip_offset: 0.0,
@@ -321,6 +322,8 @@ pub struct Pane {
     pub(crate) active: TabId,
     /// Details column widths: name, size, type, modified.
     pub(crate) columns: [f64; 4],
+    /// The results tab's location column; not saved (spec 07 §5.3).
+    pub(crate) location_width: f64,
     pub(crate) show_hidden: bool,
     pub(crate) terminal: TerminalChoice,
     /// Horizontal offset of the tab strip; reveal only when the active tab changed.
@@ -408,6 +411,7 @@ impl Tab {
                 reread_buffer: Vec::new(),
                 slots_cache: None,
                 groups: Groups::default(),
+                by_location: None,
             },
             inter: Interaction {
                 selection: Selection::default(),
@@ -458,10 +462,16 @@ impl Tab {
     }
 }
 
+/// Spec 07 §5.3.
+pub(crate) const LOCATION_WIDTH: f64 = 240.0;
+
 /// The search box of a tab (spec 07 §2).
 #[derive(Default)]
 pub struct SearchBox {
     pub(crate) text: String,
+    /// The box is a text box only while edited, as the address box is: a box that is always
+    /// there would take the keyboard whenever focus falls back to the first element.
+    pub(crate) editing: bool,
     /// `정규식 오류: …` until the text is edited (spec 07 §3.3).
     pub(crate) error: Option<String>,
 }
@@ -573,6 +583,8 @@ pub struct Content {
     /// Headers and slots of grouped Details; `None` while the list is drawn flat.
     pub(crate) slots_cache: Option<GroupedSlots>,
     pub(crate) groups: Groups,
+    /// Search results sorted by location first, descending when true; not saved.
+    pub(crate) by_location: Option<bool>,
 }
 
 /// What a list's row keys are relative to.
@@ -591,6 +603,11 @@ impl Content {
         match self.of.as_ref()? {
             Listing::Folder(f) | Listing::Below(f) => Some(f),
         }
+    }
+
+    /// Whether the rows on screen are search results, keyed below a start folder.
+    pub(crate) fn start_based(&self) -> bool {
+        matches!(self.of, Some(Listing::Below(_)))
     }
 
     /// The one folder the rows on screen belong to; none before the first list, and none for

@@ -26,6 +26,10 @@ pub enum Command {
     FocusSearch,
     /// `Esc` in a results tab's list while it searches (spec 07 §5.6).
     StopSearch,
+    /// `Esc` in the search box: stops this tab's search, or else gives the list focus.
+    LeaveSearch,
+    /// The location column's header of a results tab (spec 07 §5.3).
+    SortByLocation,
     // selection and focus (list zone)
     MoveFocus(Move, Extend),
     ToggleFocused,
@@ -121,6 +125,8 @@ pub enum Zone {
     Pane,
     List,
     Address,
+    /// The search box. In a pane.
+    Search,
     /// Inline rename of a list item. In a pane.
     RenameEditor,
     /// Tab title editor in the tab strip, which is outside the pane root.
@@ -322,6 +328,8 @@ pub const KEYMAP: &[Binding] = &[
     b(L, NONE, Vk::ESCAPE, Command::StopSearch),
     // 주소 상자 (Enter arrives as `Input::AddressSubmit` from the box itself)
     b(A, ANY, Vk::ESCAPE, Command::EndAddressEdit),
+    // 검색 상자 (Enter arrives as `Input::SearchSubmit` from the box itself)
+    b(&[Zone::Search], ANY, Vk::ESCAPE, Command::LeaveSearch),
     // 이름 편집기: Enter arrives as the commit input from the box itself; the rest are swallowed
     b(&[Zone::RenameEditor], EDITING, Vk::ESCAPE, Command::CancelRename),
     b(&[Zone::TabTitleEditor], EDITING, Vk::ESCAPE, Command::CancelTitleEdit),
@@ -624,6 +632,9 @@ fn can_go_up(app: &App, t: Target) -> bool {
 fn can_search(app: &App, t: Target) -> bool {
     app.tab(t).is_some_and(crate::update::search::box_enabled)
 }
+fn has_results(app: &App, t: Target) -> bool {
+    app.tab(t).is_some_and(|tab| tab.results.is_some())
+}
 fn searching(app: &App, t: Target) -> bool {
     app.tab(t).is_some_and(crate::update::search::is_searching)
 }
@@ -702,6 +713,8 @@ pub fn spec(cmd: Command) -> CommandSpec {
         C::EndAddressEdit => s("주소 편집 끝내기", N, always, false),
         C::FocusSearch => s("검색", N, can_search, false),
         C::StopSearch => s("검색 멈춤", N, searching, false),
+        C::LeaveSearch => s("검색 상자 나가기", N, always, false),
+        C::SortByLocation => s("위치", N, has_results, false),
         C::OpenKnownFolder(_) => s("알려진 폴더 열기", N, always, true),
         C::MoveFocus(..) => s("포커스 이동", N, always, false),
         C::ToggleFocused => s("선택 토글", N, always, false),

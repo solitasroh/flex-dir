@@ -77,6 +77,7 @@ pub(super) fn child_folders(
         order: &ItemOrder {
             sort: SortSpec::name_ascending(),
             folders_first: true,
+            by_location: None,
         },
         texts: &blank,
     };

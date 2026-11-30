@@ -453,6 +453,7 @@ fn the_ui_thread_is_woken_once_per_emptied_mailbox() {
         order: flexdir_core::sort::ItemOrder {
             sort: flexdir_core::sort::SortSpec::name_ascending(),
             folders_first: true,
+            by_location: None,
         },
         culture: Arc::new(culture()),
     };

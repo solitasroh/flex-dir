@@ -242,7 +242,7 @@ pub fn on_view_state(
         tab.nav.gen.0,
         Job::Enumerate {
             folder: target,
-            prep: listing::row_prep(&tab.content.view, show_hidden, env),
+            prep: listing::row_prep(&tab.content, show_hidden, env),
         },
     );
 }

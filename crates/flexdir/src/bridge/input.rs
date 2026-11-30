@@ -9,6 +9,7 @@ use flexdir_core::msg::{Axis, Button, Input, Life, Msg, PointerEv, Target};
 use flexdir_core::settings::{self, Widget};
 use flexdir_core::sort::SortKey;
 use flexdir_core::state::TabId;
+use flexdir_core::update::workspace::LOCATION_COLUMN;
 use flexdir_core::view::{ButtonAction, CellKind, SettingRowView, ToolItemView};
 use flexdir_core::viewmode::{Point, Viewport};
 use slint::{CloseRequestResponse, ComponentHandle};
@@ -157,6 +158,7 @@ impl Bridge {
         let (zone, in_pane, in_text) = match zone {
             ui::FocusZone::List => (Zone::List, pane, false),
             ui::FocusZone::Address => (Zone::Address, pane, true),
+            ui::FocusZone::Search => (Zone::Search, pane, true),
             ui::FocusZone::Rename => (Zone::RenameEditor, pane, true),
             ui::FocusZone::TabTitle => (Zone::TabTitleEditor, None, true),
             ui::FocusZone::Favorite => (Zone::FavoriteEditor, None, true),
@@ -515,6 +517,26 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
         let tab = b.active_tab_at(place);
         b.input(tab.map(|tab| Input::AddressBlur { tab }));
     });
+    // Search box.
+    on!(wire, bridge, on_search_clicked, |b, place| b
+        .pane_command(place, Command::FocusSearch));
+    on!(wire, bridge, on_search_blurred, |b, place| {
+        let tab = b.active_tab_at(place);
+        b.input(tab.map(|tab| Input::SearchBlur { tab }));
+    });
+    on!(wire, bridge, on_search_edited, |b, place, text| {
+        let tab = b.active_tab_at(place);
+        let text = text.into();
+        b.input(tab.map(|tab| Input::SearchEdit { tab, text }));
+    });
+    on!(wire, bridge, on_search_accepted, |b, place| {
+        let tab = b.active_tab_at(place);
+        b.input(tab.map(|tab| Input::SearchSubmit { tab }));
+    });
+    on!(wire, bridge, on_search_regex, |b, place, on| {
+        let tab = b.active_tab_at(place);
+        b.input(tab.map(|tab| Input::SearchRegex { tab, on }));
+    });
     on!(wire, bridge, on_crumb_clicked, |b, place, index| {
         let path = nth(place)
             .zip(nth(index))
@@ -528,7 +550,9 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
 
     // Column headers.
     on!(wire, bridge, on_sort, |b, place, column| {
-        if let Some(&key) = nth(column).and_then(|i| COLUMNS.get(i)) {
+        if nth(column) == Some(usize::from(LOCATION_COLUMN)) {
+            b.pane_command(place, Command::SortByLocation);
+        } else if let Some(&key) = nth(column).and_then(|i| COLUMNS.get(i)) {
             b.pane_command(place, Command::SortBy(key));
         }
     });

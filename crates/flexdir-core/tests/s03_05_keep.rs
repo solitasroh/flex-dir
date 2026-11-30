@@ -72,6 +72,7 @@ fn s03_5_watch_update_carries_renames() {
     let order = ItemOrder {
         sort: SortSpec::name_ascending(),
         folders_first: true,
+        by_location: None,
     };
     let r = reconcile(
         &list,

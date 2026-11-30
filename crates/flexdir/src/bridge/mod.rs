@@ -53,6 +53,7 @@ struct Place {
     /// The pane the widths were told for, the toolbar's width and the tab strip's.
     widths: Cell<Option<(PaneId, f32, f32)>>,
     address_requests: Cell<i32>,
+    search_requests: Cell<i32>,
     rename_requests: Cell<i32>,
 }
 
@@ -68,6 +69,7 @@ impl Place {
             reported: Cell::new((0.0, 0.0)),
             widths: Cell::new(None),
             address_requests: Cell::new(0),
+            search_requests: Cell::new(0),
             rename_requests: Cell::new(0),
         }
     }
@@ -415,8 +417,13 @@ impl Bridge {
                     self.show_scalars(place);
                 }
             }
-            // The search box is drawn in stage 4 of spec 07; until then there is none to focus.
-            UiAction::FocusSearch(_) => {}
+            UiAction::FocusSearch(tab) => {
+                if let Some(place) = self.place_showing(tab) {
+                    let requests = &self.places[place].search_requests;
+                    requests.set(requests.get().wrapping_add(1));
+                    self.show_scalars(place);
+                }
+            }
             UiAction::ShowMenu { menu, at } => self.show_menu(&menu, at),
             UiAction::DragOut { paths } => self.drag_out(&paths),
             UiAction::PresentWindow => report(ui.show()),

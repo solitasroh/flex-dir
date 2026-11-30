@@ -38,6 +38,12 @@ export global Wire {
     callback address-accepted(int, string);
     callback address-blank-clicked(int);
     callback address-blurred(int);
+    // Pane: search box.
+    callback search-clicked(int);
+    callback search-edited(int, string);
+    callback search-accepted(int);
+    callback search-blurred(int);
+    callback search-regex(int, bool);
     callback crumb-clicked(int, int);
 
     // Pane: column headers. Columns are 0 name, 1 size, 2 type, 3 modified.

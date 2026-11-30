@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use crate::effect::{ComputeJob, Effect, IoRequest, Job, RowPrep, Slot, NO_LABEL};
 use crate::item::{group_label, local_day, with_group_key, Entry, ListOp, Reconciled};
-use crate::persist::FolderView;
 use crate::sort::{Criterion, ItemOrder, SortKey, SortSpec};
 use crate::state::{Applying, Content, GroupedSlots, Groups, OpenPhase, Tab};
 use crate::text::WStr;
@@ -14,17 +13,19 @@ use crate::viewmode::{self, Grid, ViewMode, Viewport};
 
 /// The group key leads the sort whatever the view mode; that is what keeps a group's rows
 /// adjacent (spec 03 §6.2).
-pub(crate) fn item_order(view: &FolderView) -> ItemOrder {
+pub(crate) fn item_order(content: &Content) -> ItemOrder {
+    let view = &content.view;
     ItemOrder {
         sort: with_group_key(&view.sort, view.group),
         folders_first: true,
+        by_location: content.by_location,
     }
 }
 
-pub(crate) fn row_prep(view: &FolderView, show_hidden: bool, env: &Env) -> RowPrep {
+pub(crate) fn row_prep(content: &Content, show_hidden: bool, env: &Env) -> RowPrep {
     RowPrep {
         show_hidden,
-        order: item_order(view),
+        order: item_order(content),
         culture: Arc::new(env.culture.clone()),
     }
 }
@@ -34,7 +35,7 @@ pub(crate) fn row_prep(view: &FolderView, show_hidden: bool, env: &Env) -> RowPr
 /// always the one that covers everything pending: the open's merge, the watch's merge, or a
 /// plain sort, each of which sorts in the current order.
 pub(crate) fn recompute(tab: &mut Tab, out: &mut Out) {
-    let order = item_order(&tab.content.view);
+    let order = item_order(&tab.content);
     let (rev, entries) = (tab.content.rev, tab.content.entries.clone());
     let labels = tab.content.groups.ids.clone();
     let job = match (&tab.nav.phase, &tab.watch.applying) {
@@ -275,9 +276,16 @@ pub(crate) fn order_changed(tab: &mut Tab, out: &mut Out) {
 
 /// Column header click, `Ctrl+1~4`: the same key flips the direction, another key starts
 /// ascending; always exactly one key (spec 03 §6.1).
+/// Results by location (spec 07 §5.3): ascending first, then each click reverses.
+pub fn sort_by_location(tab: &mut Tab, out: &mut Out) {
+    tab.content.by_location = Some(tab.content.by_location == Some(false));
+    order_changed(tab, out);
+}
+
 pub fn sort_by(tab: &mut Tab, key: SortKey, out: &mut Out) {
     let current = tab.content.view.sort.primary();
-    let descending = current.key == key && !current.descending;
+    let descending = tab.content.by_location.is_none() && current.key == key && !current.descending;
+    tab.content.by_location = None;
     tab.content.view.sort =
         SortSpec::new(vec![Criterion { key, descending }]).expect("one criterion");
     order_changed(tab, out);

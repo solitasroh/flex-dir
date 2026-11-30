@@ -20,6 +20,8 @@ export struct Crumb {
 
 export struct Columns {
     name: length,
+    // Search results only, right of the name; 0 when not shown.
+    location: length,
     size: length,
     kind: length,
     modified: length,
@@ -33,6 +35,10 @@ export struct Cell {
     h: length,
     header: bool,
     name: string,
+    // Search results: the folder below the start folder.
+    location: string,
+    // Search results: the full path a hover shows (the folder's over the location column).
+    tip: string,
     size: string,
     kind: string,
     modified: string,
@@ -113,6 +119,14 @@ export struct PaneData {
     address-editing: bool,
     // Counts the core's requests to focus the address box; an open box selects all again.
     address-focus-requests: int,
+    search-text: string,
+    search-editing: bool,
+    search-regex: bool,
+    // Why the regex was refused; the box is drawn in the error colour while set.
+    search-error: string,
+    search-enabled: bool,
+    // Counts Ctrl+F: the box takes focus and selects its text.
+    search-focus-requests: int,
     details: bool,
     columns: Columns,
     sort-column: int,
@@ -225,6 +239,7 @@ export enum FocusZone {
     other,
     list,
     address,
+    search,
     rename,
     tab-title,
     favorite,

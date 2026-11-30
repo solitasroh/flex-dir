@@ -34,14 +34,22 @@ pub fn edit(tab: &mut Tab, text: String) {
     tab.search.error = None;
 }
 
+/// `Ctrl+F` or a click on the box: it becomes a text box with its text selected.
 pub fn focus_box(tab: &mut Tab, out: &mut Out) {
+    tab.search.editing = true;
     out.push(Effect::Ui(UiAction::FocusSearch(tab.id)));
+}
+
+/// The box lost focus: back to showing its text, which stays.
+pub fn blur(tab: &mut Tab) {
+    tab.search.editing = false;
 }
 
 pub fn escape(tab: &mut Tab, env: &Env, out: &mut Out) {
     if is_searching(tab) {
         stop(tab, env, out);
     } else {
+        tab.search.editing = false;
         out.push(Effect::Ui(UiAction::FocusList(tab.id)));
     }
 }
@@ -81,7 +89,9 @@ pub fn submit(app: &mut App, id: TabId, env: &Env, out: &mut Out) {
     let Some(start) = tab.nav.folder.clone() else {
         return;
     };
+    // The box this tab comes back to is not being edited, or it would take the keyboard then.
     tab.search.text.clear();
+    tab.search.editing = false;
     let at = app
         .ws
         .panes
@@ -189,7 +199,7 @@ fn run(tab: &mut Tab, asked: Asked, env: &Env, out: &mut Out) {
             start,
             query: Arc::new(query),
             show_hidden,
-            prep: listing::row_prep(&tab.content.view, show_hidden, env),
+            prep: listing::row_prep(&tab.content, show_hidden, env),
         },
     );
 }
@@ -295,7 +305,7 @@ pub(crate) fn on_rechecked(tab: &mut Tab, rows: &[Recheck], found: &[bool], env:
         let old = tab.content.entries.remove(at);
         if let Some((new, true)) = moved_to {
             let renamed = Arc::new(old.renamed(new));
-            let order = listing::item_order(&tab.content.view);
+            let order = listing::item_order(&tab.content);
             let current = std::mem::take(&mut tab.content.entries);
             tab.content.entries = merge(current, vec![renamed], &order);
         }
@@ -324,7 +334,7 @@ pub fn on_found(tab: &mut Tab, rows: Vec<Arc<Entry>>, counts: Counts, env: &Env)
     };
     r.counts = counts;
     if !rows.is_empty() {
-        let order = listing::item_order(&tab.content.view);
+        let order = listing::item_order(&tab.content);
         let current = std::mem::take(&mut tab.content.entries);
         tab.content.entries = merge(current, rows, &order);
         listing::list_changed(tab, Labels::Carried(Vec::new()), &[], env);

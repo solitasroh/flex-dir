@@ -373,3 +373,113 @@ fn s07_2_4_enter_in_a_results_tab_searches_in_that_tab() {
     }
     assert_eq!(h.view().panes[0].tabs[1].title, "검색: other");
 }
+
+/// Spec 07 §2.3: the box is a text box only while edited, as the address box is.
+#[test]
+fn s07_2_3_ctrl_f_edits_the_box_and_blur_or_esc_ends_it() {
+    use flexdir_core::effect::UiAction;
+    let mut h = Harness::new();
+    h.open("C:\\a", vec![]);
+    let tab = h.active_tab();
+    assert!(!h.view().panes[0].search.editing);
+    h.take_effects();
+    h.key(
+        Zone::Window,
+        Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+        Vk::letter(b'F'),
+        None,
+    );
+    assert!(h.view().panes[0].search.editing);
+    assert!(h
+        .take_effects()
+        .ui()
+        .iter()
+        .any(|a| matches!(a, UiAction::FocusSearch(t) if *t == tab)));
+    h.input(Input::SearchEdit {
+        tab,
+        text: "kept".into(),
+    });
+    h.input(Input::SearchBlur { tab });
+    assert!(!h.view().panes[0].search.editing);
+    assert_eq!(h.view().panes[0].search.text, "kept", "the text stays");
+
+    h.command(Command::FocusSearch, Target::Active);
+    h.key(Zone::Search, Mods::default(), Vk::ESCAPE, None);
+    assert!(!h.view().panes[0].search.editing);
+    assert!(h
+        .take_effects()
+        .ui()
+        .iter()
+        .any(|a| matches!(a, UiAction::FocusList(t) if *t == tab)));
+}
+
+/// Spec 07 §5.3: results sort by location, then by name in a location; again reverses.
+#[test]
+fn s07_5_3_location_sorts_by_folder_then_name() {
+    let (mut h, _, key) = searched("x");
+    h.reply(
+        key,
+        Reply::Found {
+            rows: vec![
+                below("b\\x1.txt", 1),
+                below("a\\x2.txt", 1),
+                below("x3.txt", 1),
+                below("a\\x0.txt", 1),
+            ],
+            counts: counts(4, 3, 0),
+        },
+    );
+    h.reply(key, Reply::End(Ok(())));
+    h.settle();
+    assert!(h.enabled(Command::SortByLocation, Target::Active));
+    h.command(Command::SortByLocation, Target::Active);
+    h.settle();
+    let at = |h: &Harness| -> Vec<String> {
+        h.area()
+            .cells
+            .iter()
+            .map(|c| format!("{}|{}", c.location, c.name))
+            .collect()
+    };
+    assert_eq!(at(&h), ["|x3.txt", "a|x0.txt", "a|x2.txt", "b|x1.txt"]);
+    assert_eq!(h.view().panes[0].sort_indicator, Some((4, false)));
+    h.command(Command::SortByLocation, Target::Active);
+    h.settle();
+    assert_eq!(at(&h), ["b|x1.txt", "a|x0.txt", "a|x2.txt", "|x3.txt"]);
+    h.command(
+        Command::SortBy(flexdir_core::sort::SortKey::Name),
+        Target::Active,
+    );
+    h.settle();
+    assert_eq!(h.view().panes[0].sort_indicator, Some((0, false)));
+    assert_eq!(at(&h), ["a|x0.txt", "b|x1.txt", "a|x2.txt", "|x3.txt"]);
+}
+
+#[test]
+fn s07_5_3_a_folder_tab_has_no_location_sort() {
+    let mut h = Harness::new();
+    h.open("C:\\a", vec![file("x", 1)]);
+    assert!(!h.enabled(Command::SortByLocation, Target::Active));
+}
+
+/// Spec 07 §5.3: the full folder over Details' location column, the full item elsewhere.
+#[test]
+fn s07_5_3_results_tell_their_full_path() {
+    let (mut h, _, key) = searched("x");
+    h.reply(
+        key,
+        Reply::Found {
+            rows: vec![below("src\\x.rs", 1)],
+            counts: counts(1, 2, 0),
+        },
+    );
+    assert_eq!(h.area().cells[0].tip, "C:\\a\\src");
+    h.command(
+        Command::ViewAs(flexdir_core::viewmode::ViewMode::List),
+        Target::Active,
+    );
+    assert_eq!(h.area().cells[0].tip, "C:\\a\\src\\x.rs");
+}

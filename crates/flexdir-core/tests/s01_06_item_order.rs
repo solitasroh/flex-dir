@@ -81,6 +81,7 @@ fn order(criteria: &[(SortKey, bool)], folders_first: bool) -> ItemOrder {
     ItemOrder {
         sort: SortSpec::new(criteria).expect("non-empty"),
         folders_first,
+        by_location: None,
     }
 }
 
@@ -113,6 +114,7 @@ fn s01_6_default_order_is_name_ascending_folders_first() {
     let order = ItemOrder {
         sort: SortSpec::name_ascending(),
         folders_first: true,
+        by_location: None,
     };
     let items = [file("file10.txt", 0), file("file2.txt", 0), dir("sub", 0)];
     assert_eq!(sorted(&items, &order), ["sub", "file2.txt", "file10.txt"]);

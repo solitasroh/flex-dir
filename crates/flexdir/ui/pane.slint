@@ -325,7 +325,141 @@ component AddressBox inherits Rectangle {
     }
 }
 
-// The moving buttons and the known-folder menu, then the address, in one thin row.
+// Name search from this folder (spec 07 §2): Enter starts it, `.*` makes it a regex.
+component SearchBox inherits Rectangle {
+    in property <int> pane;
+    in property <string> text;
+    in property <bool> editing;
+    in property <bool> regex;
+    in property <string> error;
+    in property <bool> enabled;
+    in property <int> focus-requests;
+
+    height: 22px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.error != "" ? Theme.err : root.editing ? Theme.accent : Theme.line;
+    background: root.enabled ? Theme.input : transparent;
+    opacity: root.enabled ? 1 : 0.5;
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 2px;
+        spacing: 2px;
+
+        if !root.editing: Rectangle {
+            horizontal-stretch: 1;
+            accessible-id: "search-box";
+            accessible-role: button;
+            accessible-label: root.error != "" ? root.error : "검색";
+            accessible-action-default => {
+                Wire.search-clicked(root.pane);
+            }
+
+            Text {
+                width: 100%;
+                text: root.text == "" ? "검색" : root.text;
+                color: root.text == "" ? Theme.text3 : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            box-touch := TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    Wire.search-clicked(root.pane);
+                }
+            }
+
+            Hint {
+                text: root.error;
+                hover: box-touch.has-hover;
+                at-x: parent.absolute-position.x;
+                at-y: parent.absolute-position.y + parent.height;
+            }
+        }
+
+        // While edited the reason of a refused regex shows under the box without a hover.
+        if root.editing: Hint {
+            text: root.error;
+            hover: true;
+            at-x: root.absolute-position.x;
+            at-y: root.absolute-position.y + root.height;
+        }
+
+        if root.editing: TextInput {
+            horizontal-stretch: 1;
+            accessible-id: "search";
+            accessible-label: root.error != "" ? root.error : "검색";
+            text: root.text;
+            color: Theme.text;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            vertical-alignment: center;
+            single-line: true;
+
+            property <int> requests: root.focus-requests;
+
+            init => {
+                self.focus();
+                self.select-all();
+            }
+            changed requests => {
+                self.focus();
+                self.select-all();
+            }
+            changed has-focus => {
+                if (!self.has-focus) {
+                    Wire.search-blurred(root.pane);
+                }
+            }
+            edited => {
+                Wire.search-edited(root.pane, self.text);
+            }
+            accepted => {
+                Wire.search-accepted(root.pane);
+            }
+        }
+
+        Rectangle {
+            width: 22px;
+            border-radius: 3px;
+            background: root.regex ? Theme.accent : regex-touch.has-hover ? Theme.hover : transparent;
+            accessible-id: "search-regex";
+            accessible-role: checkbox;
+            accessible-checked: root.regex;
+            accessible-label: root.regex ? "정규식 (켜짐)" : "정규식 (꺼짐)";
+            accessible-action-default => {
+                Wire.search-regex(root.pane, !root.regex);
+            }
+
+            Text {
+                text: ".*";
+                color: root.regex ? Theme.on-accent : Theme.text2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            regex-touch := TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    Wire.search-regex(root.pane, !root.regex);
+                }
+            }
+
+            Hint {
+                text: root.regex ? "정규식 (켜짐)" : "정규식 (꺼짐)";
+                hover: regex-touch.has-hover;
+                at-x: parent.absolute-position.x;
+                at-y: parent.absolute-position.y + parent.height;
+            }
+        }
+    }
+}
+
+// The moving buttons and the known-folder menu, then the address and the search box, in
+// one thin row.
 component NavRow inherits Rectangle {
     in property <int> pane;
     in property <PaneData> data;
@@ -355,6 +489,22 @@ component NavRow inherits Rectangle {
                 text: root.data.address-text;
                 editing: root.data.address-editing;
                 focus-requests: root.data.address-focus-requests;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            padding-left: 6px;
+            SearchBox {
+                // A quarter of the row: a narrow pane keeps room for its address.
+                width: max(90px, min(200px, root.width / 4));
+                pane: root.pane;
+                text: root.data.search-text;
+                editing: root.data.search-editing;
+                regex: root.data.search-regex;
+                error: root.data.search-error;
+                enabled: root.data.search-enabled;
+                focus-requests: root.data.search-focus-requests;
             }
         }
     }
@@ -508,6 +658,20 @@ component ColumnHeader inherits Rectangle {
             }
         }
 
+        // Column 4 is the core's number for the location column.
+        if root.columns.location > 0: HeaderCell {
+            width: root.columns.location;
+            label: "위치";
+            sorted: root.sort-column == 4;
+            descending: root.sort-descending;
+            clicked => {
+                Wire.sort(root.pane, 4);
+            }
+            menu(x, y) => {
+                Wire.header-menu(root.pane, x, y);
+            }
+        }
+
         HeaderCell {
             width: root.columns.size;
             label: "크기";
@@ -557,25 +721,35 @@ component ColumnHeader inherits Rectangle {
         edge: Theme.list-inset-x + root.columns.name;
     }
 
+    // Column 4 is the core's number for the location column.
+    if root.columns.location > 0: ColumnGrip {
+        pane: root.pane;
+        column: 4;
+        column-width: root.columns.location;
+        edge: Theme.list-inset-x + root.columns.name + root.columns.location;
+    }
+
+    property <length> after-name: Theme.list-inset-x + root.columns.name + root.columns.location;
+
     ColumnGrip {
         pane: root.pane;
         column: 1;
         column-width: root.columns.size;
-        edge: Theme.list-inset-x + root.columns.name + root.columns.size;
+        edge: root.after-name + root.columns.size;
     }
 
     ColumnGrip {
         pane: root.pane;
         column: 2;
         column-width: root.columns.kind;
-        edge: Theme.list-inset-x + root.columns.name + root.columns.size + root.columns.kind;
+        edge: root.after-name + root.columns.size + root.columns.kind;
     }
 
     ColumnGrip {
         pane: root.pane;
         column: 3;
         column-width: root.columns.modified;
-        edge: Theme.list-inset-x + root.columns.name + root.columns.size + root.columns.kind + root.columns.modified;
+        edge: root.after-name + root.columns.size + root.columns.kind + root.columns.modified;
     }
 
     Rectangle {
@@ -595,7 +769,7 @@ export component Pane inherits Rectangle {
     in property <bool> focus-held;
     // The rename editor and the address box hold focus for as long as the core keeps them
     // open, so the core's own state names the zone.
-    out property <FocusZone> zone: !root.data.shown ? FocusZone.other : root.data.rename.open ? FocusZone.rename : root.data.address-editing ? FocusZone.address : area.has-focus ? FocusZone.list : FocusZone.other;
+    out property <FocusZone> zone: !root.data.shown ? FocusZone.other : root.data.rename.open ? FocusZone.rename : root.data.address-editing ? FocusZone.address : root.data.search-editing ? FocusZone.search : area.has-focus ? FocusZone.list : FocusZone.other;
     out property <length> view-x: area.view-x;
     out property <length> view-y: area.view-y;
     out property <length> view-width: area.view-width;

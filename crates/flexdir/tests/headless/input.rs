@@ -7,12 +7,13 @@ use flexdir_core::command::{Command, MenuId, Vk};
 use flexdir_core::effect::{FileOp, Job, Reply, Slot};
 use flexdir_core::item::FolderChange;
 use flexdir_core::msg::{Input, Msg};
+use flexdir_core::search::Counts;
 use flexdir_core::sort::SortKey;
-use flexdir_core::testing::{dir, file};
+use flexdir_core::testing::{below, dir, file};
 use flexdir_core::text::WStr;
 use flexdir_core::view::MenuRowView;
 use slint::platform::{Key, PointerEventButton};
-use slint::{ComponentHandle, LogicalSize};
+use slint::{ComponentHandle, LogicalSize, Model};
 
 use crate::screen::{files, screen, tick, Held, Opened, Screen};
 
@@ -533,6 +534,90 @@ fn alt_up_goes_to_the_parent_and_alt_d_edits_the_address() {
     assert_eq!(
         s.by_id("address").accessible_value().as_deref(),
         Some("C:\\a")
+    );
+}
+
+/// Spec 07 §2.3, §5.3: Ctrl+F takes the search box, Delete there is the box's, Enter opens
+/// the results with their folders, Esc gives the list the keyboard back.
+#[test]
+fn ctrl_f_takes_the_search_box_and_enter_opens_the_results() {
+    let s = letters();
+    s.click_row("beta.txt", &[], LEFT);
+    s.press(&[Held::Ctrl], Vk::letter(b'F'), "f");
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::Search);
+    let search = || s.by_id("search").accessible_value().unwrap_or_default();
+    s.type_text("abc");
+    s.press(&[], Vk::BACK, Key::Backspace);
+    s.press(&[], Vk::DELETE, Key::Delete);
+    assert_eq!(search(), "ab");
+    assert_eq!(
+        s.count(Slot::FileOp),
+        0,
+        "Delete in the box deletes no file"
+    );
+
+    s.press(&[], Vk::RETURN, Key::Return);
+    let (key, job) = s.take(Slot::Search);
+    assert!(matches!(job, Job::Search { .. }));
+    s.reply(
+        key,
+        Reply::Found {
+            rows: vec![below("deep\\ab.txt", 1)],
+            counts: Counts {
+                found: 1,
+                folders: 2,
+                skipped: 0,
+            },
+        },
+    );
+    s.reply(key, Reply::End(Ok(())));
+    assert_eq!(s.labels("tab"), ["work", "검색: ab"]);
+    assert_eq!(s.rows(), ["ab.txt"]);
+    let pane = s.pane();
+    assert!(pane.columns.location > 0.0, "a location column");
+    assert_eq!(
+        pane.cells.row_data(0).map(|c| c.location),
+        Some("deep".into())
+    );
+    // The results tab's list has the keyboard; its box shows the text, no longer edited.
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
+    assert_eq!(pane.search_text, "ab");
+    assert!(!pane.search_editing);
+    assert!(s.all("search").is_empty());
+
+    // Back to the folder tab: its box is not edited either, so it takes no keys.
+    let work = s
+        .all("tab")
+        .into_iter()
+        .find(|t| t.accessible_label().as_deref() == Some("work"));
+    work.expect("the folder tab").mock_single_click(LEFT);
+    tick();
+    assert!(
+        s.all("search").is_empty(),
+        "the folder tab's box is not a text box"
+    );
+    assert!(!s.pane().search_editing);
+
+    s.press(&[Held::Ctrl], Vk::letter(b'F'), "f");
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::Search);
+    s.press(&[], Vk::ESCAPE, Key::Escape);
+    assert_eq!(s.ui.get_focus_zone(), FocusZone::List);
+}
+
+/// Spec 07 §3.3: a refused regex marks the box and says why on it.
+#[test]
+fn a_bad_regex_marks_the_search_box() {
+    let s = letters();
+    s.click("search-regex");
+    assert!(s.pane().search_regex);
+    s.press(&[Held::Ctrl], Vk::letter(b'F'), "f");
+    s.type_text("(ab");
+    s.press(&[], Vk::RETURN, Key::Return);
+    assert_eq!(s.count(Slot::Search), 0);
+    assert_eq!(s.pane().search_error, "정규식 오류: unclosed group");
+    assert_eq!(
+        s.by_id("search").accessible_label().as_deref(),
+        Some("정규식 오류: unclosed group")
     );
 }
 

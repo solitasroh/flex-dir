@@ -70,9 +70,9 @@ pub fn handle(app: &mut App, input: Input, env: &Env, out: &mut Out) {
             }
         }
         Input::SearchSubmit { tab } => search::submit(app, tab, env, out),
-        Input::SearchEscape { tab } => {
+        Input::SearchBlur { tab } => {
             if let Some((tab, _)) = io::tab_mut(app, tab) {
-                search::escape(tab, env, out);
+                search::blur(tab);
             }
         }
         Input::SearchRegex { on, .. } => app.search_regex = on,

@@ -63,6 +63,7 @@ fn list_with(
         let order = ItemOrder {
             sort: SortSpec::name_ascending(),
             folders_first: true,
+            by_location: None,
         };
         let prep = RowPrep {
             show_hidden,
@@ -334,6 +335,7 @@ fn s02_3_2_cancel_while_rows_are_built_sends_nothing() {
         let order = ItemOrder {
             sort: SortSpec::name_ascending(),
             folders_first: true,
+            by_location: None,
         };
         let trip = cancel.clone();
         let cancelling = move |e: &Entry| {

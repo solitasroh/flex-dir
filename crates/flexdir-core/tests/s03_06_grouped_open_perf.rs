@@ -290,6 +290,7 @@ fn s03_06_opening_100k_entries_flat_and_grouped() {
         let order = ItemOrder {
             sort: with_group_key(&SortSpec::name_ascending(), Some(key)),
             folders_first: true,
+            by_location: None,
         };
         order.sort(&mut sorted);
         let started = Instant::now();

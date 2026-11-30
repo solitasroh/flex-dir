@@ -50,21 +50,29 @@ export component DetailsRow inherits CellFace {
         color: Theme.text;
     }
 
-    Column {
+    if root.columns.location > 0: Column {
         x: root.columns.name + 8px;
+        width: max(0px, root.columns.location - 16px);
+        text: root.cell.location;
+    }
+
+    property <length> after-name: root.columns.name + root.columns.location;
+
+    Column {
+        x: root.after-name + 8px;
         width: max(0px, root.columns.size - 16px);
         text: root.cell.size;
         horizontal-alignment: right;
     }
 
     Column {
-        x: root.columns.name + root.columns.size + 8px;
+        x: root.after-name + root.columns.size + 8px;
         width: max(0px, root.columns.kind - 16px);
         text: root.cell.kind;
     }
 
     Column {
-        x: root.columns.name + root.columns.size + root.columns.kind + 8px;
+        x: root.after-name + root.columns.size + root.columns.kind + 8px;
         width: max(0px, root.columns.modified - 16px);
         text: root.cell.modified;
     }

@@ -77,8 +77,8 @@ pub enum Input {
     SearchSubmit {
         tab: TabId,
     },
-    /// Esc in the search box: stops this tab's search, or else gives the list focus.
-    SearchEscape {
+    /// The search box lost focus.
+    SearchBlur {
         tab: TabId,
     },
     /// The `.*` button: one setting for the window (spec 07 §3.2).

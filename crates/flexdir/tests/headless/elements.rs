@@ -337,3 +337,50 @@ fn the_notice_bars_read_as_the_spec_says() {
     );
     assert!(gone.is_empty(), "{gone:?}");
 }
+
+/// Spec 07 §2.1, §3.3, §5.3: the regex toggle and a refused regex say so on hover, and a
+/// results row tells its full folder over the location column.
+#[test]
+fn the_search_box_and_the_results_carry_their_tooltips() {
+    let s = work();
+    assert_eq!(tooltip(&s, &s.by_id("search-regex")), "정규식 (꺼짐)");
+    s.click("search-regex");
+    assert_eq!(tooltip(&s, &s.by_id("search-regex")), "정규식 (켜짐)");
+
+    s.press(&[Held::Ctrl], Vk::letter(b'F'), "f");
+    s.type_text("(a");
+    s.press(&[], Vk::RETURN, Key::Return);
+    for _ in 0..40 {
+        tick();
+    }
+    let shown = s.all("tooltip").into_iter().next();
+    assert_eq!(
+        shown.and_then(|t| t.accessible_label()).as_deref(),
+        Some("정규식 오류: unclosed group"),
+        "the reason shows under the box while it is edited"
+    );
+
+    s.click("search-regex");
+    s.press(&[Held::Ctrl], Vk::letter(b'F'), "f");
+    s.type_text("a");
+    s.press(&[], Vk::RETURN, Key::Return);
+    let (key, _) = s.take_job(|j| matches!(j, Job::Search { .. }));
+    s.reply(
+        key,
+        Reply::Found {
+            rows: vec![flexdir_core::testing::below("deep\\a.txt", 1)],
+            counts: flexdir_core::search::Counts {
+                found: 1,
+                folders: 2,
+                skipped: 0,
+            },
+        },
+    );
+    let row = s.row("a.txt");
+    let columns = s.pane().columns;
+    let at = LogicalPosition::new(
+        row.absolute_position().x + columns.name + columns.location / 2.0,
+        row.absolute_position().y + row.size().height / 2.0,
+    );
+    assert_eq!(tooltip_at(&s, at), "C:\\work\\deep");
+}

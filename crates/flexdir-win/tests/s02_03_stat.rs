@@ -39,6 +39,7 @@ fn look_with(folder: Location, names: &[&str], show_hidden: bool, cancel: Cancel
         let order = ItemOrder {
             sort: SortSpec::name_ascending(),
             folders_first: true,
+            by_location: None,
         };
         let prep = RowPrep {
             show_hidden,

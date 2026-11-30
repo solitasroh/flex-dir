@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Cell, Columns, Frame, RenameBox } from "types.slint";
 import { Wire } from "wire.slint";
+import { Hint } from "icons.slint";
 import { DetailsRow, GroupRow } from "cells/details-row.slint";
 import { ListCell } from "cells/list-cell.slint";
 import { TileCell } from "cells/tile-cell.slint";
@@ -79,6 +80,15 @@ export component ItemArea inherits Rectangle {
 
             for c in root.cells: Rectangle {
                 property <bool> hot: touch.has-hover && root.hot-x >= c.x && root.hot-x < c.x + c.w && root.hot-y >= c.y && root.hot-y < c.y + c.h;
+                // Details shows the folder over the location column only.
+                property <bool> over-location: root.hot-x >= c.x + root.columns.name && root.hot-x < c.x + root.columns.name + root.columns.location;
+
+                if c.tip != "": Hint {
+                    text: c.tip;
+                    hover: parent.hot && (root.template != "details-row" || parent.over-location);
+                    at-x: parent.absolute-position.x + (root.template == "details-row" ? root.columns.name : 0px);
+                    at-y: parent.absolute-position.y + parent.height;
+                }
 
                 x: c.x;
                 y: c.y;

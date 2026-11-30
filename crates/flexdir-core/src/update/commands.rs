@@ -30,6 +30,8 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
         Command::EndAddressEdit => on_tab(app, target, input::end_address_edit),
         Command::FocusSearch => on_tab(app, target, |tab| search::focus_box(tab, out)),
         Command::StopSearch => on_tab(app, target, |tab| search::stop(tab, env, out)),
+        Command::LeaveSearch => on_tab(app, target, |tab| search::escape(tab, env, out)),
+        Command::SortByLocation => on_tab(app, target, |tab| listing::sort_by_location(tab, out)),
         Command::OpenKnownFolder(row) => {
             on_tab(app, target, |tab| nav::open_known_folder(tab, row, out))
         }

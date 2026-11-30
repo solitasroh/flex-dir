@@ -112,6 +112,8 @@ fn every_command() -> Vec<Command> {
         C::Swallow,
         C::FocusSearch,
         C::StopSearch,
+        C::LeaveSearch,
+        C::SortByLocation,
     ];
     for cmd in seed {
         match cmd {
@@ -195,7 +197,9 @@ fn every_command() -> Vec<Command> {
             | C::Quit
             | C::Swallow
             | C::FocusSearch
-            | C::StopSearch => all.push(cmd),
+            | C::StopSearch
+            | C::LeaveSearch
+            | C::SortByLocation => all.push(cmd),
         }
     }
     all

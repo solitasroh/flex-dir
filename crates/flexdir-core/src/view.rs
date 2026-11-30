@@ -20,6 +20,7 @@ use crate::state::{
 };
 use crate::update::settings::update_bar_text;
 use crate::update::tree::GROUP_LABEL;
+use crate::update::workspace::LOCATION_COLUMN;
 use crate::update::{files, listing, search, tabs, tree, visuals};
 use crate::viewmode::{self, Grid, Rect, Slot, ViewMode, VIEW_MODES};
 
@@ -93,6 +94,8 @@ pub struct PaneView {
     pub toolbar_folded: Vec<u8>,
     pub address: AddressView,
     pub search: SearchBoxView,
+    /// The location column's width: Details of search results only (spec 07 §5.3).
+    pub location_column: Option<f32>,
     /// Details column widths (name, size, type, modified); `None` in the other modes.
     pub columns: Option<[f32; 4]>,
     /// Details column carrying the sort arrow, and whether it points down.
@@ -120,6 +123,8 @@ pub struct TabChipView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SearchBoxView {
     pub text: String,
+    /// A text box with focus while true; the text alone otherwise.
+    pub editing: bool,
     /// The `.*` toggle, one for the window.
     pub regex: bool,
     /// `정규식 오류: …` for the tooltip; the box is drawn in the error colour while set.
@@ -177,6 +182,9 @@ pub struct CellView {
     pub name: String,
     /// Search results: the folder below the start folder; empty elsewhere (spec 07 §5.3).
     pub location: String,
+    /// Search results: the full path of the row's folder in Details (shown over the location
+    /// column), of the row itself in the other views; empty elsewhere.
+    pub tip: String,
     pub size: String,
     pub modified: String,
     pub type_name: String,
@@ -816,12 +824,17 @@ fn pane(app: &App, pane: &Pane, active: bool, cell: Cell) -> PaneView {
         address: address(tab),
         search: SearchBoxView {
             text: tab.search.text.clone(),
+            editing: tab.search.editing,
             regex: app.search_regex,
             error: tab.search.error.clone(),
             enabled: search::box_enabled(tab),
         },
         columns: details.then(|| pane.columns.map(|w| w as f32)),
-        sort_indicator: details.then_some((column_of(sort.key), sort.descending)),
+        location_column: (details && tab.results.is_some()).then_some(pane.location_width as f32),
+        sort_indicator: details.then_some(match tab.content.by_location {
+            Some(descending) => (LOCATION_COLUMN, descending),
+            None => (column_of(sort.key), sort.descending),
+        }),
         area: item_area(app, tab),
         empty_text: (tab.chrome.status == Status::Empty).then_some(if tab.results.is_some() {
             search::NOTHING_FOUND
@@ -920,6 +933,7 @@ fn cell(app: &App, tab: &Tab, grid: &Grid, slot: usize) -> CellView {
                 rect,
                 name: String::new(),
                 location: String::new(),
+                tip: String::new(),
                 size: String::new(),
                 modified: String::new(),
                 type_name: String::new(),
@@ -934,11 +948,22 @@ fn cell(app: &App, tab: &Tab, grid: &Grid, slot: usize) -> CellView {
 
 fn entry_cell(app: &App, tab: &Tab, entry: &Entry, rect: Rect) -> CellView {
     let inter = &tab.inter;
+    let path = tab
+        .content
+        .start_based()
+        .then(|| tab.content.path(&entry.name));
+    let shown = match path.flatten() {
+        Some(at) if tab.content.view.mode == ViewMode::Details => at.parent(),
+        other => other,
+    };
     CellView {
         kind: CellKind::Entry,
         rect,
         name: entry.leaf.raw().to_display(),
         location: String::from_utf16_lossy(entry.folder_part()),
+        tip: shown
+            .map(|at| at.display().to_display())
+            .unwrap_or_default(),
         size: entry.texts.size.to_string(),
         modified: entry.texts.modified.to_string(),
         type_name: entry.texts.type_name.to_string(),
