@@ -238,6 +238,55 @@ fn key(slot: Slot, gen: u32) -> CancelKey {
     }
 }
 
+/// Spec 07 §8 첫 결과, measured: from Enter in the box to the first row on the results list,
+/// through the executor, the shell's type names and the reducer. Run in release:
+///
+///   cargo test --release -p flexdir --test exec first_search_row -- --ignored --nocapture
+#[test]
+#[ignore = "measurement: run in release with --ignored --nocapture"]
+fn first_search_row_from_enter_to_the_list() {
+    let dir = TempDir::new("first-row");
+    for i in 0..2_000 {
+        let at = dir.0.join(format!("d{:02}", i % 50)).join(format!("e{i}"));
+        std::fs::create_dir_all(&at).expect("create");
+        let name = if i % 10 == 0 {
+            "needle.txt"
+        } else {
+            "other.dat"
+        };
+        std::fs::write(at.join(name), b"x").expect("write");
+    }
+    let mut times = Vec::new();
+    for _ in 0..6 {
+        let mut rig = Rig::new(None);
+        rig.open(&dir.text());
+        rig.pump_until("the listing completes", |r| r.status() == "항목 50개");
+        rig.send(Msg::Input(Input::SearchEdit {
+            tab: TAB,
+            text: "needle".into(),
+        }));
+        let asked = Instant::now();
+        rig.send(Msg::Input(Input::SearchSubmit { tab: TAB }));
+        let deadline = asked + LIMIT;
+        while rig.names().is_empty() {
+            assert!(Instant::now() < deadline, "no first row within {LIMIT:?}");
+            rig.pump(Duration::from_millis(1));
+        }
+        times.push(asked.elapsed());
+        rig.pump_until("the search ends", |r| r.status().contains("찾음"));
+        rig.close();
+    }
+    // The first run warms the shell's type-name cache; the middle of the rest is the figure.
+    let mut warm = times[1..].to_vec();
+    warm.sort();
+    println!(
+        "first row: cold {:.1} ms, warm middle {:.1} ms (of {:?})",
+        times[0].as_secs_f64() * 1000.0,
+        warm[warm.len() / 2].as_secs_f64() * 1000.0,
+        warm.iter().map(|d| d.as_millis()).collect::<Vec<_>>()
+    );
+}
+
 /// Spec 07 §4-§5: Enter in the box walks the tree, and each row is keyed by its path below
 /// the start folder, shows its own name and folder, and carries the shell's type name.
 #[test]
