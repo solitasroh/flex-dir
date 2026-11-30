@@ -1,5 +1,5 @@
 //! Spec 02 §19.5 `view-state.json`. Expectations come from `JsonViewStateStore` itself
-//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/view-state`; `cs-*` cases
+//! (`tools/persist-probe` at tag v1.0.1, System.Text.Json 10.0): `fixtures/persist/view-state`; `cs-*` cases
 //! are the inputs of `JsonViewStateStoreTests`.
 //!
 //! Not applicable here (the executor's single save worker): only `view-state.json` left after

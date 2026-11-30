@@ -1,5 +1,6 @@
 //! Spec 02 §19.2: the JSON System.Text.Json reads and writes. Expected values come from the
-//! C# stores run by `tools/persist-probe` (System.Text.Json 10.0); see fixtures/persist.
+//! C# stores run by `tools/persist-probe` at tag v1.0.1 (System.Text.Json 10.0); see
+//! fixtures/persist.
 use flexdir_core::persist::json::{self, decode_text, parse, write, Number, Value};
 
 const ESCAPES: &str = include_str!("fixtures/persist/golden/json/escapes.txt");

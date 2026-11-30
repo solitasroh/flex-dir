@@ -1,5 +1,5 @@
 //! Spec 02 §19.6 `usage.log`. Expectations come from `FileUsageLog` itself
-//! (`tools/persist-probe`): `fixtures/persist/usage` and `golden/usage/written.log`.
+//! (`tools/persist-probe` at tag v1.0.1): `fixtures/persist/usage` and `golden/usage/written.log`.
 //!
 //! Not applicable here (the executor appends and remembers the day): "a new instance on the
 //! same day" beyond what `usage_last_day` decides, the state folder being a file, a null or

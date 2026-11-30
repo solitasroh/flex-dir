@@ -1,5 +1,5 @@
 //! Spec 02 §19.3 `settings.json`. Expectations come from `JsonSettingsStore` itself
-//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/settings`; `cs-*` cases
+//! (`tools/persist-probe` at tag v1.0.1, System.Text.Json 10.0): `fixtures/persist/settings`; `cs-*` cases
 //! are the inputs of `JsonSettingsStoreTests`.
 //!
 //! Not applicable here (the executor's file handling): a missing file, the `.tmp` replace, the

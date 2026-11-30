@@ -71,7 +71,7 @@ fn s06_03_2_exit_code() {
     assert_eq!(instance::exit_code(false), 1);
 }
 
-/// Bytes the C# client writes, dumped with `tools/instance-probe bytes`.
+/// Bytes the C# client writes, dumped with `tools/instance-probe bytes` (at tag v1.0.1).
 #[rustfmt::skip]
 const WIRE: &[(&[&str], &[u8])] = &[
     (&[], b""),
@@ -284,56 +284,3 @@ fn s06_03_3_already_cancelled_takes_nothing() {
 // "A second run trying to receive" and "the resident process sending to itself" are refused
 // with exceptions in C#; here `serve` exists only on `Primary` and `send` only on
 // `Secondary`, so neither can be written.
-
-/// The C# probe, built from `tools/instance-probe` (see its Program.cs).
-fn probe() -> std::path::PathBuf {
-    std::env::var_os("FLEXDIR_INSTANCE_PROBE")
-        .expect("FLEXDIR_INSTANCE_PROBE names the built InstanceProbe.exe")
-        .into()
-}
-
-#[test]
-#[ignore = "needs the .NET probe; run with FLEXDIR_INSTANCE_PROBE set"]
-fn s06_03_csharp_second_run_to_rust_resident() {
-    limit::within(Duration::from_secs(30), || {
-        let name = unique("cs-to-rust");
-        let cancel = Cancel::new();
-        let (got, _ended) = serve(&name, &cancel);
-        let status = std::process::Command::new(probe())
-            .args(["send", &name, r"C:\폴더 이름", "", "  pad  "])
-            .status()
-            .expect("run the probe");
-        assert_eq!(status.code(), Some(0));
-        assert_eq!(
-            got.recv_timeout(Duration::from_secs(5)).unwrap(),
-            [r"C:\폴더 이름", "  pad  "]
-        );
-        cancel.cancel();
-    });
-}
-
-#[test]
-#[ignore = "needs the .NET probe; run with FLEXDIR_INSTANCE_PROBE set"]
-fn s06_03_rust_second_run_to_csharp_resident() {
-    use std::io::{BufRead, BufReader};
-    limit::within(Duration::from_secs(30), || {
-        let name = unique("rust-to-cs");
-        let mut child = std::process::Command::new(probe())
-            .args(["serve", &name, "2"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .expect("run the probe");
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        assert_eq!(lines.next().unwrap().unwrap(), "ready");
-        let gate = secondary(&name);
-        let args = os(&[r"C:\폴더 이름", "", "  pad  "]);
-        assert_eq!(gate.send(&args, instance::CONNECT_TIMEOUT), Ok(true));
-        assert_eq!(gate.send(&[], instance::CONNECT_TIMEOUT), Ok(true));
-        assert_eq!(
-            lines.next().unwrap().unwrap(),
-            r#"["C:\\\uD3F4\uB354 \uC774\uB984","  pad  "]"#
-        );
-        assert_eq!(lines.next().unwrap().unwrap(), "[]");
-        assert!(child.wait().unwrap().success());
-    });
-}

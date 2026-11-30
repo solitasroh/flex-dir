@@ -1,5 +1,5 @@
 //! Spec 02 §19.4 `favorites.json`. Expectations come from `JsonFavoriteStore` itself
-//! (`tools/persist-probe`, System.Text.Json 10.0): `fixtures/persist/favorites`; `cs-*` cases
+//! (`tools/persist-probe` at tag v1.0.1, System.Text.Json 10.0): `fixtures/persist/favorites`; `cs-*` cases
 //! are the inputs of `JsonFavoriteStoreTests`.
 //!
 //! Not applicable here: "save copies the list" (the codec takes a slice and returns bytes),

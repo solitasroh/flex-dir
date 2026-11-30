@@ -33,7 +33,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## 동작
 
-- C# 판과 같은 동작을 만든다. 다르게 하기로 한 것은 `design/behavior-decisions.md` 에 있다.
+- `spec/` 의 동작을 만든다. 옛 C# 판과 다르게 하기로 한 것은 `design/behavior-decisions.md` 에 있다.
 - 기존 사용자의 저장 파일(`%APPDATA%\flex-dir\`)을 그대로 읽고, C# 판이 다시 읽을 수 있게 쓴다.
 - 기존 설치본이 자동 업데이트로 받으려면 패키지 id `flex-dir`, 주 실행 파일 `FlexDir.Host.exe`,
   단일 인스턴스 이름 `flex-dir-single-instance` 가 그대로여야 한다.

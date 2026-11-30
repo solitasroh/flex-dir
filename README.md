@@ -20,9 +20,7 @@ Rust 와 Slint 로 쓴다. Windows 11 x64 가 대상이다.
 | `design/mockups/d1.html` | 화면 디자인 |
 | `tools/pack.ps1` | 배포 패키지 만들기 |
 | `tools/make-ico.py` | `assets/flex-dir-source.png` 에서 제품 아이콘(`assets/flex-dir.ico`) 굽기. Pillow·NumPy 필요 |
-| `tools/dump-casemap.ps1`, `tools/*-probe` | .NET 과의 호환 기대값을 다시 만드는 도구 |
 | `prototypes/` | 구조를 정하기 전에 쓴 확인용 시제품. 제품 코드가 아니다 |
-| `src/`, `tests/`, `FlexDir.sln` | C#/WPF 판. 동작을 대조하는 기준으로 남겨 둔다 |
 
 ## 빌드와 실행
 

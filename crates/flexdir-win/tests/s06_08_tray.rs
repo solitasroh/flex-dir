@@ -39,7 +39,7 @@ fn s06_08_icon_is_the_16_pixel_frame() {
     assert_eq!(tray::frame_16(&ICO[..20]), None);
 }
 
-/// What NotifyIcon raises for each callback message, measured with `tools/tray-probe`.
+/// What NotifyIcon raises for each callback message, measured with `tools/tray-probe` (at tag v1.0.1).
 #[rustfmt::skip]
 const MOUSE: &[(u32, Option<TrayEvent>)] = &[
     (WM_LBUTTONDBLCLK, Some(TrayEvent::Open)),
