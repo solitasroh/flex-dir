@@ -116,7 +116,7 @@ impl ItemOrder {
         let size = |e: &Entry| if e.is_dir() { 0 } else { e.size };
         for c in self.sort.criteria() {
             let ord = match c.key {
-                SortKey::Name => natural_cmp(&a.name, &b.name),
+                SortKey::Name => natural_cmp(&a.leaf, &b.leaf),
                 SortKey::Size => size(a).cmp(&size(b)),
                 SortKey::Type => natural_cmp(&a.ext, &b.ext),
                 SortKey::Modified => a.modified.cmp(&b.modified),
@@ -126,7 +126,7 @@ impl ItemOrder {
                 return ord;
             }
         }
-        natural_cmp(&a.name, &b.name)
+        natural_cmp(&a.leaf, &b.leaf).then_with(|| natural_cmp(&a.name, &b.name))
     }
     pub fn sort(&self, entries: &mut [Arc<Entry>]) {
         entries.sort_by(|a, b| self.cmp(a, b))

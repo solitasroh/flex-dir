@@ -17,6 +17,7 @@ use crate::item::{diff, reconcile, Culture, Entry, FolderChange, Reconciled};
 use crate::location::Location;
 use crate::msg::TimerId;
 use crate::persist::{FolderView, GlobalViewState};
+use crate::search::{Counts, Query};
 use crate::settings::{Settings, TerminalChoice};
 use crate::sort::ItemOrder;
 use crate::state::{NodeId, Pixels, TabId};
@@ -63,6 +64,7 @@ pub enum Slot {
     TreeChildren,
     Store,
     Update,
+    Search,
 }
 
 impl Slot {
@@ -70,7 +72,12 @@ impl Slot {
     pub fn replaces(self) -> bool {
         matches!(
             self,
-            Slot::ViewState | Slot::Enumerate | Slot::Watch | Slot::Tools | Slot::Compute
+            Slot::ViewState
+                | Slot::Enumerate
+                | Slot::Watch
+                | Slot::Tools
+                | Slot::Compute
+                | Slot::Search
         )
     }
 }
@@ -96,6 +103,16 @@ pub enum Job {
     /// Stream: `Batch`es of 1 then 256 (filtered, batch-sorted, rows built), then `End`.
     Enumerate {
         folder: Location,
+        prep: RowPrep,
+    },
+    /// Stream: `Found` batches (the first one row, then up to 256 or what 0.1 s brought,
+    /// batch-sorted, rows built and keyed by their path below `start`), with counts and none
+    /// at least every 0.25 s; then `End`, `Err` only when `start` itself cannot be read
+    /// (spec 07 §4).
+    Search {
+        start: Location,
+        query: Arc<Query>,
+        show_hidden: bool,
         prep: RowPrep,
     },
     /// Stream: change groups (64 or idle boundary), then `End` when the folder vanishes or
@@ -177,6 +194,8 @@ pub enum Job {
     /// `Bools`: whether each display path is an existing folder; a file, a missing path and
     /// a failed lookup are all `false`.
     IsFolder(Vec<Vec<u16>>),
+    /// `Bools`: whether anything is at each path; a failed lookup is `false`.
+    Exist(Vec<Location>),
     /// `Settings`.
     LoadSettings,
     SaveSettings(Settings),
@@ -361,6 +380,10 @@ pub struct IoReply {
 
 pub enum Reply {
     Batch(Vec<Arc<Entry>>),
+    Found {
+        rows: Vec<Arc<Entry>>,
+        counts: Counts,
+    },
     Changes(Vec<FolderChange>),
     Stat(Vec<(WStr, Option<Arc<Entry>>)>),
     Sorted {
@@ -457,6 +480,8 @@ pub enum UiAction {
         paths: Vec<Location>,
     },
     FocusList(TabId),
+    /// Focus to the tab's search box with its text selected (spec 07 §2.3).
+    FocusSearch(TabId),
     FocusAddress {
         tab: TabId,
         select_all: bool,

@@ -24,7 +24,7 @@ pub fn command(app: &mut App, cmd: Command, target: Target, out: &mut Out) {
     let (Some(tab), Some(pane)) = (app.tab(target), app.pane_of(target)) else {
         return;
     };
-    let Some(folder) = tab.nav.folder.clone().filter(|f| f.caps().can_run_tools) else {
+    let Some(folder) = tab.here().cloned().filter(|f| f.caps().can_run_tools) else {
         return;
     };
     let display = folder.display().to_display();

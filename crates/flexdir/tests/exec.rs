@@ -238,6 +238,48 @@ fn key(slot: Slot, gen: u32) -> CancelKey {
     }
 }
 
+/// Spec 07 §4-§5: Enter in the box walks the tree, and each row is keyed by its path below
+/// the start folder, shows its own name and folder, and carries the shell's type name.
+#[test]
+fn a_search_walks_the_tree_and_builds_rows_keyed_by_their_path() {
+    let dir = TempDir::new("search");
+    for sub in ["", "one", "two\\deep"] {
+        let at = dir.0.join(sub);
+        std::fs::create_dir_all(&at).expect("create");
+        std::fs::write(at.join("same.txt"), b"x").expect("write");
+    }
+    std::fs::write(dir.0.join("other.md"), b"x").expect("write");
+    let mut rig = Rig::new(None);
+    rig.open(&dir.text());
+    rig.pump_until("the listing completes", |r| r.status() == "항목 4개");
+    rig.send(Msg::Input(Input::SearchEdit {
+        tab: TAB,
+        text: "same".into(),
+    }));
+    rig.send(Msg::Input(Input::SearchSubmit { tab: TAB }));
+    rig.pump_until("the search ends", |r| r.status().contains("찾음"));
+
+    assert_eq!(rig.status(), "3개 찾음 · 폴더 4개 훑음");
+    let rows: Vec<(String, String)> = rig
+        .cells()
+        .into_iter()
+        .filter(|c| c.kind == CellKind::Entry)
+        .map(|c| (c.name, c.location))
+        .collect();
+    let mut sorted = rows.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        [
+            ("same.txt".to_string(), String::new()),
+            ("same.txt".to_string(), "one".to_string()),
+            ("same.txt".to_string(), "two\\deep".to_string()),
+        ]
+    );
+    assert!(rig.cells().iter().all(|c| !c.type_name.trim().is_empty()));
+    rig.close();
+}
+
 #[test]
 fn a_folder_of_300_arrives_as_1_256_43_and_ends_sorted_with_free_space() {
     let dir = TempDir::with_files("fill", "f", 300);

@@ -8,10 +8,12 @@ use flexdir_core::location::Location;
 use flexdir_core::persist::{
     iso_local, usage_last_day, usage_line, Decoded, FolderView, GlobalViewState, ViewStateDoc,
 };
+use flexdir_core::search::Query;
 use flexdir_core::sort::{ItemOrder, SortSpec};
 use flexdir_core::state::Pixels;
 use flexdir_core::text::WStr;
 use flexdir_win::locale::LocalZone;
+use flexdir_win::source::walk;
 use flexdir_win::sta::StaPool;
 use flexdir_win::{files, shell_info, source, stat, storage, watch, Cancel, Halt};
 use windows::core::PCWSTR;
@@ -142,6 +144,38 @@ pub(super) fn enumerate(
         emit(Reply::Batch(batch))
     }) {
         Ok(()) => Some(Reply::End(Ok(()))),
+        Err(halt) => ended(halt),
+    }
+}
+
+/// Spec 07 §4: the walk's hits as rows keyed by their path below `start`.
+pub(super) fn search(
+    type_names: &StaPool,
+    start: &Location,
+    query: &Query,
+    show_hidden: bool,
+    prep: &effect::RowPrep,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Reply),
+) -> Option<Reply> {
+    let texts = row_texts(type_names, prep, cancel);
+    let rows = source::RowPrep {
+        show_hidden,
+        order: &prep.order,
+        texts: &texts,
+    };
+    let w = walk::Walk {
+        start,
+        query,
+        show_hidden,
+        threads: walk::threads(),
+    };
+    let found = walk::walk(&w, cancel, &mut |hits, counts| {
+        let rows = walk::rows(start, hits, &rows);
+        emit(Reply::Found { rows, counts })
+    });
+    match found {
+        Ok(_) => Some(Reply::End(Ok(()))),
         Err(halt) => ended(halt),
     }
 }

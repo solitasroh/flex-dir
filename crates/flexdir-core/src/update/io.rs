@@ -5,7 +5,7 @@ use crate::command::Command;
 use crate::effect::{CancelKey, Effect, IoReply, IoRequest, Job, Owner, Reply, Slot};
 use crate::state::{App, FollowUp, Pending, Scope, Tab, TabId};
 use crate::update::{
-    files, lifecycle, listing, nav, settings, tools, tree, visuals, watch, Env, Out,
+    files, lifecycle, listing, nav, search, settings, tools, tree, visuals, watch, Env, Out,
 };
 
 /// A request whose reply owes something: a command it keeps disabled until then, a next
@@ -85,9 +85,11 @@ fn answered(
 ) {
     let busy = pending.busy;
     match pending.then {
-        then @ (FollowUp::None | FollowUp::PasteInto(_) | FollowUp::Pin(_)) => {
-            files::on_reply(app, key, body, then, busy, env, out)
-        }
+        then @ (FollowUp::None
+        | FollowUp::PasteInto(_)
+        | FollowUp::Menu { .. }
+        | FollowUp::Recheck(_)
+        | FollowUp::Rechecked(_)) => files::on_reply(app, key, body, then, busy, env, out),
         FollowUp::Silent => {}
         FollowUp::Saved(state) => lifecycle::on_saved(app, state, body),
         FollowUp::Favorites(asked) => tree::on_folders(app, asked, body, busy, out),
@@ -125,6 +127,10 @@ fn stale(tab: &Tab, key: CancelKey) -> bool {
         | Slot::FreeSpace => tab.nav.gen.0,
         Slot::Visuals => tab.visuals.gen,
         Slot::Tools => tab.chrome.tools.detect_gen,
+        Slot::Search => match &tab.results {
+            Some(r) => r.gen,
+            None => return true,
+        },
         Slot::KnownFolders
         | Slot::FileOp
         | Slot::ShellMenu
@@ -177,6 +183,8 @@ fn tab_reply(
             nav::on_free_space(&mut tab.nav, space, env.culture)
         }
         (Slot::KnownFolders, body) => nav::on_known_folders(tab, key, body, out),
+        (Slot::Search, Reply::Found { rows, counts }) => search::on_found(tab, rows, counts, env),
+        (Slot::Search, Reply::End(result)) => search::on_end(tab, result, env),
         (Slot::Visuals, body) => visuals::on_reply(tab, body),
         (Slot::Tools, body) => tools::on_reply(tab, body),
         // A view-state save answers `End`; a failed save only means defaults next time.

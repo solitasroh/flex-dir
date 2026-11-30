@@ -19,6 +19,22 @@ use crate::{code_of, file_path, located, Cancel, Failure, Halt};
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_PATH_NOT_FOUND: u32 = 3;
 
+/// Whether anything is at `at`, file or folder. A lookup that fails counts as gone: after a
+/// file operation, a row that cannot be found is not shown (spec 07 §5.8).
+pub fn exists(at: &Location) -> bool {
+    let path = file_path(at);
+    let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
+    // SAFETY: `path` is NUL-terminated and outlives the call; `data` is the right size.
+    unsafe {
+        GetFileAttributesExW(
+            windows::core::PCWSTR(path.as_ptr()),
+            GetFileExInfoStandard,
+            (&mut data as *mut WIN32_FILE_ATTRIBUTE_DATA).cast(),
+        )
+    }
+    .is_ok()
+}
+
 /// A name as asked, with its row or `None` when it is gone or hidden.
 pub type Reread = (WStr, Option<Arc<Entry>>);
 

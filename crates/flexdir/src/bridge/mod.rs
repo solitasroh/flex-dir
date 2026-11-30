@@ -415,6 +415,8 @@ impl Bridge {
                     self.show_scalars(place);
                 }
             }
+            // The search box is drawn in stage 4 of spec 07; until then there is none to focus.
+            UiAction::FocusSearch(_) => {}
             UiAction::ShowMenu { menu, at } => self.show_menu(&menu, at),
             UiAction::DragOut { paths } => self.drag_out(&paths),
             UiAction::PresentWindow => report(ui.show()),

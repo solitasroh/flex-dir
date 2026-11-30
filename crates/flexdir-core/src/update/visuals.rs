@@ -61,7 +61,7 @@ pub(crate) fn refresh(app: &mut App, out: &mut Out) {
             slots,
             px,
         );
-        if tab.nav.folder.is_none() || tab.visuals.drawn_from == Some(drawn_from) {
+        if tab.here().is_none() || tab.visuals.drawn_from == Some(drawn_from) {
             continue;
         }
         tab.visuals.drawn_from = Some(drawn_from);

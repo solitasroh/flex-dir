@@ -10,7 +10,7 @@ use crate::policy;
 use crate::state::{App, Content, Deferred, LastDown, Press, Tab, TabId};
 use crate::text::{self, Name, WStr};
 use crate::update::{
-    commands, files, io, lifecycle, listing, nav, settings, tabs, tree, workspace, Env, Out,
+    commands, files, io, lifecycle, listing, nav, search, settings, tabs, tree, workspace, Env, Out,
 };
 use crate::view;
 use crate::viewmode::{self, Move, Point, Slot};
@@ -64,6 +64,18 @@ pub fn handle(app: &mut App, input: Input, env: &Env, out: &mut Out) {
                 nav::submit_address(tab, &text, out);
             }
         }
+        Input::SearchEdit { tab, text } => {
+            if let Some((tab, _)) = io::tab_mut(app, tab) {
+                search::edit(tab, text);
+            }
+        }
+        Input::SearchSubmit { tab } => search::submit(app, tab, env, out),
+        Input::SearchEscape { tab } => {
+            if let Some((tab, _)) = io::tab_mut(app, tab) {
+                search::escape(tab, env, out);
+            }
+        }
+        Input::SearchRegex { on, .. } => app.search_regex = on,
         Input::AddressBlur { tab } => {
             if let Some((tab, _)) = io::tab_mut(app, tab) {
                 tab.nav.address_editing = false;
@@ -319,7 +331,7 @@ fn find_by_prefix(
 ) -> Option<usize> {
     (0..order.len())
         .map(|k| order[(start + k) % order.len()])
-        .find(|&i| starts_with_ignore_case(&content.entries[i].name, prefix))
+        .find(|&i| starts_with_ignore_case(&content.entries[i].leaf, prefix))
 }
 
 pub fn type_ahead(tab: &mut Tab, c: char, env: &Env) {

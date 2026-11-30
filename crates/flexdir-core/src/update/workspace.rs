@@ -51,10 +51,7 @@ fn next_pane(ws: &mut Workspace) {
 /// Spec 04 §2.4: the active tab goes to the folder the other pane's active tab shows, with
 /// history. A tab that only holds a folder to open later counts as showing none.
 fn open_other(ws: &mut Workspace, out: &mut Out) {
-    let Some(to) = ws
-        .other_pane()
-        .and_then(|p| p.active_tab().nav.folder.clone())
-    else {
+    let Some(to) = ws.other_pane().and_then(|p| p.active_tab().here().cloned()) else {
         return;
     };
     let active = ws.active;
@@ -72,7 +69,7 @@ pub(crate) fn new_pane(app: &mut App, out: &mut Out) {
     let from = app.ws.active_pane();
     let shown = from.active_tab();
     let mut tab = Tab::new(tab_id);
-    tab.nav.pending = shown.nav.folder.clone().or(shown.nav.pending.clone());
+    tab.nav.pending = shown.here().cloned().or(shown.nav.pending.clone());
     tools::detect(&mut tab, &from.terminal, out);
     let pane = Pane {
         id: pane_id,

@@ -68,6 +68,24 @@ pub enum Input {
         tab: TabId,
         text: String,
     },
+    /// Every keystroke in the search box (spec 07 §2).
+    SearchEdit {
+        tab: TabId,
+        text: String,
+    },
+    /// Enter in the search box.
+    SearchSubmit {
+        tab: TabId,
+    },
+    /// Esc in the search box: stops this tab's search, or else gives the list focus.
+    SearchEscape {
+        tab: TabId,
+    },
+    /// The `.*` button: one setting for the window (spec 07 §3.2).
+    SearchRegex {
+        tab: TabId,
+        on: bool,
+    },
     /// The address box lost focus: back to the breadcrumb, the typed text kept.
     AddressBlur {
         tab: TabId,

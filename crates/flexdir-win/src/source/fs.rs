@@ -79,7 +79,47 @@ fn produce(folder: &Location, cancel: &Cancel, tx: &SyncSender<Record>) {
             return;
         }
     };
-    let mut buf = vec![0u64; FETCH / 8];
+    let mut buf = new_buffer();
+    let mut send = |found: Found| -> bool {
+        if cancel.is_cancelled() {
+            return false;
+        }
+        // .NET's `Combine` refused such a name and failed the whole listing (spec 02
+        // uncertain 13); the core cannot hold a row it cannot address.
+        if folder.child(found.name.units()).is_err() {
+            let _ = tx.send(Err(Failure::Location {
+                kind: ErrorKind::Unknown,
+                at: folder.clone(),
+                code: ERROR_INVALID_PARAMETER,
+            }));
+            return false;
+        }
+        tx.send(Ok(found)).is_ok()
+    };
+    if let Err(code) = read_dir(&dir, &mut buf, &mut send) {
+        let _ = tx.send(Err(located(folder, code)));
+    }
+}
+
+/// One `FETCH`-byte read buffer, 8-aligned.
+pub(super) fn new_buffer() -> Vec<u64> {
+    vec![0u64; FETCH / 8]
+}
+
+/// Opens `folder` and hands every record to `each` on this thread; the Win32 code on failure.
+/// No delete-pending retry: a walk that meets such a folder counts it as unreadable.
+pub(super) fn read_folder(
+    folder: &Location,
+    buf: &mut [u64],
+    each: &mut dyn FnMut(Found) -> bool,
+) -> Result<(), u32> {
+    let dir = open(folder)?;
+    read_dir(&dir, buf, each)
+}
+
+/// Reads `dir` to its end, or until `each` answers false.
+fn read_dir(dir: &Handle, buf: &mut [u64], each: &mut dyn FnMut(Found) -> bool) -> Result<(), u32> {
+    assert_eq!(buf.len(), FETCH / 8);
     loop {
         // SAFETY: `buf` is 8-aligned and FETCH bytes long; the OS writes at most that.
         let read = unsafe {
@@ -92,27 +132,15 @@ fn produce(folder: &Location, cancel: &Cancel, tx: &SyncSender<Record>) {
         };
         if let Err(e) = read {
             let code = code_of(&e);
-            if code != ERROR_NO_MORE_FILES {
-                let _ = tx.send(Err(located(folder, code)));
-            }
-            return;
+            return if code == ERROR_NO_MORE_FILES {
+                Ok(())
+            } else {
+                Err(code)
+            };
         }
-        for found in records(&buf) {
-            if cancel.is_cancelled() {
-                return;
-            }
-            // .NET's `Combine` refused such a name and failed the whole listing (spec 02
-            // uncertain 13); the core cannot hold a row it cannot address.
-            if folder.child(found.name.units()).is_err() {
-                let _ = tx.send(Err(Failure::Location {
-                    kind: ErrorKind::Unknown,
-                    at: folder.clone(),
-                    code: ERROR_INVALID_PARAMETER,
-                }));
-                return;
-            }
-            if tx.send(Ok(found)).is_err() {
-                return;
+        for found in records(buf) {
+            if !each(found) {
+                return Ok(());
             }
         }
     }
@@ -134,7 +162,7 @@ fn open_retrying(folder: &Location, cancel: &Cancel) -> Result<Option<Handle>, F
 }
 
 /// .NET reports a missing directory handle as PATH_NOT_FOUND even when the OS said FILE.
-fn open_failure(folder: &Location, code: u32) -> Failure {
+pub(super) fn open_failure(folder: &Location, code: u32) -> Failure {
     located(
         folder,
         if code == ERROR_FILE_NOT_FOUND {

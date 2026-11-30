@@ -274,27 +274,45 @@ fn restore_tabs(
 /// One pane as the file holds it: a tab without a folder is left out, the active index
 /// counts among the kept ones, and a pane with nothing left has nothing to hold.
 fn pane_record(pane: &Pane) -> Option<PaneRecord> {
-    let kept: Vec<&Tab> = pane
+    // (place in the pane, tab, folder written for it)
+    let mut kept: Vec<(usize, &Tab, Location)> = pane
         .tabs
         .iter()
-        .filter(|t| t.nav.folder.is_some() || t.nav.pending.is_some())
+        .enumerate()
+        .filter_map(|(i, t)| Some((i, t, t.nav.folder.clone().or(t.nav.pending.clone())?)))
         .collect();
+    // Results are not saved, but a pane of nothing else keeps its place in the split: each
+    // results tab as its start folder (spec 07 §7).
+    if kept.is_empty() {
+        kept = pane
+            .tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| Some((i, t, t.results.as_ref()?.start.clone())))
+            .collect();
+    }
     if kept.is_empty() {
         return None;
     }
-    let tabs = kept.iter().map(|t| TabRecord {
-        folder: t
-            .nav
-            .folder
-            .clone()
-            .or(t.nav.pending.clone())
-            .expect("kept"),
+    let at = pane.tabs.iter().position(|t| t.id == pane.active);
+    let active_results = pane.active_tab().results.is_some();
+    let active = match kept.iter().position(|(_, t, _)| t.id == pane.active) {
+        Some(i) => i,
+        // The nearest kept tab left of an active results tab, else the first right of it.
+        None if active_results => kept
+            .iter()
+            .rposition(|(i, _, _)| Some(*i) < at)
+            .unwrap_or(0),
+        None => 0,
+    };
+    let tabs = kept.into_iter().map(|(_, t, folder)| TabRecord {
+        folder,
         pinned: t.chrome.pinned,
         title: t.chrome.title.clone(),
     });
     Some(PaneRecord {
         tabs: tabs.collect(),
-        active: kept.iter().position(|t| t.id == pane.active).unwrap_or(0),
+        active,
         columns: pane.columns,
     })
 }

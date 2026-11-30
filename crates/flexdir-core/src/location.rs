@@ -314,6 +314,13 @@ impl Location {
         self.child(name.raw().units()).ok()
     }
 
+    /// `path` below this folder, one backslash-separated name at a time (search results,
+    /// spec 07 §5.1). Each name passes `child`'s checks.
+    pub fn descendant(&self, path: &[u16]) -> Option<Location> {
+        path.split(|&u| u == BACKSLASH)
+            .try_fold(self.clone(), |at, name| at.child(name).ok())
+    }
+
     /// `view-state.json` key: the internal value through .NET `ToUpperInvariant`.
     pub fn folder_key(&self) -> WStr {
         WStr::from(crate::text::upper(self.value.units()))

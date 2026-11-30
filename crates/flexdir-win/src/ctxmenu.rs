@@ -10,6 +10,7 @@ use std::sync::Once;
 
 use windows::core::{w, Interface, HRESULT, PCSTR, PCWSTR, PSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::Com::IDataObject;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     IContextMenu, IContextMenu2, IContextMenu3, IShellFolder, SHGetDesktopFolder, CMF_NORMAL,
@@ -27,6 +28,7 @@ use flexdir_core::location::Location;
 use flexdir_core::text::WStr;
 
 use crate::com::{require_sta, Pidl};
+use crate::dragdrop::dropped_paths;
 use crate::{located, os_path, until_nul, win32_code, Cancel, Failure, Halt};
 
 /// The shell's command IDs; ours start above them, or a chosen app item would be taken for a
@@ -230,9 +232,85 @@ impl Menu {
     }
 }
 
-/// The folder bound through the desktop, the names parsed in it, the menu object and the
-/// popup with the app items on top. `None` when names were given and none parsed (a
-/// selection whose files were all just deleted): no menu, not the background one instead.
+/// The folder bound through the desktop and the names parsed in it. A name may be a path
+/// below the folder (search results, spec 07 §5.7): the shell parses it to the item there.
+/// A name that no longer parses is skipped: a just-deleted file still selected must not stop
+/// the menu for the live ones.
+///
+/// # Safety
+/// COM calls on an STA.
+unsafe fn items(
+    folder: &Location,
+    names: &[WStr],
+    owner: HWND,
+) -> Result<(IShellFolder, Vec<Pidl>), Failure> {
+    let fail = |hr: HRESULT| {
+        located(
+            folder,
+            win32_code(if hr.0 == 0 { E_UNEXPECTED } else { hr.0 }),
+        )
+    };
+    let path = os_path(folder);
+    let desktop = SHGetDesktopFolder().map_err(|e| fail(e.code()))?;
+    let mut raw: *mut ITEMIDLIST = std::ptr::null_mut();
+    desktop
+        .ParseDisplayName(
+            HWND::default(),
+            None,
+            PCWSTR(path.as_ptr()),
+            None,
+            &mut raw,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| fail(e.code()))?;
+    let folder_pidl = Pidl(raw);
+    let shell_folder: IShellFolder = desktop
+        .BindToObject(folder_pidl.0, None)
+        .map_err(|e| fail(e.code()))?;
+    let children: Vec<Pidl> = names
+        .iter()
+        .filter_map(|n| {
+            let name: Vec<u16> = n.units().iter().copied().chain([0]).collect();
+            let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
+            shell_folder
+                .ParseDisplayName(
+                    owner,
+                    None,
+                    PCWSTR(name.as_ptr()),
+                    None,
+                    &mut child,
+                    std::ptr::null_mut(),
+                )
+                .ok()
+                .filter(|()| !child.is_null())
+                .map(|()| Pidl(child))
+        })
+        .collect();
+    Ok((shell_folder, children))
+}
+
+/// The paths the shell takes `names` in `folder` to be, as its menu would act on them.
+/// Must be called on an STA.
+pub fn targets(folder: &Location, names: &[WStr], cancel: &Cancel) -> Result<Vec<Vec<u16>>, Halt> {
+    cancel.check()?;
+    require_sta()?;
+    // SAFETY: COM calls on this STA; the PIDLs outlive the data object's making.
+    unsafe {
+        let (shell_folder, children) = items(folder, names, HWND::default())?;
+        if children.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list: Vec<*const ITEMIDLIST> = children.iter().map(|p| p.0.cast_const()).collect();
+        let data: IDataObject = shell_folder
+            .GetUIObjectOf(HWND::default(), &list, None)
+            .map_err(|e| Halt::Failed(located(folder, win32_code(e.code().0))))?;
+        Ok(dropped_paths(&data))
+    }
+}
+
+/// The folder and names as `items` gives them, the menu object and the popup with the app
+/// items on top. `None` when names were given and none parsed (a selection whose files were
+/// all just deleted): no menu, not the background one instead.
 fn build(
     folder: &Location,
     names: &[WStr],
@@ -245,48 +323,11 @@ fn build(
             win32_code(if hr.0 == 0 { E_UNEXPECTED } else { hr.0 }),
         )
     };
-    let path = os_path(folder);
     // SAFETY: COM calls on an STA; PIDLs are freed by their guards after the menu object
     // holds what it needs; the PIDL array is a plain C array of pointers, as the shell
     // dereferences it.
     unsafe {
-        let desktop = SHGetDesktopFolder().map_err(|e| fail(e.code()))?;
-        let mut raw: *mut ITEMIDLIST = std::ptr::null_mut();
-        desktop
-            .ParseDisplayName(
-                HWND::default(),
-                None,
-                PCWSTR(path.as_ptr()),
-                None,
-                &mut raw,
-                std::ptr::null_mut(),
-            )
-            .map_err(|e| fail(e.code()))?;
-        let folder_pidl = Pidl(raw);
-        let shell_folder: IShellFolder = desktop
-            .BindToObject(folder_pidl.0, None)
-            .map_err(|e| fail(e.code()))?;
-        // A name that no longer parses is skipped: a just-deleted file still selected must
-        // not stop the menu for the live ones.
-        let children: Vec<Pidl> = names
-            .iter()
-            .filter_map(|n| {
-                let name: Vec<u16> = n.units().iter().copied().chain([0]).collect();
-                let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
-                shell_folder
-                    .ParseDisplayName(
-                        owner,
-                        None,
-                        PCWSTR(name.as_ptr()),
-                        None,
-                        &mut child,
-                        std::ptr::null_mut(),
-                    )
-                    .ok()
-                    .filter(|()| !child.is_null())
-                    .map(|()| Pidl(child))
-            })
-            .collect();
+        let (shell_folder, children) = items(folder, names, owner)?;
         if !names.is_empty() && children.is_empty() {
             return Ok(None);
         }

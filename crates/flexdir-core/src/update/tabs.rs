@@ -152,7 +152,12 @@ pub fn commit_title(app: &mut App, tab: TabId, text: &str) {
 
 /// A tab made for `pane`: not pinned, no title, the pane's own terminal looked for before
 /// it opens anything (spec 04 §6.1, §6.4).
-fn make_tab(app: &mut App, pane: PaneId, folder: Option<Location>, out: &mut Out) -> Tab {
+pub(crate) fn make_tab(
+    app: &mut App,
+    pane: PaneId,
+    folder: Option<Location>,
+    out: &mut Out,
+) -> Tab {
     let mut tab = Tab::new(TabId(app.next_id));
     app.next_id += 1;
     tab.nav.pending = folder;
@@ -212,7 +217,7 @@ fn new_tab(app: &mut App, target: Target, out: &mut Out) {
         return;
     };
     let active = shown.active_tab();
-    let current = active.nav.folder.as_ref().or(active.nav.pending.as_ref());
+    let current = active.here().or(active.nav.pending.as_ref());
     let folder = start_folder(&app.settings.value, current, current);
     let at = right_of(shown, shown.active);
     let tab = make_tab(app, pane, folder, out);
@@ -220,12 +225,12 @@ fn new_tab(app: &mut App, target: Target, out: &mut Out) {
 }
 
 /// List position right of `tab`; the end when it is not in the pane.
-fn right_of(pane: &Pane, tab: TabId) -> usize {
+pub(crate) fn right_of(pane: &Pane, tab: TabId) -> usize {
     let at = pane.tabs.iter().position(|t| t.id == tab);
     at.map_or(pane.tabs.len(), |i| i + 1)
 }
 
-fn insert_and_show(app: &mut App, pane: PaneId, at: usize, tab: Tab, out: &mut Out) {
+pub(crate) fn insert_and_show(app: &mut App, pane: PaneId, at: usize, tab: Tab, out: &mut Out) {
     let id = tab.id;
     if let Some(p) = pane_mut(&mut app.ws, pane) {
         let at = at.min(p.tabs.len());
@@ -267,7 +272,7 @@ fn close(app: &mut App, pane_id: PaneId, tab: TabId, out: &mut Out) -> Option<Ca
         bring_front(pane, pane.tabs[neighbour].id);
     }
     let mut closed = pane.tabs.remove(at);
-    let folder = closed.nav.folder.take().or(closed.nav.pending.take());
+    let folder = closed.here().cloned().or(closed.nav.pending.take());
     nav::dispose(&mut closed, out);
     if was_active && visible {
         nav::open_after(pane.active_tab_mut(), released, out);
@@ -316,7 +321,7 @@ fn duplicate(app: &mut App, pane: PaneId, tab: TabId, out: &mut Out) {
         return;
     };
     let original = shown.tabs.iter().find(|t| t.id == tab);
-    let folder = original.and_then(|t| t.nav.folder.clone().or(t.nav.pending.clone()));
+    let folder = original.and_then(|t| t.here().cloned().or(t.nav.pending.clone()));
     let at = right_of(shown, tab);
     let copy = make_tab(app, pane, folder, out);
     insert_and_show(app, pane, at, copy, out);

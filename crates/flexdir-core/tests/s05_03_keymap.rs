@@ -259,7 +259,7 @@ fn s05_03_type_ahead_takes_printable_characters_in_the_list() {
         (List, NO, Vk::RETURN, Some('\r'), true), // taken as OpenFocused, not as a character
         (List, NO, Vk::TAB, Some('\t'), true),    // taken as NextPane
         (List, NO, Vk::BACK, Some('\u{8}'), false),
-        (List, NO, Vk::ESCAPE, Some('\u{1b}'), false),
+        (List, NO, Vk::ESCAPE, Some('\u{1b}'), true), // StopSearch, spec 07 §5.6
         (Address, NO, key(b'B'), Some('b'), false),
         (RenameEditor, NO, key(b'B'), Some('b'), false),
         (List, CTRL, key(b'A'), Some('\u{1}'), true), // SelectAll

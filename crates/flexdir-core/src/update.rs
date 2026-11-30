@@ -16,6 +16,7 @@ pub mod io;
 pub mod lifecycle;
 pub mod listing;
 pub mod nav;
+pub mod search;
 pub mod settings;
 pub mod tabs;
 pub mod timers;

@@ -14,7 +14,7 @@ use crate::viewmode::{self, Grid, ViewMode, Viewport};
 
 /// The group key leads the sort whatever the view mode; that is what keeps a group's rows
 /// adjacent (spec 03 §6.2).
-fn item_order(view: &FolderView) -> ItemOrder {
+pub(crate) fn item_order(view: &FolderView) -> ItemOrder {
     ItemOrder {
         sort: with_group_key(&view.sort, view.group),
         folders_first: true,

@@ -22,6 +22,10 @@ pub enum Command {
     EndAddressEdit,
     /// Row of the tab's known-folder list ("알려진 폴더" menu).
     OpenKnownFolder(u8),
+    /// `Ctrl+F`: the active pane's search box (spec 07 §2.3).
+    FocusSearch,
+    /// `Esc` in a results tab's list while it searches (spec 07 §5.6).
+    StopSearch,
     // selection and focus (list zone)
     MoveFocus(Move, Extend),
     ToggleFocused,
@@ -287,6 +291,7 @@ pub const KEYMAP: &[Binding] = &[
     b(W, CTRL_SHIFT, Vk::digit(2), Command::ViewAs(ViewMode::List)),
     b(W, CTRL_SHIFT, Vk::digit(3), Command::ViewAs(ViewMode::Tiles)),
     b(W, CTRL_SHIFT, Vk::digit(4), Command::ViewAs(ViewMode::LargeIcons)),
+    b(W, CTRL, Vk::letter(b'F'), Command::FocusSearch),
     // 페인 안
     b(P, CTRL, Vk::letter(b'L'), Command::EditAddress),
     b(P, ALT, Vk::letter(b'D'), Command::EditAddress),
@@ -314,6 +319,7 @@ pub const KEYMAP: &[Binding] = &[
     b(L, CTRL, Vk::SPACE, Command::ToggleFocused),
     b(L, NONE, Vk::RETURN, Command::OpenFocused),
     b(L, CTRL, Vk::letter(b'A'), Command::SelectAll),
+    b(L, NONE, Vk::ESCAPE, Command::StopSearch),
     // 주소 상자 (Enter arrives as `Input::AddressSubmit` from the box itself)
     b(A, ANY, Vk::ESCAPE, Command::EndAddressEdit),
     // 이름 편집기: Enter arrives as the commit input from the box itself; the rest are swallowed
@@ -605,9 +611,21 @@ fn can_go_forward(app: &App, t: Target) -> bool {
         .is_some_and(|tab| tab.nav.history.can_go_forward())
 }
 fn can_go_up(app: &App, t: Target) -> bool {
-    app.tab(t)
-        .and_then(|tab| tab.nav.folder.as_ref())
-        .is_some_and(|f| f.parent().is_some())
+    app.tab(t).is_some_and(|tab| {
+        tab.results.is_some()
+            || tab
+                .nav
+                .folder
+                .as_ref()
+                .is_some_and(|f| f.parent().is_some())
+    })
+}
+/// Spec 07 §2.2: a folder to start from, or results to search again.
+fn can_search(app: &App, t: Target) -> bool {
+    app.tab(t).is_some_and(crate::update::search::box_enabled)
+}
+fn searching(app: &App, t: Target) -> bool {
+    app.tab(t).is_some_and(crate::update::search::is_searching)
 }
 fn has_selection(app: &App, t: Target) -> bool {
     app.tab(t)
@@ -625,12 +643,7 @@ fn tool_ready(app: &App, t: Target, terminal: bool) -> bool {
         } else {
             tools.editor.is_some()
         };
-        found
-            && tab
-                .nav
-                .folder
-                .as_ref()
-                .is_some_and(|f| f.caps().can_run_tools)
+        found && tab.here().is_some_and(|f| f.caps().can_run_tools)
     })
 }
 fn editor_ready(app: &App, t: Target) -> bool {
@@ -687,6 +700,8 @@ pub fn spec(cmd: Command) -> CommandSpec {
         C::Refresh => s("새로 고침", g('\u{E72C}'), always, true),
         C::EditAddress => s("주소 편집", N, always, false),
         C::EndAddressEdit => s("주소 편집 끝내기", N, always, false),
+        C::FocusSearch => s("검색", N, can_search, false),
+        C::StopSearch => s("검색 멈춤", N, searching, false),
         C::OpenKnownFolder(_) => s("알려진 폴더 열기", N, always, true),
         C::MoveFocus(..) => s("포커스 이동", N, always, false),
         C::ToggleFocused => s("선택 토글", N, always, false),

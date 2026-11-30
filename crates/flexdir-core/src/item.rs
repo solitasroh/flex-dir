@@ -55,7 +55,12 @@ pub struct RowTexts {
 /// Per-row mutable visuals live in `state::Visuals`, keyed by name, never in here.
 #[derive(Clone, Debug)]
 pub struct Entry {
+    /// What tells this row from the others in its list: the file name in a folder listing,
+    /// the path below the start folder in search results (spec 07 §5.1). Selection, focus,
+    /// renaming and visuals are keyed by it; nothing shows or sorts by it.
     pub name: Name,
+    /// The file name, the last part of `name`: what is drawn, sorted, grouped and typed to.
+    pub leaf: Name,
     pub size: i64,
     /// `None` sorts before every known time, as .NET's default `0001-01-01` did.
     pub modified: Option<UtcTicks>,
@@ -76,9 +81,40 @@ impl Entry {
         flags: Flags,
         texts: RowTexts,
     ) -> Entry {
-        let ext = Name::new(extension(name.units(), flags.contains(Flags::DIRECTORY)));
+        let name = Name::new(name);
+        Entry::keyed(name.clone(), name, size, modified, flags, texts)
+    }
+
+    /// A search result `path` below the start folder (`src\update.rs`, or `update.rs` right
+    /// under it); its name is the part after the last backslash.
+    pub fn below(
+        path: WStr,
+        size: i64,
+        modified: Option<UtcTicks>,
+        flags: Flags,
+        texts: RowTexts,
+    ) -> Entry {
+        let units = path.units();
+        let leaf = units.len() - leaf_len(units);
+        let leaf = Name::new(WStr::from_units(&units[leaf..]));
+        Entry::keyed(Name::new(path), leaf, size, modified, flags, texts)
+    }
+
+    fn keyed(
+        name: Name,
+        leaf: Name,
+        size: i64,
+        modified: Option<UtcTicks>,
+        flags: Flags,
+        texts: RowTexts,
+    ) -> Entry {
+        let ext = Name::new(extension(
+            leaf.raw().units(),
+            flags.contains(Flags::DIRECTORY),
+        ));
         Entry {
-            name: Name::new(name),
+            name,
+            leaf,
             size,
             modified,
             flags,
@@ -86,6 +122,31 @@ impl Entry {
             texts,
         }
     }
+
+    /// The same row under `leaf`, in the same folder (a rename).
+    pub fn renamed(&self, leaf: &[u16]) -> Entry {
+        let mut key = self.folder_part().to_vec();
+        if !key.is_empty() {
+            key.push(BACKSLASH);
+        }
+        key.extend_from_slice(leaf);
+        Entry::below(
+            WStr::from(key),
+            self.size,
+            self.modified,
+            self.flags,
+            self.texts.clone(),
+        )
+    }
+
+    /// The folder part of `name`, below the start folder; empty for a folder listing's rows
+    /// and for results right under the start folder (spec 07 §5.3 위치).
+    pub fn folder_part(&self) -> &[u16] {
+        let units = self.name.raw().units();
+        let leaf = leaf_len(units);
+        &units[..(units.len() - leaf).saturating_sub(1)]
+    }
+
     pub fn is_dir(&self) -> bool {
         self.flags.contains(Flags::DIRECTORY)
     }
@@ -99,6 +160,16 @@ impl Entry {
             && self.modified == other.modified
             && self.flags == other.flags
     }
+}
+
+const BACKSLASH: u16 = b'\\' as u16;
+
+/// Units after the last backslash.
+fn leaf_len(units: &[u16]) -> usize {
+    units
+        .iter()
+        .rposition(|&u| u == BACKSLASH)
+        .map_or(units.len(), |at| units.len() - at - 1)
 }
 
 /// Index of the extension dot: the last `.`, unless it is the first unit. Directories have none.
@@ -319,7 +390,7 @@ pub fn group_label(e: &Entry, key: SortKey, now: UtcTicks, tz: &dyn TimeZone) ->
         return WStr::from("폴더");
     }
     match key {
-        SortKey::Name => name_label(e.name.raw().units()),
+        SortKey::Name => name_label(e.leaf.raw().units()),
         SortKey::Size => WStr::from(size_label(e.size)),
         SortKey::Type if e.ext.raw().units().is_empty() => WStr::from("확장자 없음"),
         SortKey::Type => WStr::from(upper(e.ext.raw().units())),

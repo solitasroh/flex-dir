@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::effect::{CancelKey, Failure, Job, Reply, Slot};
 use crate::error::{self, ErrorKind};
+use crate::history::Visit;
 use crate::item::{format, Culture, Entry};
 use crate::location::{Location, ParseError};
 use crate::persist::{iso_local, perf_line, FolderView, PerfPoint};
@@ -16,7 +17,7 @@ use crate::state::{
     FIRST_TAB,
 };
 use crate::update::listing::{self, Labels};
-use crate::update::{io, watch, Env, Out};
+use crate::update::{input, io, search, watch, Env, Out};
 
 /// Request size of a known-folder menu icon: the 16 px cell is 24 device pixels at 150%, so
 /// a 16 px original would blur (spec 03 §21).
@@ -46,27 +47,44 @@ impl Nav {
     }
 }
 
-/// Opens `to` and records it in the history (spec 03 §2.1).
+/// Opens `to` and records it in the history (spec 03 §2.1). A results screen is kept for
+/// going back to it (spec 07 §6.1).
 pub fn navigate(tab: &mut Tab, to: Location, out: &mut Out) {
-    tab.nav.history.navigate(to.clone());
+    search::leave(tab, out);
+    tab.nav.history.navigate(Visit::Folder(to.clone()));
     begin_open(tab, to, OpenReason::Navigate, out);
 }
 
-pub fn go_back(tab: &mut Tab, out: &mut Out) {
+pub fn go_back(tab: &mut Tab, env: &Env, out: &mut Out) {
     if let Some(to) = tab.nav.history.back().cloned() {
-        begin_open(tab, to, OpenReason::History, out);
+        revisit(tab, to, env, out);
     }
 }
 
-pub fn go_forward(tab: &mut Tab, out: &mut Out) {
+pub fn go_forward(tab: &mut Tab, env: &Env, out: &mut Out) {
     if let Some(to) = tab.nav.history.forward().cloned() {
-        begin_open(tab, to, OpenReason::History, out);
+        revisit(tab, to, env, out);
     }
 }
 
+fn revisit(tab: &mut Tab, to: Visit, env: &Env, out: &mut Out) {
+    match to {
+        Visit::Folder(at) => {
+            search::leave(tab, out);
+            begin_open(tab, at, OpenReason::History, out);
+        }
+        Visit::Results => search::restore(tab, env, out),
+    }
+}
+
+/// From results, the start folder (spec 07 §5.7).
 pub fn go_up(tab: &mut Tab, out: &mut Out) {
-    if let Some(parent) = tab.nav.folder.as_ref().and_then(Location::parent) {
-        navigate(tab, parent, out);
+    let up = match &tab.results {
+        Some(r) => Some(r.start.clone()),
+        None => tab.nav.folder.as_ref().and_then(Location::parent),
+    };
+    if let Some(up) = up {
+        navigate(tab, up, out);
     }
 }
 
@@ -320,6 +338,13 @@ pub(crate) fn finish_open(tab: &mut Tab, show_hidden: bool, env: &Env, out: &mut
         let listed = tab.content.entries.iter().map(|e| &e.name);
         tab.inter.selection.retain(listed);
     }
+    if let Some(name) = tab.nav.select_after.take() {
+        if tab.content.entries.iter().any(|e| e.name == name) {
+            tab.inter.selection.select_single(&name);
+            tab.inter.focus = Some(name);
+            input::reveal(tab);
+        }
+    }
     tab.chrome.status = if tab.content.entries.is_empty() {
         Status::Empty
     } else {
@@ -370,7 +395,7 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
         if let Some(parent) = folder.parent() {
             // The climb is part of the run that opened the vanished folder.
             let opener = tab.nav.opened_by;
-            tab.nav.history.navigate(parent.clone());
+            tab.nav.history.navigate(Visit::Folder(parent.clone()));
             open(tab, parent, OpenReason::Navigate, Some(reason), out);
             tab.nav.opened_by = opener;
         }
@@ -438,6 +463,10 @@ pub fn open_known_folder(tab: &mut Tab, row: u8, out: &mut Out) {
 /// the summary, so it stays out while reading and in the error status (spec 03 §18.1).
 pub fn refresh_status(tab: &mut Tab, culture: &Culture) {
     if matches!(tab.chrome.status, Status::Enumerating | Status::Error) {
+        return;
+    }
+    if tab.results.is_some() {
+        tab.chrome.message = Some(search::line(tab, culture));
         return;
     }
     let line = status_line(

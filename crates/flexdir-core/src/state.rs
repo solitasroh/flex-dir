@@ -8,12 +8,13 @@ use std::sync::Arc;
 
 use crate::command::Command;
 use crate::effect::{CancelKey, Drive};
-use crate::history::History;
+use crate::history::{History, Visit};
 use crate::item::{ChangeBatch, Entry, FolderChange, UtcTicks};
 use crate::layout::TREE_DEFAULT_WIDTH;
 use crate::location::{ChildNameError, Location};
 use crate::msg::Target;
 use crate::persist::{FolderView, GlobalViewState, WindowPlacement, DEFAULT_COLUMNS};
+use crate::search::Counts;
 use crate::selection::Selection;
 use crate::settings::{terminal_choice, Settings, TerminalChoice};
 use crate::sort::SortKey;
@@ -57,6 +58,8 @@ pub struct App {
     /// Which side panel the activity bar shows; `tree.visible` says whether it is open.
     pub(crate) side: SidePanel,
     pub(crate) startup: Startup,
+    /// The search box's regex toggle: one for the window, never saved (spec 07 §3.2).
+    pub(crate) search_regex: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,8 +94,12 @@ pub enum FollowUp {
     None,
     /// A clipboard read for paste: the folder that was current when paste was pressed.
     PasteInto(Location),
-    /// A shell menu: what its own `즐겨찾기에 추가` row pins (spec 03 §16).
-    Pin(Vec<Location>),
+    /// A shell menu: what its own `즐겨찾기에 추가` row pins (spec 03 §16), and the item its
+    /// `들어 있는 폴더 열기` row shows when it has that row first (spec 07 §6.3).
+    Menu {
+        pins: Vec<Location>,
+        reveal: Option<Location>,
+    },
     /// Only the command it keeps disabled is owed; a failure is not shown.
     Silent,
     /// A save of the global state: what was written, remembered once the write succeeded.
@@ -123,6 +130,17 @@ pub enum FollowUp {
         version: String,
         manual: bool,
     },
+    /// A file operation from a results tab: the rows to look for once it ends (spec 07 §5.8).
+    Recheck(Vec<Recheck>),
+    /// That look: one answer per path `Recheck::paths` gave, in order.
+    Rechecked(Vec<Recheck>),
+}
+
+/// A results row a file operation touched, and the name a rename gave it.
+#[derive(Clone, Debug)]
+pub struct Recheck {
+    pub(crate) row: Name,
+    pub(crate) renamed: Option<Vec<u16>>,
 }
 
 impl App {
@@ -241,6 +259,7 @@ impl App {
             next_op: 1,
             side: SidePanel::Tree,
             startup: Startup::Cold,
+            search_regex: false,
         }
     }
 }
@@ -338,6 +357,28 @@ pub struct Tab {
     pub(crate) watch: Watch,
     pub(crate) visuals: Visuals,
     pub(crate) chrome: Chrome,
+    pub(crate) search: SearchBox,
+    /// Set while the tab shows search results (spec 07 §5).
+    pub(crate) results: Option<Results>,
+    /// The results screen the tab left for a folder, shown again by going back (spec 07 §6.2).
+    pub(crate) kept: Option<Kept>,
+}
+
+impl Tab {
+    /// The folder this tab is about: its own, or the start folder of its results.
+    pub(crate) fn here(&self) -> Option<&Location> {
+        self.nav
+            .folder
+            .as_ref()
+            .or(self.results.as_ref().map(|r| &r.start))
+    }
+}
+
+/// A results screen put aside: its search and its list as they were.
+pub struct Kept {
+    pub(crate) results: Results,
+    pub(crate) entries: Vec<Arc<Entry>>,
+    pub(crate) view: FolderView,
 }
 
 impl Tab {
@@ -353,6 +394,7 @@ impl Tab {
                 climbed_from: None,
                 awaiting_release: None,
                 opened_by: None,
+                select_after: None,
                 first_item_since: None,
                 address_edit: String::new(),
                 address_editing: false,
@@ -395,6 +437,9 @@ impl Tab {
                 thumbs: HashMap::new(),
                 held: None,
             },
+            search: SearchBox::default(),
+            results: None,
+            kept: None,
             chrome: Chrome {
                 title: None,
                 title_editing: false,
@@ -413,6 +458,34 @@ impl Tab {
     }
 }
 
+/// The search box of a tab (spec 07 §2).
+#[derive(Default)]
+pub struct SearchBox {
+    pub(crate) text: String,
+    /// `정규식 오류: …` until the text is edited (spec 07 §3.3).
+    pub(crate) error: Option<String>,
+}
+
+/// A results screen: what was searched for, from where, and how far it got (spec 07 §5.1).
+#[derive(Clone, Debug)]
+pub struct Results {
+    pub(crate) start: Location,
+    pub(crate) text: String,
+    pub(crate) regex: bool,
+    /// Generation of the search request; a reply from an older one is dropped.
+    pub(crate) gen: u32,
+    pub(crate) phase: SearchPhase,
+    pub(crate) counts: Counts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchPhase {
+    Searching,
+    Done,
+    Stopped,
+    Failed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Idle,
@@ -424,7 +497,7 @@ pub enum Status {
 pub struct Nav {
     pub(crate) folder: Option<Location>,
     pub(crate) pending: Option<Location>,
-    pub(crate) history: History,
+    pub(crate) history: History<Visit>,
     pub(crate) gen: Gen,
     pub(crate) phase: OpenPhase,
     /// Reason line of the vanished folder this open climbed up from (spec 03 §2.6). It
@@ -436,6 +509,8 @@ pub struct Nav {
     /// What started the open still running; it is not taken again until that open ends or
     /// a later one replaces it (spec 03 §2.8).
     pub(crate) opened_by: Option<Opener>,
+    /// The item to select once the folder is listed (spec 07 §6.3).
+    pub(crate) select_after: Option<Name>,
     /// When the folder changed, for the first-item timing; cleared by the first list change
     /// after it (spec 06 §12.4).
     pub(crate) first_item_since: Option<u64>,
@@ -485,10 +560,10 @@ pub enum OpenReason {
 }
 
 pub struct Content {
-    /// The folder `entries` were read from. While another folder is being opened it is not
-    /// the tab's folder: the previous rows stay on screen until the first batch arrives.
+    /// Where `entries` were read from. While another folder is being opened it is not the
+    /// tab's folder: the previous rows stay on screen until the first batch arrives.
     /// Private, so a row's path can only be made through this list (spec 03 §2.3-4).
-    of: Option<Location>,
+    of: Option<Listing>,
     pub(crate) entries: Vec<Arc<Entry>>,
     /// Bumped on every list or order change; compute jobs carry it and are dropped when it moved.
     pub(crate) rev: u64,
@@ -500,25 +575,70 @@ pub struct Content {
     pub(crate) groups: Groups,
 }
 
+/// What a list's row keys are relative to.
+#[derive(Clone, Debug, PartialEq)]
+enum Listing {
+    /// A folder listing: a key is a name in this folder.
+    Folder(Location),
+    /// Search results: a key is a path below this start folder (spec 07 §5.1).
+    Below(Location),
+}
+
 impl Content {
-    /// The folder the rows on screen belong to; none before the first list.
+    /// What row keys are relative to: the folder of a listing, the start folder of results.
+    /// A shell menu is made there, naming its rows by their keys (spec 07 §5.7).
+    pub(crate) fn base(&self) -> Option<&Location> {
+        match self.of.as_ref()? {
+            Listing::Folder(f) | Listing::Below(f) => Some(f),
+        }
+    }
+
+    /// The one folder the rows on screen belong to; none before the first list, and none for
+    /// search results, whose rows each live in a folder of their own.
     pub(crate) fn folder(&self) -> Option<&Location> {
-        self.of.as_ref()
+        match self.of.as_ref()? {
+            Listing::Folder(f) => Some(f),
+            Listing::Below(_) => None,
+        }
     }
 
     /// Where the row called `name` is. The one way from a row to a path.
     pub(crate) fn path(&self, name: &Name) -> Option<Location> {
-        self.of.as_ref()?.child_of_listing(name)
+        match self.of.as_ref()? {
+            Listing::Folder(f) => f.child_of_listing(name),
+            Listing::Below(start) => start.descendant(name.raw().units()),
+        }
     }
 
-    /// Where a row would be under a name the user typed; `None` without a list.
-    pub(crate) fn sibling(&self, typed: &[u16]) -> Option<Result<Location, ChildNameError>> {
-        Some(self.of.as_ref()?.child(typed))
+    /// Where the row `row` would be under a name the user typed: in that row's own folder.
+    /// `None` without a list.
+    pub(crate) fn sibling(
+        &self,
+        row: &Name,
+        typed: &[u16],
+    ) -> Option<Result<Location, ChildNameError>> {
+        let folder = match self.of.as_ref()? {
+            Listing::Folder(f) => f.clone(),
+            Listing::Below(start) => {
+                let key = row.raw().units();
+                match key.iter().rposition(|&u| u == u16::from(b'\\')) {
+                    Some(at) => start.descendant(&key[..at])?,
+                    None => start.clone(),
+                }
+            }
+        };
+        Some(folder.child(typed))
     }
 
     /// The list becomes `folder`'s.
     pub(crate) fn replace(&mut self, folder: &Location, entries: Vec<Arc<Entry>>) {
-        self.of = Some(folder.clone());
+        self.of = Some(Listing::Folder(folder.clone()));
+        self.entries = entries;
+    }
+
+    /// The list becomes search results below `start`.
+    pub(crate) fn replace_below(&mut self, start: &Location, entries: Vec<Arc<Entry>>) {
+        self.of = Some(Listing::Below(start.clone()));
         self.entries = entries;
     }
 }

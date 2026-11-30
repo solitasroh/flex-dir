@@ -9,9 +9,9 @@ use crate::error;
 use crate::location::Location;
 use crate::msg::{DropEffect, DropPoint, Target};
 use crate::policy;
-use crate::state::{App, FollowUp, Scope, Tab, TabId};
+use crate::state::{App, FollowUp, Recheck, Scope, Tab, TabId};
 use crate::text::{Name, WStr};
-use crate::update::{input, io, nav, tree, Env, Out};
+use crate::update::{input, io, nav, search, tabs, tree, Env, Out};
 use crate::viewmode::Point;
 
 /// What a new folder is asked to be called; the executor makes it unique (`새 폴더 (2)`).
@@ -19,6 +19,8 @@ pub const NEW_FOLDER_NAME: &str = "새 폴더";
 
 /// The shell menu's own rows, numbered from 0 (spec 03 §16).
 const MENU_ITEMS: &[&str] = &["즐겨찾기에 추가"];
+/// On top of those for one results row (spec 07 §6.3).
+const REVEAL_ITEM: &str = "들어 있는 폴더 열기";
 
 /// Every request here gets its own key, so its reply finds what it owes.
 fn send(
@@ -42,6 +44,27 @@ fn selected_in_screen_order(tab: &Tab) -> Vec<Location> {
         .iter()
         .filter(|e| tab.inter.selection.contains(&e.name))
         .filter_map(|e| tab.content.path(&e.name))
+        .collect()
+}
+
+/// What a results tab looks for once an operation on these rows ends; nothing for a folder
+/// tab, whose watch reports it (spec 07 §5.8).
+fn recheck(tab: &Tab, rows: Vec<Recheck>) -> FollowUp {
+    if tab.results.is_some() {
+        FollowUp::Recheck(rows)
+    } else {
+        FollowUp::None
+    }
+}
+
+/// The selected rows in screen order, as `recheck` takes them.
+fn selected_rows(tab: &Tab) -> Vec<Recheck> {
+    let rows = tab.content.entries.iter();
+    rows.filter(|e| tab.inter.selection.contains(&e.name))
+        .map(|e| Recheck {
+            row: e.name.clone(),
+            renamed: None,
+        })
         .collect()
 }
 
@@ -101,16 +124,9 @@ pub fn delete(app: &mut App, target: Target, out: &mut Out) {
     let items = selected_in_screen_order(tab);
     if !items.is_empty() {
         let id = tab.id;
+        let then = recheck(tab, selected_rows(tab));
         let job = Job::FileOp(FileOp::Recycle(items));
-        send(
-            app,
-            id,
-            Slot::FileOp,
-            Some(Command::Delete),
-            FollowUp::None,
-            job,
-            out,
-        );
+        send(app, id, Slot::FileOp, Some(Command::Delete), then, job, out);
     }
 }
 
@@ -156,20 +172,17 @@ pub fn to_other_pane(app: &mut App, cmd: Command, out: &mut Out) {
         return;
     }
     let id = src.id;
+    let then = if moving {
+        recheck(src, selected_rows(src))
+    } else {
+        FollowUp::None
+    };
     let op = if moving {
         FileOp::Move { sources, dest }
     } else {
         FileOp::Copy { sources, dest }
     };
-    send(
-        app,
-        id,
-        Slot::FileOp,
-        Some(cmd),
-        FollowUp::None,
-        Job::FileOp(op),
-        out,
-    );
+    send(app, id, Slot::FileOp, Some(cmd), then, Job::FileOp(op), out);
 }
 
 /// Double click or Enter on an item (spec 03 §15): a folder opens in this tab, with history;
@@ -205,33 +218,46 @@ pub fn context_menu(app: &mut App, id: TabId, screen: (i32, i32), out: &mut Out)
         return;
     };
     let targets = all_selected(tab);
-    // The selection is of the rows; with none the menu is the folder's own.
+    // The selection is of the rows, named by their keys where those are relative to; with
+    // none the menu is the folder's own.
     let of = if targets.is_empty() {
-        tab.nav.folder.as_ref()
+        tab.here()
     } else {
-        tab.content.folder()
+        tab.content.base()
     };
     let Some(folder) = of.cloned() else {
         return;
     };
-    let names = targets.iter().map(|l| l.name()).collect();
+    let keys = tab.inter.selection.names();
+    let names = keys
+        .filter(|n| tab.content.path(n).is_some())
+        .map(|n| n.raw().clone())
+        .collect();
+    let reveal = match &targets[..] {
+        [one] if tab.results.is_some() => Some(one.clone()),
+        _ => None,
+    };
     let pins = if targets.is_empty() {
         vec![folder.clone()]
     } else {
         targets
     };
+    let rows = reveal
+        .iter()
+        .map(|_| REVEAL_ITEM)
+        .chain(MENU_ITEMS.iter().copied());
     let job = Job::ShellMenu {
         folder,
         names,
         screen,
-        app_items: MENU_ITEMS.iter().map(|s| s.to_string()).collect(),
+        app_items: rows.map(str::to_string).collect(),
     };
     send(
         app,
         id,
         Slot::ShellMenu,
         None,
-        FollowUp::Pin(pins),
+        FollowUp::Menu { pins, reveal },
         job,
         out,
     );
@@ -373,21 +399,31 @@ pub fn commit_rename(app: &mut App, id: TabId, text: &str, out: &mut Out) {
     };
     input::reveal(tab);
     let units: Vec<u16> = text.encode_utf16().collect();
-    if text.trim().is_empty() || Name::new(WStr::from_units(&units)) == name {
+    // A row not listed yet (a folder just made) is named by its key.
+    let row = tab.content.entries.iter().find(|e| e.name == name);
+    let unchanged = Name::new(WStr::from_units(&units)) == *row.map_or(&name, |e| &e.leaf);
+    if text.trim().is_empty() || unchanged {
         return;
     }
-    if let Some(Err(e)) = tab.content.sibling(&units) {
+    if let Some(Err(e)) = tab.content.sibling(&name, &units) {
         tab.chrome.message = Some(error::name_error(e, text));
         return;
     }
     let Some(item) = tab.content.path(&name) else {
         return;
     };
+    let then = recheck(
+        tab,
+        vec![Recheck {
+            row: name,
+            renamed: Some(units.clone()),
+        }],
+    );
     let job = Job::FileOp(FileOp::Rename {
         item,
         new_name: units,
     });
-    send(app, id, Slot::FileOp, None, FollowUp::None, job, out);
+    send(app, id, Slot::FileOp, None, then, job, out);
 }
 
 // ---- replies ----
@@ -414,6 +450,31 @@ pub fn on_reply(
         return;
     };
     match (body, then) {
+        // Whatever the shell did, cancelled or in part, the look shows what is left.
+        (Reply::End(result), FollowUp::Recheck(rows)) => {
+            let Some((tab, _)) = io::tab_mut(app, id) else {
+                return;
+            };
+            if let Err(f) = &result {
+                tab.chrome.message = Some(failure_text(f));
+            }
+            let paths = search::recheck_paths(tab, &rows);
+            let job = Job::Exist(paths);
+            send(
+                app,
+                id,
+                Slot::FileOp,
+                None,
+                FollowUp::Rechecked(rows),
+                job,
+                out,
+            );
+        }
+        (Reply::Bools(found), FollowUp::Rechecked(rows)) => {
+            if let Some((tab, _)) = io::tab_mut(app, id) {
+                search::on_rechecked(tab, &rows, &found, env);
+            }
+        }
         (Reply::End(Err(f)), _) => {
             if let Some((tab, _)) = io::tab_mut(app, id) {
                 tab.chrome.message = Some(failure_text(&f));
@@ -429,12 +490,40 @@ pub fn on_reply(
         (Reply::Paste { paths, cut }, FollowUp::PasteInto(dest)) => {
             paste_into(app, id, busy, paths, cut, dest, out)
         }
-        (Reply::MenuChoice(Some(0)), FollowUp::Pin(pins)) => {
+        (
+            Reply::MenuChoice(Some(0)),
+            FollowUp::Menu {
+                reveal: Some(at), ..
+            },
+        ) => open_containing(app, id, &at, out),
+        (Reply::MenuChoice(Some(row)), FollowUp::Menu { pins, reveal })
+            if row == usize::from(reveal.is_some()) =>
+        {
             let paths = pins.iter().map(|l| l.display().units().to_vec()).collect();
             tree::add_favorites(app, paths, None, env, out);
         }
         _ => {}
     }
+}
+
+/// Spec 07 §6.3: the item's folder in a new tab right of the results, the item selected
+/// there once it is listed.
+fn open_containing(app: &mut App, id: TabId, item: &Location, out: &mut Out) {
+    let Some(parent) = item.parent() else {
+        return;
+    };
+    let Some(pane) = app
+        .ws
+        .panes
+        .iter()
+        .find(|p| p.tabs.iter().any(|t| t.id == id))
+    else {
+        return;
+    };
+    let (pane, at) = (pane.id, tabs::right_of(pane, id));
+    let mut tab = tabs::make_tab(app, pane, Some(parent), out);
+    tab.nav.select_after = Some(Name::new(item.name()));
+    tabs::insert_and_show(app, pane, at, tab, out);
 }
 
 fn paste_into(

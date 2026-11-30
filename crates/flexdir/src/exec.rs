@@ -33,7 +33,7 @@ use flexdir_win::locale::LocalZone;
 use flexdir_win::sta::StaPool;
 use flexdir_win::update::Updater;
 use flexdir_win::{
-    activate, clipboard, ctxmenu, fileops, logs, network_places, shell_info, storage, theme,
+    activate, clipboard, ctxmenu, fileops, logs, network_places, shell_info, stat, storage, theme,
     thumbs, tools, Cancel, Halt,
 };
 
@@ -44,7 +44,7 @@ mod jobs;
 use jobs::{
     child_folders, drives, enumerate, follow, free_space, is_folder, known_places, load_global,
     load_store, load_view, picture, record_usage, reread, save_global, save_store, save_view,
-    Usage, FAVORITES_FILE, SETTINGS_FILE,
+    search, Usage, FAVORITES_FILE, SETTINGS_FILE,
 };
 
 /// .NET ticks (100 ns since 0001-01-01) at the Unix epoch.
@@ -286,6 +286,18 @@ impl Exec {
                 let shared = self.shared.clone();
                 move |cancel, emit| enumerate(&shared.sta.type_names, &folder, &prep, cancel, emit)
             }),
+            Job::Search {
+                start,
+                query,
+                show_hidden,
+                prep,
+            } => self.launch(key, Cancelled::Nothing, {
+                let shared = self.shared.clone();
+                move |cancel, emit| {
+                    let names = &shared.sta.type_names;
+                    search(names, &start, &query, show_hidden, &prep, cancel, emit)
+                }
+            }),
             Job::Watch(folder) => self.launch(key, Cancelled::Released, {
                 move |cancel, emit| follow(&folder, cancel, emit)
             }),
@@ -376,6 +388,9 @@ impl Exec {
             }),
             Job::IsFolder(paths) => self.launch(key, Cancelled::Nothing, move |_, _| {
                 Some(Reply::Bools(paths.iter().map(|p| is_folder(p)).collect()))
+            }),
+            Job::Exist(paths) => self.launch(key, Cancelled::Nothing, move |_, _| {
+                Some(Reply::Bools(paths.iter().map(stat::exists).collect()))
             }),
             Job::LoadSettings => self.store(key, |dir| {
                 Reply::Settings(load_store(

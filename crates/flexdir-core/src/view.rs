@@ -15,12 +15,12 @@ use crate::persist::WindowPlacement;
 use crate::settings::{self, is_dark, PanelRow, Shown, Widget, PANEL};
 use crate::sort::SortKey;
 use crate::state::{
-    App, IconState, KnownFolders, Nav, NodeId, Pane, PaneId, Pixels, Press, SidePanel, Status, Tab,
+    App, IconState, KnownFolders, NodeId, Pane, PaneId, Pixels, Press, SidePanel, Status, Tab,
     TabId, ThumbKey, ThumbState, TreeNode, UpdateNotice,
 };
 use crate::update::settings::update_bar_text;
 use crate::update::tree::GROUP_LABEL;
-use crate::update::{files, listing, tabs, tree, visuals};
+use crate::update::{files, listing, search, tabs, tree, visuals};
 use crate::viewmode::{self, Grid, Rect, Slot, ViewMode, VIEW_MODES};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +92,7 @@ pub struct PaneView {
     /// Fold ranks that folded, smallest first.
     pub toolbar_folded: Vec<u8>,
     pub address: AddressView,
+    pub search: SearchBoxView,
     /// Details column widths (name, size, type, modified); `None` in the other modes.
     pub columns: Option<[f32; 4]>,
     /// Details column carrying the sort arrow, and whether it points down.
@@ -113,6 +114,17 @@ pub struct TabChipView {
     /// Left edge on screen, the strip's scroll offset taken off; tabs beyond the strip's
     /// width are clipped.
     pub x: f32,
+}
+
+/// The pane's search box (spec 07 §2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchBoxView {
+    pub text: String,
+    /// The `.*` toggle, one for the window.
+    pub regex: bool,
+    /// `정규식 오류: …` for the tooltip; the box is drawn in the error colour while set.
+    pub error: Option<String>,
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +175,8 @@ pub struct CellView {
     pub kind: CellKind,
     pub rect: Rect,
     pub name: String,
+    /// Search results: the folder below the start folder; empty elsewhere (spec 07 §5.3).
+    pub location: String,
     pub size: String,
     pub modified: String,
     pub type_name: String,
@@ -762,7 +776,15 @@ fn tab_chips(app: &App, pane: &Pane) -> Vec<TabChipView> {
     chips
         .map(|(&at, (&width, &start))| {
             let t = &pane.tabs[at];
-            let address = t.nav.folder.as_ref().map(|f| f.display().to_display());
+            let address = match &t.results {
+                Some(r) => Some(format!(
+                    "{}에서 {}{}",
+                    r.start.display().to_display(),
+                    r.text,
+                    if r.regex { " (정규식)" } else { "" }
+                )),
+                None => t.nav.folder.as_ref().map(|f| f.display().to_display()),
+            };
             TabChipView {
                 id: t.id,
                 title: title(t),
@@ -791,11 +813,21 @@ fn pane(app: &App, pane: &Pane, active: bool, cell: Cell) -> PaneView {
         tabs: tab_chips(app, pane),
         toolbar,
         toolbar_folded,
-        address: address(&tab.nav),
+        address: address(tab),
+        search: SearchBoxView {
+            text: tab.search.text.clone(),
+            regex: app.search_regex,
+            error: tab.search.error.clone(),
+            enabled: search::box_enabled(tab),
+        },
         columns: details.then(|| pane.columns.map(|w| w as f32)),
         sort_indicator: details.then_some((column_of(sort.key), sort.descending)),
         area: item_area(app, tab),
-        empty_text: (tab.chrome.status == Status::Empty).then_some(EMPTY_FOLDER_TEXT),
+        empty_text: (tab.chrome.status == Status::Empty).then_some(if tab.results.is_some() {
+            search::NOTHING_FOUND
+        } else {
+            EMPTY_FOLDER_TEXT
+        }),
     }
 }
 
@@ -805,13 +837,20 @@ fn title(tab: &Tab) -> String {
     let folder = tab.nav.folder.as_ref().or(tab.nav.pending.as_ref());
     match (&tab.chrome.title, folder) {
         (Some(title), _) => title.clone(),
+        (None, _) if tab.results.is_some() && folder.is_none() => {
+            let r = tab.results.as_ref().expect("checked");
+            format!("검색: {}", r.text)
+        }
         (None, Some(folder)) => folder.name().to_display(),
         (None, None) => String::new(),
     }
 }
 
-fn address(nav: &Nav) -> AddressView {
-    let segments = nav.folder.iter().flat_map(|f| f.segments());
+/// A results tab shows its start folder's breadcrumb (spec 07 §5.2).
+fn address(tab: &Tab) -> AddressView {
+    let nav = &tab.nav;
+    let start = tab.results.as_ref().map(|r| &r.start);
+    let segments = nav.folder.iter().chain(start).flat_map(|f| f.segments());
     AddressView {
         editing: nav.address_editing,
         text: nav.address_edit.clone(),
@@ -857,10 +896,10 @@ fn item_area(app: &App, tab: &Tab) -> ItemAreaView {
 fn rename(tab: &Tab) -> Option<RenameView> {
     let name = tab.inter.renaming.as_ref()?;
     let entry = tab.content.entries.iter().find(|e| e.name == *name)?;
-    let units = entry.name.raw().units();
+    let units = entry.leaf.raw().units();
     let (_, len) = files::rename_selection(units, entry.is_dir());
     Some(RenameView {
-        text: entry.name.raw().to_display(),
+        text: entry.leaf.raw().to_display(),
         select: (0, String::from_utf16_lossy(&units[..len]).len()),
     })
 }
@@ -880,6 +919,7 @@ fn cell(app: &App, tab: &Tab, grid: &Grid, slot: usize) -> CellView {
                 },
                 rect,
                 name: String::new(),
+                location: String::new(),
                 size: String::new(),
                 modified: String::new(),
                 type_name: String::new(),
@@ -897,7 +937,8 @@ fn entry_cell(app: &App, tab: &Tab, entry: &Entry, rect: Rect) -> CellView {
     CellView {
         kind: CellKind::Entry,
         rect,
-        name: entry.name.raw().to_display(),
+        name: entry.leaf.raw().to_display(),
+        location: String::from_utf16_lossy(entry.folder_part()),
         size: entry.texts.size.to_string(),
         modified: entry.texts.modified.to_string(),
         type_name: entry.texts.type_name.to_string(),

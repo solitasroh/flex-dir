@@ -7,6 +7,7 @@
 //! replaces the previous folder's list.
 pub mod fs;
 pub mod shares;
+pub mod walk;
 
 use std::sync::Arc;
 
@@ -91,12 +92,29 @@ fn rows(batch: Vec<Found>, prep: &RowPrep) -> Vec<Arc<Entry>> {
 }
 
 pub(crate) fn row(f: Found, prep: &RowPrep) -> Entry {
-    let blank = RowTexts {
+    texted(
+        Entry::new(f.name, f.size, f.modified, f.flags, blank()),
+        prep,
+    )
+}
+
+/// A search result keyed by `path` below the start folder (spec 07 §5.1).
+pub(crate) fn row_below(path: WStr, f: &Found, prep: &RowPrep) -> Entry {
+    texted(
+        Entry::below(path, f.size, f.modified, f.flags, blank()),
+        prep,
+    )
+}
+
+fn blank() -> RowTexts {
+    RowTexts {
         size: Arc::from(""),
         modified: Arc::from(""),
         type_name: Arc::from(""),
-    };
-    let mut e = Entry::new(f.name, f.size, f.modified, f.flags, blank);
+    }
+}
+
+fn texted(mut e: Entry, prep: &RowPrep) -> Entry {
     e.texts = (prep.texts)(&e);
     e
 }

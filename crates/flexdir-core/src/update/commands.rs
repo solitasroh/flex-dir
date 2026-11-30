@@ -5,7 +5,7 @@ use crate::effect::{Owner, Slot};
 use crate::msg::Target;
 use crate::state::{App, FollowUp, OpenReason, Opener, Tab};
 use crate::update::{
-    files, input, io, lifecycle, listing, nav, settings, tabs, tools, tree, workspace,
+    files, input, io, lifecycle, listing, nav, search, settings, tabs, tools, tree, workspace,
 };
 use crate::update::{Env, Out};
 
@@ -17,14 +17,19 @@ pub fn run(app: &mut App, cmd: Command, target: Target, env: &Env, out: &mut Out
     }
     let opening = app.tab(target).map(|tab| (tab.id, tab.nav.gen));
     match cmd {
-        Command::GoBack => on_tab(app, target, |tab| nav::go_back(tab, out)),
-        Command::GoForward => on_tab(app, target, |tab| nav::go_forward(tab, out)),
+        Command::GoBack => on_tab(app, target, |tab| nav::go_back(tab, env, out)),
+        Command::GoForward => on_tab(app, target, |tab| nav::go_forward(tab, env, out)),
         Command::GoUp => on_tab(app, target, |tab| nav::go_up(tab, out)),
+        Command::Refresh if app.tab(target).is_some_and(|t| t.results.is_some()) => {
+            search::again(app, target, env, out)
+        }
         Command::Refresh => on_tab(app, target, |tab| {
             nav::refresh(tab, OpenReason::Refresh, out)
         }),
         Command::EditAddress => on_tab(app, target, |tab| input::edit_address(tab, out)),
         Command::EndAddressEdit => on_tab(app, target, input::end_address_edit),
+        Command::FocusSearch => on_tab(app, target, |tab| search::focus_box(tab, out)),
+        Command::StopSearch => on_tab(app, target, |tab| search::stop(tab, env, out)),
         Command::OpenKnownFolder(row) => {
             on_tab(app, target, |tab| nav::open_known_folder(tab, row, out))
         }

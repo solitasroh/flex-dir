@@ -110,6 +110,8 @@ fn every_command() -> Vec<Command> {
         C::OpenWindow,
         C::Quit,
         C::Swallow,
+        C::FocusSearch,
+        C::StopSearch,
     ];
     for cmd in seed {
         match cmd {
@@ -191,7 +193,9 @@ fn every_command() -> Vec<Command> {
             | C::DismissCrash
             | C::OpenWindow
             | C::Quit
-            | C::Swallow => all.push(cmd),
+            | C::Swallow
+            | C::FocusSearch
+            | C::StopSearch => all.push(cmd),
         }
     }
     all

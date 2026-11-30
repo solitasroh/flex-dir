@@ -355,7 +355,8 @@ ViewModel 커맨드 이름(`GoBackCommand` 등)은 "그 버튼이 어떤 동작�
 | `Alt+←` | 뒤로 |
 | `Alt+→` | 앞으로 |
 | `Alt+↑` | 상위 폴더 |
-| `F5` | 새로 고침 |
+| `F5` | 새로 고침 (결과 탭이면 다시 검색, `spec/07-search.md` 5.5) |
+| `Ctrl+F` | 활성 페인의 검색 상자로 (`spec/07-search.md` 2.3) |
 | `Ctrl+C` | 선택 복사 (클립보드) |
 | `Ctrl+X` | 선택 잘라내기 |
 | `Ctrl+V` | 붙여넣기 |
@@ -399,6 +400,7 @@ ViewModel 커맨드 이름(`GoBackCommand` 등)은 "그 버튼이 어떤 동작�
 | `Ctrl+↑` `Ctrl+↓` `Ctrl+←` `Ctrl+→` | 선택은 두고 포커스만 이동 (`FocusOnlyToCommand`) |
 | `Ctrl+Space` | 포커스 항목 선택 토글 |
 | `Enter` | 포커스 항목 열기 (`OpenFocusedCommand`) |
+| `Esc` | 결과 탭에서 검색이 진행 중이면 멈춘다(`spec/07-search.md` 5.6). 그 밖에는 아무 일도 없다. 늘 목록이 받는다 |
 | `Ctrl+A` | 전체 선택 (`SelectAllCommand`). 수정키가 정확히 Ctrl 하나일 때만 (`Ctrl+Shift+A` 아님). 이름 편집 상자 안에서는 목록이 받지 않는다(편집 상자의 글자 전체 선택). 목록 내장 처리보다 먼저 받는다 |
 | 인쇄 가능한 문자 (공백 포함, 한글 포함) | type-ahead: 첫 글자 하나를 `TypeAhead(문자)` 로 보낸다. IME 가 여러 글자를 한 번에 보내면 **첫 글자만**. 제어 문자(Enter `\r`, Tab `\t`, Backspace `\b`, Esc `\x1B`)는 무시 |
 

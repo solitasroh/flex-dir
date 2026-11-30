@@ -17,7 +17,9 @@ use windows::Win32::UI::Shell::CMINVOKECOMMANDINFOEX;
 use flexdir_core::error::ErrorKind;
 use flexdir_core::location::Location;
 use flexdir_core::text::WStr;
-use flexdir_win::ctxmenu::{app_item_id, choice, forwards, invoke_info, rows, Choice, MenuRow};
+use flexdir_win::ctxmenu::{
+    app_item_id, choice, forwards, invoke_info, rows, targets, Choice, MenuRow,
+};
 use flexdir_win::{Cancel, Failure, Halt};
 use limit::within;
 use sta::on_sta;
@@ -102,6 +104,48 @@ fn has_verb(rows: &[MenuRow], verb: &str) -> bool {
             .as_deref()
             .is_some_and(|v| v.eq_ignore_ascii_case(verb))
     })
+}
+
+/// Spec 07 §5.7: search results from several folders get one menu, named by their paths
+/// below the start folder.
+#[test]
+fn s07_5_7_items_from_several_folders_share_one_menu() {
+    let dir = TempDir::new("menu-below");
+    for sub in ["one", "two\\deep"] {
+        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+        std::fs::write(dir.path().join(sub).join("same.txt"), b"x").unwrap();
+    }
+    let rows = menu(
+        dir.location(),
+        vec!["one\\same.txt", "two\\deep\\same.txt"],
+        &["들어 있는 폴더 열기"],
+    )
+    .expect("built")
+    .expect("a menu");
+    assert!(is_app(&rows[0]));
+    assert!(has_verb(&rows, "delete"), "{rows:?}");
+    // The items the menu acts on are those very files, not their names in the start folder.
+    let names: Vec<WStr> = ["one\\same.txt", "two\\deep\\same.txt"]
+        .into_iter()
+        .map(WStr::from)
+        .collect();
+    let at = dir.location();
+    let found = on_sta(LIMIT, move || targets(&at, &names, &Cancel::new())).expect("asked");
+    let found: Vec<String> = found.iter().map(|p| String::from_utf16_lossy(p)).collect();
+    let want: Vec<String> = ["one", "two\\deep"]
+        .iter()
+        .map(|sub| dir.path().join(sub).join("same.txt").display().to_string())
+        .collect();
+    assert_eq!(found, want);
+    // One path gone since: the menu is for the one left.
+    let rows = menu(
+        dir.location(),
+        vec!["one\\gone.txt", "two\\deep\\same.txt"],
+        &[],
+    )
+    .expect("built")
+    .expect("a menu");
+    assert!(has_verb(&rows, "delete"), "{rows:?}");
 }
 
 #[test]

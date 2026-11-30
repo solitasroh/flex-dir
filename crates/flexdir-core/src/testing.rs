@@ -61,6 +61,18 @@ pub fn entry(name: &str, size: i64, flags: Flags) -> Arc<Entry> {
     Arc::new(Entry::new(WStr::from(name), size, None, flags, texts))
 }
 
+/// A search result `path` below the start folder (spec 07 §5.1), a file.
+pub fn below(path: &str, size: i64) -> Arc<Entry> {
+    let e = entry(path, size, Flags::NONE);
+    Arc::new(Entry::below(
+        WStr::from(path),
+        e.size,
+        e.modified,
+        e.flags,
+        e.texts.clone(),
+    ))
+}
+
 pub fn file(name: &str, size: i64) -> Arc<Entry> {
     entry(name, size, Flags::NONE)
 }
