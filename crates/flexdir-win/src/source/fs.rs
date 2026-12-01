@@ -102,13 +102,13 @@ fn produce(folder: &Location, cancel: &Cancel, tx: &SyncSender<Record>) {
 }
 
 /// One `FETCH`-byte read buffer, 8-aligned.
-pub(super) fn new_buffer() -> Vec<u64> {
+pub(crate) fn new_buffer() -> Vec<u64> {
     vec![0u64; FETCH / 8]
 }
 
 /// Opens `folder` and hands every record to `each` on this thread; the Win32 code on failure.
 /// No delete-pending retry: a walk that meets such a folder counts it as unreadable.
-pub(super) fn read_folder(
+pub(crate) fn read_folder(
     folder: &Location,
     buf: &mut [u64],
     each: &mut dyn FnMut(Found) -> bool,

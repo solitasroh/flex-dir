@@ -3,6 +3,12 @@
 //! Runs on the thread that calls it until cancelled. Each completed read is one "the stream
 //! has nothing more right now" point, so its changes are emitted then, in groups of at most
 //! 64. No time-based debounce.
+//!
+//! A folder the OS cannot notify about (WSL's 9P share) is read again every `POLL` and the
+//! two readings compared instead.
+use std::collections::HashMap;
+use std::time::Duration;
+
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED,
@@ -17,6 +23,7 @@ use flexdir_core::item::FolderChange;
 use flexdir_core::location::Location;
 use flexdir_core::text::WStr;
 
+use crate::source::{fs, Found};
 use crate::{code_of, file_path, located, Cancel, Failure, Handle};
 
 /// The default 8 KiB overflows on a single 100-file copy, losing every individual change.
@@ -33,6 +40,9 @@ const FILTER: FILE_NOTIFY_CHANGE = FILE_NOTIFY_CHANGE(
 /// How long one wait lasts before the token is looked at again.
 const SLICE_MS: u32 = 25;
 const ERROR_OPERATION_ABORTED: u32 = 995;
+const ERROR_INVALID_FUNCTION: u32 = 1;
+/// How often a folder that cannot notify is read again.
+pub const POLL: Duration = Duration::from_secs(2);
 
 const ADDED: u32 = 1;
 const REMOVED: u32 = 2;
@@ -96,15 +106,100 @@ pub fn watch(
         unsafe { CreateEventW(None, true, false, None) }
             .map_err(|e| located(folder, code_of(&e)))?,
     );
-    let ended = follow(&dir, &event, cancel, emit).map_err(|code| located(folder, code))?;
+    let ended = match follow(&dir, &event, cancel, emit) {
+        Err(code) if polls(code) => None,
+        read => Some(read.map_err(|code| located(folder, code))?),
+    };
     // Closed before the Overflow goes out: on SMB an open handle can keep a deleted folder
     // delete-pending, and the refresh the Overflow asks for would be refused.
     drop((event, dir));
+    match ended {
+        Some(ended) => {
+            end(ended, cancel, emit);
+            Ok(())
+        }
+        None => poll(folder, POLL, cancel, emit),
+    }
+}
+
+/// True for the code a folder gives when it cannot report changes at all.
+pub fn polls(code: u32) -> bool {
+    code == ERROR_INVALID_FUNCTION
+}
+
+/// `watch` for a folder that cannot notify: reads it every `every` and emits what changed
+/// between two readings. Same ending as `watch`; `Err` only when the first reading fails.
+pub fn poll(
+    folder: &Location,
+    every: Duration,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Vec<FolderChange>),
+) -> Result<(), Failure> {
+    if cancel.is_cancelled() {
+        return Ok(());
+    }
+    let mut buf = fs::new_buffer();
+    let mut before = read(folder, &mut buf, cancel).map_err(|code| located(folder, code))?;
+    let ended = loop {
+        if cancel.sleep(every) {
+            break Ended::Cancelled;
+        }
+        let Ok(after) = read(folder, &mut buf, cancel) else {
+            break Ended::Dead;
+        };
+        if cancel.is_cancelled() {
+            break Ended::Cancelled;
+        }
+        for group in groups(diff(&before, &after)) {
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
+            emit(group);
+        }
+        before = after;
+    };
+    end(ended, cancel, emit);
+    Ok(())
+}
+
+/// What changed from `before` to `after`: removals first, then additions and size or time
+/// changes in the order of `after`. Names are compared exactly, as 9P keeps names that
+/// differ only in case apart.
+pub fn diff(before: &[Found], after: &[Found]) -> Vec<FolderChange> {
+    let old: HashMap<&WStr, &Found> = before.iter().map(|f| (&f.name, f)).collect();
+    let new: HashMap<&WStr, &Found> = after.iter().map(|f| (&f.name, f)).collect();
+    let mut out: Vec<FolderChange> = before
+        .iter()
+        .filter(|f| !new.contains_key(&f.name))
+        .map(|f| FolderChange::Removed(f.name.clone()))
+        .collect();
+    for f in after {
+        match old.get(&f.name) {
+            None => out.push(FolderChange::Added(f.name.clone())),
+            Some(o) if o.size != f.size || o.modified != f.modified => {
+                out.push(FolderChange::Changed(f.name.clone()))
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+fn read(folder: &Location, buf: &mut [u64], cancel: &Cancel) -> Result<Vec<Found>, u32> {
+    let mut all = Vec::new();
+    fs::read_folder(folder, buf, &mut |found| {
+        all.push(found);
+        !cancel.is_cancelled()
+    })?;
+    Ok(all)
+}
+
+/// A dead watch says so once with an Overflow, then waits for its cancel.
+fn end(ended: Ended, cancel: &Cancel, emit: &mut dyn FnMut(Vec<FolderChange>)) {
     if ended == Ended::Dead && !cancel.is_cancelled() {
         emit(vec![FolderChange::Overflow]);
         park(cancel);
     }
-    Ok(())
 }
 
 /// The split at "the stream has nothing more right now": groups of at most 64, in order.

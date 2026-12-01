@@ -9,10 +9,11 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use flexdir_core::item::FolderChange;
+use flexdir_core::item::{Flags, FolderChange};
 use flexdir_core::location::Location;
 use flexdir_core::text::WStr;
-use flexdir_win::watch::{changes, groups, watch};
+use flexdir_win::source::Found;
+use flexdir_win::watch::{changes, diff, groups, poll, polls, watch, POLL};
 use flexdir_win::{Cancel, Failure};
 use temp::{location, TempDir};
 
@@ -75,6 +76,17 @@ fn s02_4_one_read_splits_into_groups_of_64() {
     }
 }
 
+type Start = fn(&Location, &Cancel, &mut dyn FnMut(Vec<FolderChange>)) -> Result<(), Failure>;
+
+/// The polling watch with a short interval, so a test does not wait the real two seconds.
+fn polled(
+    at: &Location,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Vec<FolderChange>),
+) -> Result<(), Failure> {
+    poll(at, Duration::from_millis(50), cancel, emit)
+}
+
 struct Watching {
     groups: Receiver<Vec<FolderChange>>,
     cancel: Cancel,
@@ -85,11 +97,15 @@ struct Watching {
 impl Watching {
     /// Starts the watch and waits until it reports: changes before arming may be missed.
     fn start(dir: &Path) -> Watching {
+        Watching::start_with(dir, watch)
+    }
+
+    fn start_with(dir: &Path, run: Start) -> Watching {
         let (tx, groups) = mpsc::channel();
         let cancel = Cancel::new();
         let (at, token) = (location(dir), cancel.clone());
         let thread = std::thread::spawn(move || {
-            watch(&at, &token, &mut |g| {
+            run(&at, &token, &mut |g| {
                 let _ = tx.send(g);
             })
         });
@@ -265,4 +281,107 @@ fn s02_4_a_missing_folder_fails_to_start() {
         matches!(r, Err(Failure::Location { code, .. }) if code != 0),
         "{r:?}"
     );
+}
+
+fn found(name: &str, size: i64, modified: i64) -> Found {
+    Found {
+        name: w(name),
+        size,
+        modified: Some(flexdir_core::item::UtcTicks(modified)),
+        flags: Flags::from_win32(0),
+    }
+}
+
+#[test]
+fn s02_4_only_a_folder_that_cannot_notify_is_polled() {
+    // WSL's 9P share answers ERROR_INVALID_FUNCTION to every change-notification call.
+    assert!(polls(1));
+    for code in [2, 3, 5, 53, 64, 87] {
+        assert!(!polls(code), "{code}");
+    }
+    assert_eq!(POLL, Duration::from_secs(2));
+}
+
+#[test]
+fn s02_4_two_readings_compare_to_changes() {
+    let a = found("a.txt", 1, 10);
+    #[rustfmt::skip]
+    let cases: Vec<(Vec<Found>, Vec<Found>, Vec<FolderChange>)> = vec![
+        (vec![a.clone()], vec![a.clone()], vec![]),
+        (vec![], vec![a.clone()], vec![Added(w("a.txt"))]),
+        (vec![a.clone()], vec![], vec![Removed(w("a.txt"))]),
+        (vec![a.clone()], vec![found("a.txt", 2, 10)], vec![Changed(w("a.txt"))]),
+        (vec![a.clone()], vec![found("a.txt", 1, 11)], vec![Changed(w("a.txt"))]),
+        // 9P keeps names that differ only in case apart, so they are two entries.
+        (vec![a.clone()], vec![found("A.txt", 1, 10)], vec![Removed(w("a.txt")), Added(w("A.txt"))]),
+    ];
+    for (before, after, expected) in cases {
+        assert_eq!(diff(&before, &after), expected, "{before:?} -> {after:?}");
+    }
+}
+
+#[test]
+fn s02_4_a_polled_folder_reports_create_write_and_delete() {
+    let dir = TempDir::new("poll-cycle");
+    let mut w0 = Watching::start_with(dir.path(), polled);
+    std::fs::write(dir.path().join("a.tgz"), b"").unwrap();
+    w0.until(|c| c.contains(&Added(w("a.tgz"))));
+    std::fs::write(dir.path().join("a.tgz"), b"longer content").unwrap();
+    w0.until(|c| c.contains(&Changed(w("a.tgz"))));
+    std::fs::remove_file(dir.path().join("a.tgz")).unwrap();
+    w0.until(|c| c.contains(&Removed(w("a.tgz"))));
+    w0.stop();
+}
+
+#[test]
+fn s02_4_a_polled_folder_reports_nothing_while_nothing_changes() {
+    let dir = TempDir::new("poll-quiet");
+    std::fs::write(dir.path().join("still.txt"), b"x").unwrap();
+    let mut w0 = Watching::start_with(dir.path(), polled);
+    std::thread::sleep(Duration::from_millis(300));
+    while w0.next(Duration::from_millis(50)).is_some() {}
+    assert_eq!(w0.stop(), Vec::<FolderChange>::new());
+}
+
+#[test]
+fn s02_4_a_cancelled_poll_ends_at_once_with_nothing() {
+    let dir = TempDir::new("poll-precancel");
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let mut got = Vec::new();
+    assert_eq!(
+        poll(&dir.location(), POLL, &cancel, &mut |g| got.push(g)),
+        Ok(())
+    );
+    assert!(got.is_empty());
+}
+
+#[test]
+fn s02_4_a_poll_of_a_missing_folder_fails_to_start() {
+    let dir = TempDir::new("poll-missing");
+    let missing: Location = location(&dir.path().join("nowhere"));
+    let r = poll(&missing, POLL, &Cancel::new(), &mut |_| {});
+    assert!(
+        matches!(r, Err(Failure::Location { code, .. }) if code != 0),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn s02_4_a_deleted_polled_folder_reports_one_overflow() {
+    let dir = TempDir::new("poll-vanish");
+    let target = dir.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    let mut w0 = Watching::start_with(&target, polled);
+    std::fs::remove_dir_all(&target).unwrap();
+    w0.until(|c| c.contains(&FolderChange::Overflow));
+    std::thread::sleep(Duration::from_millis(300));
+    while w0.next(Duration::from_millis(50)).is_some() {}
+    let overflows = w0
+        .seen
+        .iter()
+        .filter(|c| **c == FolderChange::Overflow)
+        .count();
+    assert_eq!(overflows, 1, "{:?}", w0.seen);
+    w0.stop();
 }

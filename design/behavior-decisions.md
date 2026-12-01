@@ -401,3 +401,16 @@ C 를 고르는 기준: 드문 경계 사례, OS·라이브러리 타이밍 의�
   대화상자가 묻는다. `Ctrl+Alt+C`(다른 페인으로 복사)도 두 페인이 같은 폴더면 같은 규칙을 탄다.
 - **한계**: 한 번의 붙여넣기에 다른 폴더의 원본이 섞여 있으면, 그 원본들의 충돌도 대화상자 없이 새 이름으로 간다.
 - **근거**: `crates/flexdir-win/src/fileops.rs` 의 `flags`, `crates/flexdir-win/tests/s02_09_file_ops.rs`
+
+### E-2. 변경 알림을 받을 수 없는 폴더(WSL)는 2초마다 다시 읽어 비교한다 (`02 본문 §4`, `03 본문 §4.5`)
+
+- **C# 판 동작**: `FileSystemWatcher` 가 `\\wsl.localhost\…` 에서 곧바로 오류를 내고, 오류가 오버플로로 올라가 전체 다시 읽기가
+  되풀이된다. 늦춤 때문에 갱신 간격이 최대 30초까지 벌어지고 상태표시줄에 `자동 갱신이 느려졌습니다` 가 붙는다.
+- **Rust 판 동작**: `ReadDirectoryChangesW` 의 첫 호출이 `ERROR_INVALID_FUNCTION(1)` 이면 그 폴더는 알림을 낼 수 없는 것으로 보고,
+  2초마다 목록을 다시 읽어 직전 읽기와 비교한다. 이름이 새로 생기면 Added, 사라지면 Removed, 크기나 수정 시각이 바뀌면
+  Changed 로 낸다. 이름은 대소문자까지 같아야 같은 항목이다. 이름 변경은 Removed + Added 로 온다. 다시 읽기가 실패하면
+  오버플로 한 건을 내고 감시가 끝난다(`02 본문 §4` 의 감시 끊김과 같다).
+- **측정**: WSL 경로에서 `ReadDirectoryChangesW`·`FindFirstChangeNotificationW` 모두 코드 1 로 실패한다. 파일 1401개 폴더를 읽는 데
+  41ms 걸렸다. Linux 쪽 `tar` 로 만든 파일과 Windows 쪽에서 만든·지운 파일이 모두 2초 안에 들어왔다.
+- **한계**: 2초 안에 생겼다 사라진 파일은 보이지 않는다. 이름 변경 뒤에는 선택이 새 이름으로 이어지지 않는다.
+- **근거**: `crates/flexdir-win/src/watch.rs` 의 `poll`·`diff`·`polls`, `crates/flexdir-win/tests/s02_04_watch.rs`
