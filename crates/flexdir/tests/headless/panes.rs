@@ -495,3 +495,28 @@ fn the_wheel_over_a_crowded_strip_scrolls_the_tabs_sideways() {
     }
     assert_eq!(first(&s), 0.0);
 }
+
+/// Spec 05 3-3 has no rule for a breadcrumb wider than its row; the row clips it on the
+/// right, so the current folder is the first thing to go.
+#[test]
+#[ignore = "known defect: a long breadcrumb clips the current folder; not fixed yet"]
+fn a_long_path_keeps_its_last_folder_in_sight_in_a_narrow_pane() {
+    let s = work();
+    split(&s, 4);
+    let path = "C:\\프로젝트 보관함\\2026 하반기 계측 시험 결과\\현장 측정 원본 데이터\\변전소 A 동 3층 배전반\\마지막 폴더";
+    s.submit_address(path);
+    s.serve_opens(listing);
+    let place = s.place();
+    let model: Vec<String> = s
+        .pane_at(place)
+        .crumbs
+        .iter()
+        .map(|c| c.label.to_string())
+        .collect();
+    assert_eq!(model.last().map(String::as_str), Some("마지막 폴더"));
+    assert!(
+        s.labels("crumb").iter().any(|l| l == "마지막 폴더"),
+        "the current folder's crumb is drawn: on screen {:?}",
+        s.labels("crumb")
+    );
+}
