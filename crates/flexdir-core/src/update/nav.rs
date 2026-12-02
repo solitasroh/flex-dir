@@ -9,7 +9,7 @@ use crate::error::{self, ErrorKind};
 use crate::git::{self, GitCount, GitHead, GitMarks, GitShown, GitStatus};
 use crate::history::Visit;
 use crate::item::{format, Culture, Entry};
-use crate::location::{Location, ParseError};
+use crate::location::{Location, ParseError, Segment};
 use crate::persist::{iso_local, perf_line, FolderView, PerfPoint};
 use crate::policy;
 use crate::selection::Selection;
@@ -552,6 +552,25 @@ pub fn on_known_folders(tab: &mut Tab, key: CancelKey, body: Reply, out: &mut Ou
 }
 
 /// A row of the known-folder menu: that folder opens in this tab, with history.
+/// The address's parts, root first: the folder's, or a results tab's start folder's
+/// (spec 07 §5.2).
+pub fn crumbs(tab: &Tab) -> Vec<Segment> {
+    let start = tab.results.as_ref().map(|r| &r.start);
+    tab.nav
+        .folder
+        .iter()
+        .chain(start)
+        .flat_map(|f| f.segments())
+        .collect()
+}
+
+/// Spec 05 3-3: a part of the address opens as a click on it would.
+pub fn open_crumb(tab: &mut Tab, index: u8, out: &mut Out) {
+    if let Some(part) = crumbs(tab).get(usize::from(index)) {
+        submit_address(tab, &part.path.to_display(), out);
+    }
+}
+
 pub fn open_known_folder(tab: &mut Tab, row: u8, out: &mut Out) {
     let KnownFolders::Ready(rows, _) = &tab.chrome.known_folders else {
         return;

@@ -49,6 +49,7 @@ fn every_command() -> Vec<Command> {
         C::EditAddress,
         C::EndAddressEdit,
         C::OpenKnownFolder(0),
+        C::OpenCrumb(0),
         C::MoveFocus(Move::Up, Extend::Move),
         C::ToggleFocused,
         C::OpenFocused,
@@ -118,6 +119,7 @@ fn every_command() -> Vec<Command> {
     for cmd in seed {
         match cmd {
             C::OpenKnownFolder(_) => all.extend([0, 1, 200].map(C::OpenKnownFolder)),
+            C::OpenCrumb(_) => all.extend([0, 1, 200].map(C::OpenCrumb)),
             C::MoveFocus(..) => {
                 for m in MOVES {
                     for e in [Extend::Move, Extend::Range, Extend::FocusOnly] {

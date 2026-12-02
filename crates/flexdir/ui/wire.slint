@@ -45,6 +45,8 @@ export global Wire {
     callback search-blurred(int);
     callback search-regex(int, bool);
     callback crumb-clicked(int, int);
+    // The `«` of an address too wide for its row, and where its menu opens.
+    callback crumb-menu(int, length, length);
 
     // Pane: column headers. Columns are 0 name, 1 size, 2 type, 3 modified.
     callback sort(int, int);

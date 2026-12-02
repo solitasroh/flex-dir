@@ -558,10 +558,10 @@ fn the_wheel_over_a_crowded_strip_scrolls_the_tabs_sideways() {
     assert_eq!(first(&s), 0.0);
 }
 
-/// Spec 05 3-3 has no rule for a breadcrumb wider than its row; the row clips it on the
-/// right, so the current folder is the first thing to go.
+/// Spec 05 3-3: a breadcrumb wider than its row hides its parts from the left, whole, behind
+/// `«`; the current folder stays in sight, and `«` opens the parent folders' menu, whose pick
+/// opens that folder.
 #[test]
-#[ignore = "known defect: a long breadcrumb clips the current folder; not fixed yet"]
 fn a_long_path_keeps_its_last_folder_in_sight_in_a_narrow_pane() {
     let s = work();
     split(&s, 4);
@@ -576,10 +576,63 @@ fn a_long_path_keeps_its_last_folder_in_sight_in_a_narrow_pane() {
         .map(|c| c.label.to_string())
         .collect();
     assert_eq!(model.last().map(String::as_str), Some("마지막 폴더"));
+    let drawn = s.within(place, "crumb");
+    let labels: Vec<String> = drawn
+        .iter()
+        .map(|c| c.accessible_label().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(
+        labels.last().map(String::as_str),
+        Some("마지막 폴더"),
+        "the current folder's crumb is drawn: on screen {labels:?}"
+    );
     assert!(
-        s.labels("crumb").iter().any(|l| l == "마지막 폴더"),
-        "the current folder's crumb is drawn: on screen {:?}",
-        s.labels("crumb")
+        labels.len() < model.len(),
+        "some parts are hidden: {labels:?}"
+    );
+    assert_eq!(
+        labels[..],
+        model[model.len() - labels.len()..],
+        "the hidden ones are the leftmost"
+    );
+    let more = s.one_in(place, "crumb-more");
+    let room_left = more.absolute_position().x + more.size().width;
+    for crumb in &drawn {
+        assert!(
+            crumb.absolute_position().x >= room_left - 0.5,
+            "a drawn part is whole, right of `«`: {:?} at {:?}, `«` ends at {room_left}",
+            crumb.accessible_label(),
+            crumb.absolute_position()
+        );
+    }
+
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = asked.clone();
+    s.rt.bridge().set_menu_host(move |menu, _| {
+        assert_eq!(menu.id, flexdir_core::command::MenuId::Crumbs);
+        for row in &menu.rows {
+            if let MenuRowView::Item { label, .. } = row {
+                seen.borrow_mut().push(label.clone());
+            }
+        }
+        Some(Command::OpenCrumb(1))
+    });
+    more.invoke_accessible_default_action();
+    tick();
+    let mut parents = model[..model.len() - 1].to_vec();
+    parents.reverse();
+    assert_eq!(*asked.borrow(), parents);
+    s.serve_opens(listing);
+    let now: Vec<String> = s
+        .pane_at(place)
+        .crumbs
+        .iter()
+        .map(|c| c.label.to_string())
+        .collect();
+    assert_eq!(now, model[..2]);
+    assert!(
+        s.within(place, "crumb-more").is_empty(),
+        "a short address has no `«`"
     );
 }
 

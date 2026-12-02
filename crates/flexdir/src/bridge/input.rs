@@ -548,6 +548,16 @@ pub fn connect(bridge: &Rc<Bridge>, dispatch: impl Fn(Msg) + 'static) {
         );
     });
 
+    on!(wire, bridge, on_crumb_menu, |b, place, x, y| {
+        let pane = nth(place).and_then(|p| b.pane_at(p)).map(|(pane, _)| pane);
+        let at = b.screen_point((x, y));
+        b.input(pane.map(|pane| Input::OpenMenu {
+            menu: MenuId::Crumbs,
+            target: Target::Pane(pane),
+            at,
+        }));
+    });
+
     // Column headers.
     on!(wire, bridge, on_sort, |b, place, column| {
         if nth(column) == Some(usize::from(LOCATION_COLUMN)) {

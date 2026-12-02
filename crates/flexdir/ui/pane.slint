@@ -221,6 +221,118 @@ component TabStrip inherits Rectangle {
     }
 }
 
+// The breadcrumb (spec 05 3-3). An address too wide for the row slides left so the current
+// folder ends at the right; the parts that leave on the left are hidden whole behind `«`,
+// whose menu lists the parent folders. A blank stays at the right end for editing.
+component Crumbs inherits Rectangle {
+    in property <int> pane;
+    in property <[Crumb]> crumbs;
+
+    property <length> more-width: 22px;
+    property <length> blank-least: 16px;
+    property <bool> overflow: row.preferred-width > root.width - root.blank-least;
+    property <length> strip-x: root.overflow ? root.more-width : 0px;
+    property <length> strip-width: root.overflow ? root.width - root.blank-least - root.more-width : row.preferred-width;
+    property <length> row-x: root.overflow ? root.strip-width - row.preferred-width : 0px;
+    // The current folder's label alone may be wider than the row; it is cut short to fit,
+    // its padding and the `›` before it left room.
+    property <length> last-most: max(0px, root.width - root.blank-least - root.more-width - 10px - 12px);
+
+    if root.overflow: Rectangle {
+        x: 0px;
+        width: root.more-width;
+        border-radius: 3px;
+        background: more-touch.has-hover ? Theme.hover : transparent;
+        accessible-id: "crumb-more";
+        accessible-role: button;
+        accessible-label: "상위 폴더";
+        accessible-action-default => {
+            Wire.crumb-menu(root.pane, self.absolute-position.x, self.absolute-position.y + self.height);
+        }
+
+        Text {
+            text: "\u{00AB}";
+            color: more-touch.has-hover ? Theme.text : Theme.text2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        more-touch := TouchArea {
+            clicked => {
+                Wire.crumb-menu(root.pane, self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.strip-x;
+        width: root.strip-width;
+        clip: true;
+
+        row := HorizontalLayout {
+            x: root.row-x;
+            width: self.preferred-width;
+
+            for crumb[i] in root.crumbs: part := HorizontalLayout {
+                // A part cut by the left edge goes whole; the current folder always stays.
+                property <bool> seen: crumb.last || part.x + root.row-x >= 0px;
+
+                if i > 0: Text {
+                    text: "›";
+                    color: Theme.text3;
+                    vertical-alignment: center;
+                    opacity: part.seen ? 1 : 0;
+                }
+                Rectangle {
+                    visible: part.seen;
+                    border-radius: 3px;
+                    background: touch.has-hover ? Theme.hover : transparent;
+                    accessible-id: "crumb";
+                    accessible-role: button;
+                    accessible-label: crumb.label;
+                    accessible-action-default => {
+                        Wire.crumb-clicked(root.pane, i);
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 5px;
+                        padding-right: 5px;
+                        Text {
+                            text: crumb.label;
+                            color: crumb.last || touch.has-hover ? Theme.text : Theme.text2;
+                            vertical-alignment: center;
+                            max-width: crumb.last ? root.last-most : 100000px;
+                            overflow: elide;
+                        }
+                    }
+
+                    touch := TouchArea {
+                        clicked => {
+                            Wire.crumb-clicked(root.pane, i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.strip-x + root.strip-width;
+        width: max(0px, root.width - self.x);
+        accessible-id: "address-blank";
+        accessible-role: button;
+        accessible-action-default => {
+            Wire.address-blank-clicked(root.pane);
+        }
+
+        TouchArea {
+            clicked => {
+                Wire.address-blank-clicked(root.pane);
+            }
+        }
+    }
+}
+
 // Breadcrumb cells, or the edit box while the core says the address is being edited.
 component AddressBox inherits Rectangle {
     in property <int> pane;
@@ -237,55 +349,9 @@ component AddressBox inherits Rectangle {
     background: root.editing ? Theme.input : transparent;
     clip: true;
 
-    if !root.editing: HorizontalLayout {
-        for crumb[i] in root.crumbs: HorizontalLayout {
-            if i > 0: Text {
-                text: "›";
-                color: Theme.text3;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                border-radius: 3px;
-                background: touch.has-hover ? Theme.hover : transparent;
-                accessible-id: "crumb";
-                accessible-role: button;
-                accessible-label: crumb.label;
-                accessible-action-default => {
-                    Wire.crumb-clicked(root.pane, i);
-                }
-
-                HorizontalLayout {
-                    padding-left: 5px;
-                    padding-right: 5px;
-                    Text {
-                        text: crumb.label;
-                        color: crumb.last || touch.has-hover ? Theme.text : Theme.text2;
-                        vertical-alignment: center;
-                    }
-                }
-
-                touch := TouchArea {
-                    clicked => {
-                        Wire.crumb-clicked(root.pane, i);
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            horizontal-stretch: 1;
-            accessible-id: "address-blank";
-            accessible-role: button;
-            accessible-action-default => {
-                Wire.address-blank-clicked(root.pane);
-            }
-
-            TouchArea {
-                clicked => {
-                    Wire.address-blank-clicked(root.pane);
-                }
-            }
-        }
+    if !root.editing: Crumbs {
+        pane: root.pane;
+        crumbs: root.crumbs;
     }
 
     if root.editing: HorizontalLayout {

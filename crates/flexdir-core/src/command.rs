@@ -22,6 +22,8 @@ pub enum Command {
     EndAddressEdit,
     /// Row of the tab's known-folder list ("알려진 폴더" menu).
     OpenKnownFolder(u8),
+    /// A part of the address by its place, root first (the `«` menu, spec 05 3-3).
+    OpenCrumb(u8),
     /// `Ctrl+F`: the active pane's search box (spec 07 §2.3).
     FocusSearch,
     /// `Esc` in a results tab's list while it searches (spec 07 §5.6).
@@ -530,6 +532,8 @@ pub enum MenuId {
     Tab,
     TreeNode,
     Tray,
+    /// The address's parent folders, nearest first (spec 05 3-3).
+    Crumbs,
 }
 
 /// Glyph and tooltip of the button that opens a menu.
@@ -539,7 +543,7 @@ pub fn menu_button(id: MenuId) -> (Icon, &'static str) {
         MenuId::GroupBy => (Icon::Glyph('\u{E8EC}'), "분류 방법"),
         MenuId::KnownFolders => (Icon::Glyph('\u{E8B7}'), "알려진 폴더"),
         MenuId::More => (Icon::Glyph('\u{E712}'), "더 보기"),
-        MenuId::Tab | MenuId::TreeNode | MenuId::Tray => (Icon::None, ""),
+        MenuId::Tab | MenuId::TreeNode | MenuId::Tray | MenuId::Crumbs => (Icon::None, ""),
     }
 }
 
@@ -716,6 +720,7 @@ pub fn spec(cmd: Command) -> CommandSpec {
         C::LeaveSearch => s("검색 상자 나가기", N, always, false),
         C::SortByLocation => s("위치", N, has_results, false),
         C::OpenKnownFolder(_) => s("알려진 폴더 열기", N, always, true),
+        C::OpenCrumb(_) => s("상위 폴더 열기", N, always, true),
         C::MoveFocus(..) => s("포커스 이동", N, always, false),
         C::ToggleFocused => s("선택 토글", N, always, false),
         C::OpenFocused => s("열기", N, always, true),

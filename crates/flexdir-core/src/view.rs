@@ -22,7 +22,7 @@ use crate::state::{
 use crate::update::settings::update_bar_text;
 use crate::update::tree::GROUP_LABEL;
 use crate::update::workspace::LOCATION_COLUMN;
-use crate::update::{files, listing, search, tabs, tree, visuals};
+use crate::update::{files, listing, nav as navigation, search, tabs, tree, visuals};
 use crate::viewmode::{self, Grid, Rect, Slot, ViewMode, VIEW_MODES};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -765,6 +765,7 @@ pub fn menu(app: &App, id: MenuId, target: Target) -> MenuView {
         }
         MenuId::Tab => rows(app, TAB_MENU, target),
         MenuId::Tray => rows(app, TRAY_MENU, target),
+        MenuId::Crumbs => crumb_rows(app, target),
         // A favorite, a plain node, or the favorites group, which has no menu.
         MenuId::TreeNode => match target {
             Target::Node(id) if app.tree.favorite_index(id).is_some() => {
@@ -866,15 +867,38 @@ fn title(tab: &Tab) -> String {
 /// A results tab shows its start folder's breadcrumb (spec 07 §5.2).
 fn address(tab: &Tab) -> AddressView {
     let nav = &tab.nav;
-    let start = tab.results.as_ref().map(|r| &r.start);
-    let segments = nav.folder.iter().chain(start).flat_map(|f| f.segments());
     AddressView {
         editing: nav.address_editing,
         text: nav.address_edit.clone(),
-        segments: segments
+        segments: navigation::crumbs(tab)
+            .into_iter()
             .map(|s| (s.label.to_display(), s.path.to_display(), s.is_first))
             .collect(),
     }
+}
+
+/// Spec 05 3-3: the `«` menu lists the address's parent folders, nearest first.
+fn crumb_rows(app: &App, target: Target) -> Vec<MenuRowView> {
+    let Some(pane) = app.pane_of(target) else {
+        return Vec::new();
+    };
+    let Some(pane) = app.ws.panes.iter().find(|p| p.id == pane) else {
+        return Vec::new();
+    };
+    let parts = navigation::crumbs(pane.active_tab());
+    let parents = parts.len().saturating_sub(1);
+    parts[..parents]
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, part)| MenuRowView::Item {
+            cmd: Command::OpenCrumb(u8::try_from(i).unwrap_or(u8::MAX)),
+            label: part.label.to_display(),
+            checked: false,
+            enabled: true,
+            image: None,
+        })
+        .collect()
 }
 
 fn column_of(key: SortKey) -> u8 {
