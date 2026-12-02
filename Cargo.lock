@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "flexdir"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "flexdir-core",
  "flexdir-win",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "flexdir-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "flexdir-core",
  "regex",
@@ -1340,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "flexdir-win"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "flexdir-core",
  "gix",
