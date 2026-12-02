@@ -1,6 +1,6 @@
 //! The built `flexdir.exe` with its real window, on a desktop of its own: what UI Automation
 //! reads and invokes, whether the window paints in the OS theme, and that closing hides it.
-//! The user's desktop is never touched and its foreground window stays where it was.
+//! The user's desktop is never touched and the app never takes its foreground window.
 #![cfg(windows)]
 
 mod desktop;
@@ -20,8 +20,9 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, ICON_BIG, ICON_SMALL, WM_GETICON, WM_LBUTTONDBLCLK, WM_NCHITTEST,
-    WM_NCLBUTTONUP, WM_QUERYENDSESSION, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    GetForegroundWindow, GetWindowThreadProcessId, ICON_BIG, ICON_SMALL, WM_GETICON,
+    WM_LBUTTONDBLCLK, WM_NCHITTEST, WM_NCLBUTTONUP, WM_QUERYENDSESSION, WM_XBUTTONDOWN,
+    WM_XBUTTONUP,
 };
 
 const EXE: &str = env!("CARGO_BIN_EXE_flexdir");
@@ -118,8 +119,6 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
     std::fs::write(folder.join("b.txt"), b"b").expect("write");
     let path = folder.display().to_string();
 
-    // SAFETY: reads a handle value.
-    let foreground = unsafe { GetForegroundWindow() }.0 as isize;
     let desk = Desktop::new("window");
     let apart = Apart::new("window");
     let app = apart.launch(&desk, &[&path]);
@@ -182,8 +181,13 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
         })
     });
     let still_running = app.is_running();
-    // SAFETY: reads a handle value.
-    let foreground_after = unsafe { GetForegroundWindow() }.0 as isize;
+    // The user may switch windows meanwhile; what must not happen is the app taking over.
+    // SAFETY: reads the foreground window and the process it belongs to into a local.
+    let foreground_owner = unsafe {
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut owner));
+        owner
+    };
     drop(app);
     drop(desk);
     let _ = std::fs::remove_dir_all(&folder);
@@ -224,9 +228,9 @@ fn the_real_window_shows_the_folder_selects_on_invoke_paints_the_theme_and_hides
         still_running,
         "the process stays resident after its window closes"
     );
-    assert_eq!(
-        foreground, foreground_after,
-        "the user's foreground window is untouched"
+    assert_ne!(
+        foreground_owner, pid,
+        "the user's foreground window is not the app's"
     );
 }
 
