@@ -46,15 +46,19 @@ export global Tip {
     // Window coordinates of the point the tooltip hangs below.
     in-out property <length> x;
     in-out property <length> y;
+    // Where the tooltip ends instead when there is no room below: the owner's top.
+    in-out property <length> top;
 }
 
-// Shows `text` below (`at-x`, `at-y`) once the pointer has rested on its owner, and takes
-// it away when the pointer leaves or the owner is pressed. Takes no room.
+// Shows `text` below (`at-x`, `at-y`) once the pointer has rested on its owner, or above
+// `at-top` when the window has no room below, and takes it away when the pointer leaves or
+// the owner is pressed. Takes no room.
 export component Hint {
     in property <string> text;
     in property <bool> hover;
     in property <length> at-x;
     in property <length> at-y;
+    in property <length> at-top: root.at-y;
 
     // The owner was pressed: nothing shows again until the pointer has left it.
     property <bool> quiet;
@@ -86,6 +90,7 @@ export component Hint {
         triggered => {
             Tip.x = root.at-x;
             Tip.y = root.at-y;
+            Tip.top = root.at-top;
             Tip.text = root.text;
         }
     }

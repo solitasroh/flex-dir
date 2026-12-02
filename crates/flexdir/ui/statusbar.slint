@@ -64,7 +64,8 @@ component GitChip inherits Rectangle {
         text: root.tooltip;
         hover: touch.has-hover;
         at-x: root.absolute-position.x;
-        at-y: root.absolute-position.y - 4px;
+        at-y: root.absolute-position.y + root.height;
+        at-top: root.absolute-position.y;
     }
 }
 

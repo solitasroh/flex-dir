@@ -792,3 +792,57 @@ fn every_view_mode_draws_the_git_marks_of_the_rows() {
         }
     }
 }
+
+/// The repository chip's tooltip has four lines and the chip sits at the window's bottom
+/// edge: the box grows to hold every line and opens above the chip, inside the window.
+#[test]
+fn the_repository_tooltip_shows_every_line_inside_the_window() {
+    let s = work();
+    s.submit_address("C:\\dev\\flex-dir");
+    s.serve_opens(listing);
+    let (git, _) = s.take_job(|j| matches!(j, Job::Git(_)));
+    s.reply(
+        git,
+        Reply::GitHead(Some(GitHead {
+            root: loc("C:\\dev\\flex-dir"),
+            git_dir: loc("C:\\dev\\flex-dir\\.git"),
+            branch: "develop".into(),
+            detached: false,
+            upstream: Some(Upstream {
+                name: "origin/develop".into(),
+                ahead: 0,
+                behind: 0,
+            }),
+        })),
+    );
+    s.reply(git, Reply::GitChanges(Some(GitStatus::default())));
+    let chip = s.one_in(0, "status-git");
+    let lines = chip
+        .accessible_description()
+        .unwrap_or_default()
+        .lines()
+        .count();
+    assert_eq!(lines, 4);
+
+    s.mouse_move(LogicalPosition::new(500.0, 300.0));
+    s.mouse_move(Screen::middle_of(&chip));
+    for _ in 0..40 {
+        tick();
+    }
+    let tip = s.all("tooltip").into_iter().next().expect("a tooltip");
+    let (at, size) = (tip.absolute_position(), tip.size());
+    // `work` is 1000x600.
+    assert!(
+        at.y >= 0.0 && at.y + size.height <= 600.0,
+        "the text {at:?} {size:?} is inside the window"
+    );
+    assert!(
+        at.y + size.height <= chip.absolute_position().y,
+        "it opens above the chip: {at:?} {size:?}, chip at {:?}",
+        chip.absolute_position()
+    );
+    assert!(
+        size.height >= 4.0 * 14.0,
+        "its box holds all four lines: {size:?}"
+    );
+}
