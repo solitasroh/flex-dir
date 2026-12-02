@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::command::Command;
 use crate::effect::{CancelKey, Drive};
+use crate::git::{GitChipView, GitMarks, GitShown};
 use crate::history::{History, Visit};
 use crate::item::{ChangeBatch, Entry, FolderChange, UtcTicks};
 use crate::layout::TREE_DEFAULT_WIDTH;
@@ -402,6 +403,10 @@ impl Tab {
                 address_edit: String::new(),
                 address_editing: false,
                 free_space: String::new(),
+                git: None,
+                git_chip: None,
+                git_marks: None,
+                git_work: GitWork::default(),
             },
             content: Content {
                 of: None,
@@ -532,6 +537,27 @@ pub struct Nav {
     pub(crate) address_editing: bool,
     /// Frozen when the answer arrives; empty while unknown, never `0 B` (spec 03 §18.2).
     pub(crate) free_space: String,
+    /// The folder's repository, `None` outside one (spec 08), and its chip, made when either
+    /// answer arrives.
+    pub(crate) git: Option<GitShown>,
+    pub(crate) git_chip: Option<GitChipView>,
+    /// The marks of the rows of the folder last read; none outside a repository and after
+    /// the read gave up (spec 08 §5.1, §6.3).
+    pub(crate) git_marks: Option<GitMarks>,
+    pub(crate) git_work: GitWork,
+}
+
+/// The tab's git reads and its `.git` watch in this generation (spec 08 §6).
+#[derive(Default)]
+pub struct GitWork {
+    /// The folder the last read was asked for; a re-read asks for it again.
+    pub(crate) asked: Option<Location>,
+    /// A read is running.
+    pub(crate) busy: bool,
+    /// Something changed while it ran: one more read when it ends.
+    pub(crate) due: bool,
+    /// The `.git` folder being watched.
+    pub(crate) watching: Option<Location>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

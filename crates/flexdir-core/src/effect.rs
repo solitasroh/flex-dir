@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::error::ErrorKind;
+use crate::git::{GitHead, GitStatus};
 use crate::item::{diff, reconcile, Culture, Entry, FolderChange, Reconciled};
 use crate::location::Location;
 use crate::msg::TimerId;
@@ -65,6 +66,9 @@ pub enum Slot {
     Store,
     Update,
     Search,
+    Git,
+    /// The `.git` folder's watch (spec 08 §6.1).
+    GitWatch,
 }
 
 impl Slot {
@@ -78,6 +82,8 @@ impl Slot {
                 | Slot::Tools
                 | Slot::Compute
                 | Slot::Search
+                | Slot::Git
+                | Slot::GitWatch
         )
     }
 }
@@ -129,6 +135,13 @@ pub enum Job {
     Compute(ComputeJob),
     /// `FreeSpace(None)` when the volume does not answer; never `(0, 0)` for unknown.
     FreeSpace(Location),
+    /// The folder's repository (spec 08): `GitHead(None)` when there is none, and that ends
+    /// it; else `GitHead(Some)` then `GitChanges`: the repository's counts and this folder's row
+    /// marks, `None` when the file status took more than the time limit.
+    Git(Location),
+    /// Watches a repository's `.git` folder: `GitTouched` for each group of changes to its
+    /// head, index or refs, until cancelled. Says nothing when the watch cannot start.
+    GitWatch(Location),
     /// `Places` of the folders this machine has, in the fixed order; `End(Err)` when the list
     /// could not be read.
     KnownFolders,
@@ -399,6 +412,9 @@ pub enum Reply {
     },
     FolderView(Option<FolderView>),
     FreeSpace(Option<(u64, u64)>),
+    GitHead(Option<GitHead>),
+    GitChanges(Option<GitStatus>),
+    GitTouched,
     Image(Option<Pixels>),
     /// A thumbnail names its item: the requests of one generation share a key. No image
     /// when the item has none or the read failed.

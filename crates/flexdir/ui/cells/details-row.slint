@@ -23,6 +23,56 @@ export component CellFace inherits Rectangle {
     }
 }
 
+// A row's name and, right after it, its git mark (spec 08 §5.1). The name elides to leave
+// the mark its room. A folder's dot leaves the name in its usual colour.
+export component MarkedName inherits Rectangle {
+    in property <string> text;
+    in property <string> mark;
+    in property <int> tone;
+    in property <length> font-size: Theme.font-size;
+
+    property <color> tone-color: root.tone == 1 ? Theme.git-modified : root.tone == 2 ? Theme.git-added : root.tone == 3 ? Theme.err : root.tone == 4 ? Theme.text3 : Theme.text;
+    property <length> gap: 6px;
+    property <length> mark-room: root.mark == "" ? 0px : mark-ruler.preferred-width + root.gap;
+
+    name-ruler := Text {
+        visible: false;
+        text: root.text;
+        font-size: root.font-size;
+    }
+
+    mark-ruler := Text {
+        visible: false;
+        text: root.mark;
+        font-size: root.font-size;
+        font-weight: Theme.semibold;
+    }
+
+    name := Text {
+        x: 0px;
+        width: min(name-ruler.preferred-width, max(0px, root.width - root.mark-room));
+        height: root.height;
+        text: root.text;
+        font-size: root.font-size;
+        color: root.mark == "\u{25CF}" ? Theme.text : root.tone-color;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.mark != "": Text {
+        x: name.width + root.gap;
+        height: root.height;
+        text: root.mark;
+        font-size: root.font-size;
+        font-weight: Theme.semibold;
+        color: root.tone-color;
+        vertical-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-id: "git-mark";
+        accessible-label: root.mark;
+    }
+}
+
 component Column inherits Text {
     color: Theme.text2;
     vertical-alignment: center;
@@ -43,11 +93,12 @@ export component DetailsRow inherits CellFace {
         source: root.cell.icon;
     }
 
-    if !root.cell.renaming: Column {
+    if !root.cell.renaming: MarkedName {
         x: 30px;
         width: max(0px, root.columns.name - 38px);
         text: root.cell.name;
-        color: Theme.text;
+        mark: root.cell.git-mark;
+        tone: root.cell.git-tone;
     }
 
     if root.columns.location > 0: Column {

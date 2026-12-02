@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { CellFace } from "details-row.slint";
+import { CellFace, MarkedName } from "details-row.slint";
 
 component Line inherits Text {
     x: 52px;
@@ -24,13 +24,14 @@ export component TileCell inherits CellFace {
         source: root.cell.icon;
     }
 
-    if !root.cell.renaming: Line {
+    if !root.cell.renaming: MarkedName {
+        x: 52px;
         y: 6px;
         width: root.text-width;
         height: 16px;
         text: root.cell.name;
-        color: Theme.text;
-        font-size: Theme.font-size;
+        mark: root.cell.git-mark;
+        tone: root.cell.git-tone;
     }
 
     Line {

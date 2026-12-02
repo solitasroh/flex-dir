@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::effect::{CancelKey, Failure, Job, Reply, Slot};
 use crate::error::{self, ErrorKind};
+use crate::git::{self, GitCount, GitHead, GitMarks, GitShown, GitStatus};
 use crate::history::Visit;
 use crate::item::{format, Culture, Entry};
 use crate::location::{Location, ParseError};
@@ -13,8 +14,8 @@ use crate::persist::{iso_local, perf_line, FolderView, PerfPoint};
 use crate::policy;
 use crate::selection::Selection;
 use crate::state::{
-    Content, Gen, KnownFolders, Nav, OpenPhase, OpenReason, Opener, Status, Tab, TabId, Workspace,
-    FIRST_TAB,
+    Content, Gen, GitWork, KnownFolders, Nav, OpenPhase, OpenReason, Opener, Status, Tab, TabId,
+    Workspace, FIRST_TAB,
 };
 use crate::update::listing::{self, Labels};
 use crate::update::{input, io, search, watch, Env, Out};
@@ -37,9 +38,12 @@ impl Nav {
             Slot::ViewState,
             Slot::Stat,
             Slot::Compute,
+            Slot::Git,
+            Slot::GitWatch,
         ] {
             out.cancel(tab, slot, previous);
         }
+        self.git_work = GitWork::default();
         self.gen = Gen(previous + 1);
         self.awaiting_release = None;
         self.opened_by = None;
@@ -360,8 +364,9 @@ pub(crate) fn finish_open(tab: &mut Tab, show_hidden: bool, env: &Env, out: &mut
             tab.id,
             Slot::FreeSpace,
             tab.nav.gen.0,
-            Job::FreeSpace(folder),
+            Job::FreeSpace(folder.clone()),
         );
+        ask_git(tab, folder, out);
     }
     if matches!(tab.chrome.known_folders, KnownFolders::NotAsked) {
         tab.chrome.known_folders = KnownFolders::Asking;
@@ -390,6 +395,7 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
     if policy::failed_open_clears_free_space() {
         tab.nav.free_space.clear();
     }
+    set_git(&mut tab.nav, None, env.culture);
     let climbed = tab.nav.climbed_from.take().is_some();
     if kind == ErrorKind::NotFound && !climbed {
         if let Some(parent) = folder.parent() {
@@ -399,6 +405,103 @@ fn fail_open(tab: &mut Tab, failure: Failure, env: &Env, out: &mut Out) {
             open(tab, parent, OpenReason::Navigate, Some(reason), out);
             tab.nav.opened_by = opener;
         }
+    }
+}
+
+fn set_git(nav: &mut Nav, shown: Option<GitShown>, culture: &Culture) {
+    if shown.is_none() {
+        nav.git_marks = None;
+    }
+    nav.git_chip = shown.as_ref().map(|s| git::chip(s, culture));
+    nav.git = shown;
+}
+
+/// Spec 08 §6.1: reads `folder`'s repository. A read already running is replaced.
+pub(crate) fn ask_git(tab: &mut Tab, folder: Location, out: &mut Out) {
+    let work = &mut tab.nav.git_work;
+    work.asked = Some(folder.clone());
+    work.busy = true;
+    work.due = false;
+    out.io(tab.id, Slot::Git, tab.nav.gen.0, Job::Git(folder));
+}
+
+/// Spec 08 §6.1: something in the repository changed, so it is read again; changes that come
+/// while a read runs make one more read after it. A read that gave up waits for `F5`.
+pub(crate) fn reread_git(tab: &mut Tab, out: &mut Out) {
+    let gave_up = !matches!(&tab.nav.git, Some(s) if s.count != GitCount::GaveUp);
+    let work = &mut tab.nav.git_work;
+    let Some(folder) = work.asked.clone().filter(|_| !gave_up) else {
+        return;
+    };
+    if work.busy {
+        work.due = true;
+        return;
+    }
+    ask_git(tab, folder, out);
+}
+
+/// Spec 08 §6.1: a tab off the screen neither reads nor watches; it reads again when it comes
+/// back, as its folder is opened again then.
+pub(crate) fn stop_git(tab: &mut Tab, out: &mut Out) {
+    let work = std::mem::take(&mut tab.nav.git_work);
+    let gen = tab.nav.gen.0;
+    if work.busy {
+        out.cancel(tab.id, Slot::Git, gen);
+    }
+    if work.watching.is_some() {
+        out.cancel(tab.id, Slot::GitWatch, gen);
+    }
+}
+
+/// Spec 08 §6.2: the head comes first. A re-read of the same repository keeps the count and
+/// the marks it had until the new ones arrive; another repository starts reading. Marks
+/// belong to the folder they were read for, so they never land on another folder's rows.
+/// The repository's `.git` folder is watched from its first head on.
+pub fn on_git_head(tab: &mut Tab, head: Option<GitHead>, culture: &Culture, out: &mut Out) {
+    let nav = &mut tab.nav;
+    let same = |was: &GitShown, head: &GitHead| was.head.root == head.root;
+    let shown = head.map(|head| {
+        let count = match &nav.git {
+            Some(was) if same(was, &head) => was.count,
+            _ => GitCount::Reading,
+        };
+        GitShown { head, count }
+    });
+    if !matches!((&nav.git, &shown), (Some(was), Some(now)) if same(was, &now.head)) {
+        nav.git_marks = None;
+    }
+    let dir = shown.as_ref().map(|s| s.head.git_dir.clone());
+    set_git(nav, shown, culture);
+    let work = &mut tab.nav.git_work;
+    match dir {
+        Some(dir) if work.watching.as_ref() != Some(&dir) => {
+            work.watching = Some(dir.clone());
+            out.io(tab.id, Slot::GitWatch, tab.nav.gen.0, Job::GitWatch(dir));
+        }
+        Some(_) => {}
+        None => {
+            work.busy = false;
+            work.due = false;
+        }
+    }
+}
+
+/// Spec 08 §6.3: a read that gave up shows `· 변경 ?` and no marks.
+pub fn on_git_changes(tab: &mut Tab, status: Option<GitStatus>, culture: &Culture, out: &mut Out) {
+    let nav = &mut tab.nav;
+    nav.git_work.busy = false;
+    let Some(mut shown) = nav.git.take() else {
+        return;
+    };
+    shown.count = status
+        .as_ref()
+        .map_or(GitCount::GaveUp, |s| GitCount::Known(s.changes));
+    nav.git_marks = status
+        .zip(nav.folder.clone())
+        .map(|(s, at)| GitMarks::new(at, &s));
+    set_git(nav, Some(shown), culture);
+    if std::mem::take(&mut tab.nav.git_work.due) {
+        reread_git(tab, out);
     }
 }
 
@@ -514,6 +617,7 @@ pub fn dispose(tab: &mut Tab, out: &mut Out) {
     out.cancel(tab.id, Slot::Tools, tab.chrome.tools.detect_gen);
     tab.nav.issue(tab.id, out);
     out.cancel(tab.id, Slot::FreeSpace, gen);
+    out.cancel(tab.id, Slot::Git, gen);
     out.cancel(tab.id, Slot::KnownFolders, gen);
     tab.nav.phase = OpenPhase::Idle;
     tab.watch.active = false;

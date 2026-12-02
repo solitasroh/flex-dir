@@ -260,6 +260,7 @@ fn show_below(tab: &mut Tab, start: &Location, rows: Vec<Arc<Entry>>, env: &Env,
         tab.nav.gen.0,
         Job::FreeSpace(start.clone()),
     );
+    nav::ask_git(tab, start.clone(), out);
 }
 
 /// The tab leaves its results for a folder: a running search stops, and the screen is kept

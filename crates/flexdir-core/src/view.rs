@@ -7,6 +7,7 @@ use crate::command::{
     self, BarItem, Command, Icon, MenuId, FAVORITE_MENU, MORE_MENU, SPLIT_MENU, TAB_MENU,
     TITLE_BAR, TOOLBAR, TRAY_MENU, TREE_NODE_MENU,
 };
+use crate::git::{GitChipView, RowMark};
 use crate::item::Entry;
 use crate::layout::{self, Cell, TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use crate::msg::Target;
@@ -194,6 +195,8 @@ pub struct CellView {
     pub renaming: bool,
     /// Key into the bridge's image cache (pointer identity of `Pixels`).
     pub image: Option<usize>,
+    /// The row's git status (spec 08 §5.1); none in search results.
+    pub git: Option<RowMark>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,6 +206,8 @@ pub struct StatusBarView {
     pub error: bool,
     /// The tab's view mode, read only.
     pub view_mode: &'static str,
+    /// The repository chip; `None` outside a repository (spec 08 §3).
+    pub git: Option<GitChipView>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -338,6 +343,7 @@ fn status_bar(tab: &Tab) -> StatusBarView {
         right: tab.nav.free_space.clone(),
         error: tab.chrome.status == Status::Error,
         view_mode: viewmode::spec(tab.content.view.mode).label,
+        git: tab.nav.git_chip.clone(),
     }
 }
 
@@ -939,6 +945,7 @@ fn cell(app: &App, tab: &Tab, grid: &Grid, slot: usize) -> CellView {
                 focused: false,
                 renaming: false,
                 image: None,
+                git: None,
             }
         }
     }
@@ -969,5 +976,11 @@ fn entry_cell(app: &App, tab: &Tab, entry: &Entry, rect: Rect) -> CellView {
         focused: inter.focus.as_ref() == Some(&entry.name),
         renaming: inter.renaming.as_ref() == Some(&entry.name),
         image: row_image(app, tab, entry).map(image_key),
+        git: tab
+            .nav
+            .git_marks
+            .as_ref()
+            .filter(|marks| tab.content.folder() == Some(&marks.folder))
+            .and_then(|marks| marks.of(&entry.name)),
     }
 }

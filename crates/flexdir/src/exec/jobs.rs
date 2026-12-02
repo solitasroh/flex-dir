@@ -1,6 +1,7 @@
 //! What each job does once the executor has put it on a thread: the calls into the OS
 //! layer and the shape of the reply. Nothing here knows about threads, keys or the mailbox.
 use std::sync::Arc;
+use std::time::Duration;
 
 use flexdir_core::effect::{self, Drive, Reply, StoreRead};
 use flexdir_core::item::{format, Entry, RowTexts, TimeZone};
@@ -15,7 +16,7 @@ use flexdir_core::text::WStr;
 use flexdir_win::locale::LocalZone;
 use flexdir_win::source::walk;
 use flexdir_win::sta::StaPool;
-use flexdir_win::{files, shell_info, source, stat, storage, watch, Cancel, Halt};
+use flexdir_win::{files, git, shell_info, source, stat, storage, watch, Cancel, Halt};
 use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::{
     GetFileAttributesW, FILE_ATTRIBUTE_DIRECTORY, INVALID_FILE_ATTRIBUTES,
@@ -208,6 +209,40 @@ pub(super) fn reread(
         Ok(found) => Some(Reply::Stat(found)),
         Err(halt) => ended(halt),
     }
+}
+
+/// How long the changed-file count may take before it is given up (spec 08 §6.3).
+const GIT_LIMIT: Duration = Duration::from_secs(3);
+
+/// The head goes out as soon as it is read; a repository that cannot be read shows as none
+/// (spec 08 §2).
+pub(super) fn git_status(
+    at: &Location,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Reply),
+) -> Option<Reply> {
+    match git::read(at, GIT_LIMIT, cancel, &mut |head| {
+        emit(Reply::GitHead(Some(head)))
+    }) {
+        Ok(git::Outcome::NoRepository) | Err(Halt::Failed(_)) => Some(Reply::GitHead(None)),
+        Ok(git::Outcome::Changes(changes)) => Some(Reply::GitChanges(changes)),
+        Err(Halt::Cancelled) => None,
+    }
+}
+
+/// Spec 08 §6.1: the `.git` folder's changes, one `GitTouched` per group that touches the
+/// head, index or refs. A watch that cannot start or dies leaves the status as it is.
+pub(super) fn git_watch(
+    dir: &Location,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Reply),
+) -> Option<Reply> {
+    let _ = watch::watch_tree(dir, cancel, &mut |changes| {
+        if git::touches_head(&changes) {
+            emit(Reply::GitTouched);
+        }
+    });
+    None
 }
 
 /// A volume that does not answer has no free space to show, which is not a failure.

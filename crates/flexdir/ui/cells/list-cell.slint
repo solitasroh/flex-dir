@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { CellFace } from "details-row.slint";
+import { CellFace, MarkedName } from "details-row.slint";
 
 // One List cell, 200x22: icon and name. Columns fill downwards, then to the right.
 export component ListCell inherits CellFace {
@@ -12,12 +12,11 @@ export component ListCell inherits CellFace {
         source: root.cell.icon;
     }
 
-    if !root.cell.renaming: Text {
+    if !root.cell.renaming: MarkedName {
         x: 28px;
         width: max(0px, root.width - 34px);
         text: root.cell.name;
-        color: Theme.text;
-        vertical-alignment: center;
-        overflow: elide;
+        mark: root.cell.git-mark;
+        tone: root.cell.git-tone;
     }
 }

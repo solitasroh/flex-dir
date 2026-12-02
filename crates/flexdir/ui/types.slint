@@ -48,6 +48,10 @@ export struct Cell {
     renaming: bool,
     has-icon: bool,
     icon: image,
+    // Spec 08 §5.1: the letter right of the name, and its tone: 0 none, 1 changed,
+    // 2 new or staged, 3 conflict, 4 ignored (dimmed, no letter).
+    git-mark: string,
+    git-tone: int,
     // Group header only.
     count: int,
     collapsed: bool,
@@ -152,6 +156,12 @@ export struct PaneData {
     status-error: bool,
     status-free: string,
     status-view: string,
+    // The repository chip's parts (spec 08 §3); not shown outside a repository.
+    git-shown: bool,
+    git-branch: string,
+    git-arrows: string,
+    git-changes: string,
+    git-tooltip: string,
 }
 
 // One row of the folder tree or of the favorites panel.

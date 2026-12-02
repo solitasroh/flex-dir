@@ -37,6 +37,7 @@ pub(crate) fn stop(tab: &mut Tab, out: &mut Out) {
 /// Returns the watch let go of, whose `Reply::Released` the tab coming on screen waits for.
 /// `None` when there was none to let go (never opened, already paused).
 pub fn pause(tab: &mut Tab, out: &mut Out) -> Option<CancelKey> {
+    nav::stop_git(tab, out);
     if !tab.watch.active {
         return None;
     }
@@ -171,6 +172,8 @@ pub(crate) fn apply_reconciled(
         };
     }
     nav::refresh_status(tab, env.culture);
+    // Spec 08 §6.1: what changed in the folder may change its repository's status.
+    nav::reread_git(tab, out);
     flush_held(tab, show_hidden, env, out);
 }
 

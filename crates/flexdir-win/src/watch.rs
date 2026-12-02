@@ -97,6 +97,25 @@ pub fn watch(
     cancel: &Cancel,
     emit: &mut dyn FnMut(Vec<FolderChange>),
 ) -> Result<(), Failure> {
+    watch_in(folder, false, cancel, emit)
+}
+
+/// `watch` with the subfolders too: a change's name is its path below `folder`, parts joined
+/// by backslashes. A folder that cannot notify is read again every `POLL`, its own entries only.
+pub fn watch_tree(
+    folder: &Location,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Vec<FolderChange>),
+) -> Result<(), Failure> {
+    watch_in(folder, true, cancel, emit)
+}
+
+fn watch_in(
+    folder: &Location,
+    subtree: bool,
+    cancel: &Cancel,
+    emit: &mut dyn FnMut(Vec<FolderChange>),
+) -> Result<(), Failure> {
     if cancel.is_cancelled() {
         return Ok(());
     }
@@ -106,7 +125,7 @@ pub fn watch(
         unsafe { CreateEventW(None, true, false, None) }
             .map_err(|e| located(folder, code_of(&e)))?,
     );
-    let ended = match follow(&dir, &event, cancel, emit) {
+    let ended = match follow(&dir, &event, subtree, cancel, emit) {
         Err(code) if polls(code) => None,
         read => Some(read.map_err(|code| located(folder, code))?),
     };
@@ -218,6 +237,7 @@ enum Ended {
 fn follow(
     dir: &Handle,
     event: &Handle,
+    subtree: bool,
     cancel: &Cancel,
     emit: &mut dyn FnMut(Vec<FolderChange>),
 ) -> Result<Ended, u32> {
@@ -236,7 +256,7 @@ fn follow(
                 dir.0,
                 buf.as_mut_ptr().cast(),
                 BUFFER as u32,
-                false,
+                subtree,
                 FILTER,
                 None,
                 Some(&mut ov),

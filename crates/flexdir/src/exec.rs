@@ -42,9 +42,9 @@ use crate::panics::guarded;
 mod jobs;
 
 use jobs::{
-    child_folders, drives, enumerate, follow, free_space, is_folder, known_places, load_global,
-    load_store, load_view, picture, record_usage, reread, save_global, save_store, save_view,
-    search, Usage, FAVORITES_FILE, SETTINGS_FILE,
+    child_folders, drives, enumerate, follow, free_space, git_status, git_watch, is_folder,
+    known_places, load_global, load_store, load_view, picture, record_usage, reread, save_global,
+    save_store, save_view, search, Usage, FAVORITES_FILE, SETTINGS_FILE,
 };
 
 /// .NET ticks (100 ns since 0001-01-01) at the Unix epoch.
@@ -312,6 +312,12 @@ impl Exec {
             Job::Compute(job) => self.launch(key, Cancelled::Nothing, move |_, _| Some(job.run())),
             Job::FreeSpace(at) => self.launch(key, Cancelled::Nothing, {
                 move |cancel, _| free_space(&at, cancel)
+            }),
+            Job::GitWatch(dir) => self.launch(key, Cancelled::Nothing, move |cancel, emit| {
+                git_watch(&dir, cancel, emit)
+            }),
+            Job::Git(at) => self.launch(key, Cancelled::Nothing, {
+                move |cancel, emit| git_status(&at, cancel, emit)
             }),
             Job::TypeIcon { ext, dir, px } => self.on_sta(key, Sta::Pictures, move |cancel| {
                 picture(shell_info::type_icon(ext.units(), dir, px, cancel)).map(Reply::Image)

@@ -124,7 +124,9 @@ fn stale(tab: &Tab, key: CancelKey) -> bool {
         | Slot::Watch
         | Slot::Stat
         | Slot::Compute
-        | Slot::FreeSpace => tab.nav.gen.0,
+        | Slot::FreeSpace
+        | Slot::Git
+        | Slot::GitWatch => tab.nav.gen.0,
         Slot::Visuals => tab.visuals.gen,
         Slot::Tools => tab.chrome.tools.detect_gen,
         Slot::Search => match &tab.results {
@@ -182,6 +184,11 @@ fn tab_reply(
         (Slot::FreeSpace, Reply::FreeSpace(space)) => {
             nav::on_free_space(&mut tab.nav, space, env.culture)
         }
+        (Slot::Git, Reply::GitHead(head)) => nav::on_git_head(tab, head, env.culture, out),
+        (Slot::Git, Reply::GitChanges(changes)) => {
+            nav::on_git_changes(tab, changes, env.culture, out)
+        }
+        (Slot::GitWatch, Reply::GitTouched) => nav::reread_git(tab, out),
         (Slot::KnownFolders, body) => nav::on_known_folders(tab, key, body, out),
         (Slot::Search, Reply::Found { rows, counts }) => search::on_found(tab, rows, counts, env),
         (Slot::Search, Reply::End(result)) => search::on_end(tab, result, env),

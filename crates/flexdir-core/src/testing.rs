@@ -454,7 +454,8 @@ impl Harness {
         pane.expect("one pane is active").area
     }
 
-    fn cells(&self) -> Vec<CellView> {
+    /// The active pane's drawn cells.
+    pub fn cells(&self) -> Vec<CellView> {
         self.area().cells
     }
 

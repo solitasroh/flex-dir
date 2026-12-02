@@ -14,16 +14,34 @@ export component LargeCell inherits CellFace {
         image-fit: contain;
     }
 
+    // The git mark stands right of the name's first line; the name keeps clear of it.
+    property <length> mark-room: root.cell.git-mark == "" ? 0px : 14px;
+
     if !root.cell.renaming: Text {
         x: 6px;
         y: 106px;
-        width: 104px;
+        width: 104px - root.mark-room;
         height: 28px;
         text: root.cell.name;
-        color: Theme.text;
+        color: root.cell.git-tone == 4 ? Theme.text3 : root.cell.git-tone == 3 ? Theme.err : root.cell.git-tone == 0 || root.cell.git-mark == "\u{25CF}" ? Theme.text : root.cell.git-tone == 1 ? Theme.git-modified : Theme.git-added;
         horizontal-alignment: center;
         vertical-alignment: top;
         wrap: char-wrap;
         overflow: elide;
+    }
+
+    if root.cell.git-mark != "" && !root.cell.renaming: Text {
+        x: 6px + 104px - root.mark-room;
+        y: 106px;
+        width: root.mark-room;
+        height: 14px;
+        text: root.cell.git-mark;
+        font-weight: Theme.semibold;
+        horizontal-alignment: right;
+        vertical-alignment: top;
+        color: root.cell.git-tone == 3 ? Theme.err : root.cell.git-tone == 1 ? Theme.git-modified : Theme.git-added;
+        accessible-role: AccessibleRole.text;
+        accessible-id: "git-mark";
+        accessible-label: root.cell.git-mark;
     }
 }

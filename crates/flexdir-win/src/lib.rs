@@ -14,6 +14,7 @@ pub mod ctxmenu;
 pub mod dragdrop;
 pub mod fileops;
 pub mod files;
+pub mod git;
 pub mod instance;
 pub mod locale;
 pub mod logs;

@@ -12,6 +12,7 @@ pub mod backoff;
 pub mod command;
 pub mod effect;
 pub mod error;
+pub mod git;
 pub mod history;
 pub mod item;
 pub mod layout;

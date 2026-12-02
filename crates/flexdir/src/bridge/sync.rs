@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use flexdir_core::command::{self, BarItem, Command, MenuId, TOOLBAR};
+use flexdir_core::git::RowMark;
 use flexdir_core::layout::{TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
 use flexdir_core::msg::{Input, Msg};
 use flexdir_core::policy;
@@ -429,6 +430,7 @@ impl Bridge {
         let drag = drag.as_ref().filter(|d| d.dragging);
         let over = drag.and_then(|d| d.over).filter(|o| o.place == place);
         let line = over.and_then(|o| o.gap);
+        let git = pane.status.git.as_ref();
         ui::PaneData {
             shown: true,
             active: pane.active,
@@ -471,6 +473,11 @@ impl Bridge {
             status_error: pane.status.error,
             status_free: pane.status.right.as_str().into(),
             status_view: pane.status.view_mode.into(),
+            git_shown: pane.status.git.is_some(),
+            git_branch: git.map(|g| g.branch.as_str()).unwrap_or_default().into(),
+            git_arrows: git.map(|g| g.arrows.as_str()).unwrap_or_default().into(),
+            git_changes: git.map(|g| g.changes.as_str()).unwrap_or_default().into(),
+            git_tooltip: git.map(|g| g.tooltip.as_str()).unwrap_or_default().into(),
         }
     }
 }
@@ -565,5 +572,17 @@ fn slint_cell(cell: &CellView, images: &Images) -> ui::Cell {
         icon: icon.unwrap_or_default(),
         count,
         collapsed,
+        git_mark: cell.git.map_or("", RowMark::letter).into(),
+        git_tone: cell.git.map_or(0, git_tone),
+    }
+}
+
+/// The tone `Cell.git-tone` paints a row's name and mark with (types.slint).
+fn git_tone(mark: RowMark) -> i32 {
+    match mark {
+        RowMark::Inside | RowMark::Modified => 1,
+        RowMark::Untracked | RowMark::Staged | RowMark::Added | RowMark::Renamed => 2,
+        RowMark::Conflicted => 3,
+        RowMark::Ignored => 4,
     }
 }

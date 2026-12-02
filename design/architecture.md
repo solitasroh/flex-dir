@@ -188,7 +188,7 @@ pub const MORE_MENU: &[(u8, BarItem)] = &[
 flexdir-core   (std + serde_json 정도의 순수 크레이트만)
      ^    ^
      |    |
-flexdir-win    (core + windows 0.62 + velopack 1.3)  — 실행기. 상태 없음.
+flexdir-win    (core + windows 0.62 + velopack 1.3 + gix 0.91)  — 실행기. 상태 없음.
      ^
      |
 flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir.Host.exe`. 런타임·bridge·.slint
@@ -240,6 +240,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `fileops` | `IFileOperation`, 진행 싱크, 휴지통 강제 플래그 |
 | `activate` | `ShellExecuteExW` |
 | `storage` | 드라이브, 여유 공간, 알려진 폴더, 네트워크 위치 |
+| `git` | 폴더의 저장소를 gix 로 읽기(git 프로그램을 실행하지 않음): 브랜치·upstream ↑↓, 변경 파일 수, 그 폴더 줄들의 상태 표시, 3초 제한. `.git` 감시 알림 중 상태에 닿는 것 고르기(`touches_head`) |
 | `tools` | 외부 도구 탐지·실행 |
 | `theme`, `locale` | OS 다크 여부, 문화권 형식·시간대 |
 | `files` | 상태 폴더 경로, 원자적 교체, `.bak` 옮기기, 덧붙이기 |
@@ -349,6 +350,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | 05 기능 요소 3 페인 | `view::pane`·`view::item_area`, `ui/pane.slint`·`ui/item-area.slint`·`ui/cells/*` |
 | 05 기능 요소 4~5 알림 띠 | `view`, `ui/notices.slint` |
 | 05 기능 요소 6 상태표시줄 | `view::status_bar`, `ui/statusbar.slint` (좁을 때 숨기는 판단도 여기: 글자 폭은 화면만 잰다) |
+| 08 git 정보 | `core::git` (타입·칩 문구·줄 표시), `update::nav` 의 `ask_git`·`reread_git`·`on_git_head`·`on_git_changes`, `win::git::read`, `win::watch::watch_tree`, `ui/statusbar.slint` 의 `GitChip`, `ui/cells/details-row.slint` 의 `MarkedName` |
 | 05 기능 요소 7 설정 화면 | `view::settings` (`PANEL` 표에서), `ui/settings.slint` (행 종류 6개를 그리는 일반 틀) |
 | 05 기능 요소 8 팝업·메뉴 | `view::menus` + `bridge::menus` (Win32 네이티브) |
 | 05 문자열 전체 | 문구는 그 문구를 쓰는 표 옆에 둔다(`command`, `settings`, `error`, `view`) |

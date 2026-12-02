@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Glyphs, Icon } from "icons.slint";
+import { Glyphs, Hint, Icon } from "icons.slint";
 
 component Segment inherits Rectangle {
     in property <string> text;
@@ -22,23 +22,90 @@ component Segment inherits Rectangle {
     }
 }
 
-// A pane's bottom row: its active tab's line on the left, then free space and view mode on
-// the right. When the row is narrow the view mode goes first, then free space; the line
-// keeps at least 120 and elides the rest.
+// The repository chip (spec 08 §3): the branch icon, then as much of its text as the bar
+// gives it room for; the whole of it in the tooltip.
+component GitChip inherits Rectangle {
+    in property <string> text;
+    in property <length> text-width;
+    in property <string> tooltip;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 4px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: Glyphs.branch;
+                size: 12px;
+            }
+        }
+
+        if root.text != "": Text {
+            width: root.text-width;
+            text: root.text;
+            color: Theme.text2;
+            font-size: Theme.small-font-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        background: Theme.line;
+    }
+
+    touch := TouchArea { }
+
+    Hint {
+        text: root.tooltip;
+        hover: touch.has-hover;
+        at-x: root.absolute-position.x;
+        at-y: root.absolute-position.y - 4px;
+    }
+}
+
+// A pane's bottom row: its active tab's line on the left, then the repository chip, free
+// space and view mode on the right. When the row is narrow the view mode goes first, then
+// free space, then the chip shrinks (spec 08 §4); the line keeps at least 120 and elides the
+// rest.
 export component StatusBar inherits Rectangle {
     in property <string> left;
     in property <bool> error;
     in property <string> free;
     in property <string> view;
+    in property <bool> git-shown;
+    in property <string> git-branch;
+    in property <string> git-arrows;
+    in property <string> git-changes;
+    in property <string> git-tooltip;
+
+    property <string> git-tail: root.git-changes == "" ? "" : " " + root.git-changes;
+    property <string> git-full: root.git-branch + root.git-arrows + root.git-tail;
+    property <string> git-mid: root.git-branch + root.git-tail;
+    // The chip around its text: 10 on each side, the 1 wide line, the 12 icon and 4 after it.
+    property <length> chip-room: 37px;
+    // The least of the branch that is worth showing before only the icon is left.
+    property <length> branch-least: 24px;
+    property <length> branch-most: 120px;
 
     // A segment is its text, 10 on each side and the 1 wide line before it.
     property <length> free-width: root.free == "" ? 0px : free-ruler.preferred-width + 21px;
     property <length> view-width: view-ruler.preferred-width + 21px;
+    property <length> full-width: root.git-shown ? full-ruler.preferred-width + root.chip-room : 0px;
     // The line's least room, its padding and the warning icon's place included.
     property <length> left-room: 120px + 20px + (root.error ? 18px : 0px);
     property <length> spare: root.width - root.left-room;
-    property <bool> show-view: root.spare >= root.free-width + root.view-width;
-    property <bool> show-free: root.free != "" && root.spare >= root.free-width;
+    property <bool> show-view: root.spare >= root.full-width + root.free-width + root.view-width;
+    property <bool> show-free: root.free != "" && root.spare >= root.full-width + root.free-width;
+    // What the chip may take once the segments that stay are paid for.
+    property <length> for-chip: root.spare - (root.show-free ? root.free-width : 0px) - (root.show-view ? root.view-width : 0px);
+    property <length> for-branch: min(min(branch-ruler.preferred-width, root.branch-most), root.for-chip - root.chip-room);
+    property <string> chip-text: root.for-chip >= root.full-width ? root.git-full : root.for-chip >= mid-ruler.preferred-width + root.chip-room ? root.git-mid : root.for-branch >= root.branch-least ? root.git-branch : "";
+    property <length> chip-text-width: root.chip-text == root.git-branch ? root.for-branch : root.chip-text == root.git-mid ? mid-ruler.preferred-width : full-ruler.preferred-width;
 
     height: Theme.status-height;
     min-width: 0px;
@@ -53,6 +120,24 @@ export component StatusBar inherits Rectangle {
     view-ruler := Text {
         visible: false;
         text: root.view;
+        font-size: Theme.small-font-size;
+    }
+
+    full-ruler := Text {
+        visible: false;
+        text: root.git-full;
+        font-size: Theme.small-font-size;
+    }
+
+    mid-ruler := Text {
+        visible: false;
+        text: root.git-mid;
+        font-size: Theme.small-font-size;
+    }
+
+    branch-ruler := Text {
+        visible: false;
+        text: root.git-branch;
         font-size: Theme.small-font-size;
     }
 
@@ -88,6 +173,16 @@ export component StatusBar inherits Rectangle {
                     overflow: elide;
                 }
             }
+        }
+
+        if root.git-shown: GitChip {
+            accessible-id: "status-git";
+            accessible-role: text;
+            accessible-label: root.chip-text;
+            accessible-description: root.git-tooltip;
+            text: root.chip-text;
+            text-width: root.chip-text-width;
+            tooltip: root.git-tooltip;
         }
 
         if root.show-free: Segment {

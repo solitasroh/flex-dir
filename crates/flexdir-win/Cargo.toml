@@ -13,6 +13,8 @@ flexdir-core = { path = "../flexdir-core" }
 velopack = "=1.3.39-g8d2844f"
 # `#[implement]` (drop target, progress sink) expands to `windows_core` paths.
 windows-core = "0.62"
+# Reads repositories in-process (spec 08); only what status and the upstream count need.
+gix = { version = "0.91", default-features = false, features = ["status", "revision", "sha1"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Globalization",

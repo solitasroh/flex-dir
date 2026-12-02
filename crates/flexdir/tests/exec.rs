@@ -768,3 +768,63 @@ fn a_file_operation_that_cannot_run_answers_its_failure() {
     ));
     rig.close();
 }
+
+/// Spec 08: a real repository's folder, read by the executor, ends with its chip (the branch
+/// and the count of changed files) and its rows' marks, and follows a commit made outside.
+#[test]
+fn a_folder_in_a_repository_shows_its_branch_and_changed_files() {
+    let dir = TempDir::new("git");
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir.0)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::create_dir_all(dir.0.join("src")).expect("mkdir");
+    std::fs::write(dir.0.join("src").join("a.txt"), b"one").expect("write");
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "one"]);
+    std::fs::write(dir.0.join("src").join("a.txt"), b"two").expect("write");
+    std::fs::write(dir.0.join("new.txt"), b"new").expect("write");
+
+    let mut rig = Rig::new(None);
+    rig.open(&dir.0.join("src").display().to_string());
+    rig.pump_until("the chip counts the changes", |r| {
+        let git = r.view().panes.remove(0).status.git;
+        git.is_some_and(|g| g.changes == "\u{00B7} 변경 2")
+    });
+    let chip = rig.view().panes.remove(0).status.git.expect("a chip");
+    assert_eq!(chip.branch, "main");
+    assert_eq!(chip.arrows, "");
+    let mark = |r: &mut Rig| {
+        let cells = r.view().panes.remove(0).area.cells;
+        cells
+            .into_iter()
+            .find(|c| c.name == "a.txt")
+            .and_then(|c| c.git)
+    };
+    assert_eq!(mark(&mut rig), Some(flexdir_core::git::RowMark::Modified));
+
+    // Spec 08 §6.1: a commit made outside is seen through `.git`, with nothing pressed.
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "two"]);
+    rig.pump_until("the commit clears the count", |r| {
+        let git = r.view().panes.remove(0).status.git;
+        git.is_some_and(|g| g.changes.is_empty())
+    });
+    assert_eq!(mark(&mut rig), None);
+    rig.close();
+}

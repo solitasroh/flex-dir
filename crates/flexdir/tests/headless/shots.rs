@@ -251,3 +251,124 @@ fn an_icon_that_comes_larger_than_its_place_is_drawn_into_the_place() {
         "the row shows the whole icon in its 16-pixel place"
     );
 }
+
+/// Spec 08 §3: the repository chip stands between the line and free space; its icon is
+/// drawn in the chip's left part.
+#[test]
+fn the_repository_chip_stands_between_the_line_and_free_space() {
+    let s = two_panes();
+    s.submit_address("D:\\측정\\캡처");
+    s.serve_opens(listing);
+    let (free, _) = s.take_job(|j| matches!(j, Job::FreeSpace(_)));
+    s.reply(free, Reply::FreeSpace(Some((213 << 30, 500 << 30))));
+    let (git, _) = s.take_job(|j| matches!(j, Job::Git(_)));
+    s.reply(
+        git,
+        Reply::GitHead(Some(flexdir_core::git::GitHead {
+            root: flexdir_core::testing::loc("D:\\측정"),
+            git_dir: flexdir_core::testing::loc("D:\\측정\\.git"),
+            branch: "main".into(),
+            detached: false,
+            upstream: Some(flexdir_core::git::Upstream {
+                name: "origin/main".into(),
+                ahead: 2,
+                behind: 1,
+            }),
+        })),
+    );
+    s.reply(git, Reply::GitChanges(None));
+    let shot = shoot(&s, "git-chip");
+    let place = s.place();
+    let line = s.one_in(place, "status-left");
+    let chip = s.one_in(place, "status-git");
+    let free = s.one_in(place, "status-free");
+    let (c, cs) = (chip.absolute_position(), chip.size());
+    assert!(line.absolute_position().x < c.x);
+    assert!(c.x + cs.width <= free.absolute_position().x + 0.5);
+    assert_eq!(
+        chip.accessible_label().as_deref(),
+        Some("main \u{2191}2 \u{2193}1 \u{00B7} 변경 ?")
+    );
+    // The icon's strokes are lighter than the bar behind them.
+    let icon = (c.x + 10.0, c.y + (cs.height - 12.0) / 2.0);
+    let lit = (0..12)
+        .flat_map(|dy| (0..12).map(move |dx| (dx, dy)))
+        .filter(|&(dx, dy)| {
+            let (r, g, b) = shot.at(icon.0 + dx as f32, icon.1 + dy as f32);
+            u16::from(r) + u16::from(g) + u16::from(b) > 3 * 0x60
+        })
+        .count();
+    assert!(lit > 8, "the branch icon is drawn: {lit} light pixels");
+}
+
+/// Spec 08 §5.1: a changed file's mark stands right after its name in the changed colour; an
+/// ignored file's name is dimmed.
+#[test]
+fn a_changed_row_is_marked_and_an_ignored_one_dimmed() {
+    let s = two_panes();
+    s.submit_address("D:\\측정\\로그\\2026-11");
+    s.serve_opens(listing);
+    let (git, _) = s.take_job(|j| matches!(j, Job::Git(_)));
+    s.reply(
+        git,
+        Reply::GitHead(Some(flexdir_core::git::GitHead {
+            root: flexdir_core::testing::loc("D:\\측정"),
+            git_dir: flexdir_core::testing::loc("D:\\측정\\.git"),
+            branch: "main".into(),
+            detached: false,
+            upstream: None,
+        })),
+    );
+    let name =
+        |n: &str| flexdir_core::text::WStr::from_units(&n.encode_utf16().collect::<Vec<_>>());
+    s.reply(
+        git,
+        Reply::GitChanges(Some(flexdir_core::git::GitStatus {
+            rows: vec![
+                (
+                    name("meter-01_2026-11-02.csv"),
+                    flexdir_core::git::RowMark::Modified,
+                ),
+                (
+                    name("meter-01_2026-11-03.csv"),
+                    flexdir_core::git::RowMark::Ignored,
+                ),
+            ],
+            ..flexdir_core::git::GitStatus::default()
+        })),
+    );
+    let shot = shoot(&s, "git-marks");
+    let place = s.place();
+    let marks = s.within(place, "git-mark");
+    assert_eq!(marks.len(), 1);
+    let (m, ms) = (marks[0].absolute_position(), marks[0].size());
+    let changed = (0xe2, 0xc0, 0x8d);
+    assert!(
+        shot.count((m.x, m.y), (ms.width, ms.height), changed) > 4,
+        "the M is drawn in the changed colour"
+    );
+    let row = s.row("meter-01_2026-11-02.csv");
+    assert!(
+        m.x > row.absolute_position().x + 30.0 + 100.0,
+        "right of the name"
+    );
+
+    // The ignored name's brightest pixel is darker than a plain name's.
+    let brightest = |n: &str| {
+        let row = s.row(n);
+        let (at, size) = (row.absolute_position(), row.size());
+        let mut most = 0u16;
+        for y in (at.y as i32 + 2)..(at.y + size.height) as i32 - 2 {
+            for x in (at.x as i32 + 30)..(at.x as i32 + 150) {
+                let (r, g, b) = shot.at(x as f32, y as f32);
+                most = most.max(u16::from(r) + u16::from(g) + u16::from(b));
+            }
+        }
+        most
+    };
+    let (plain, ignored) = (
+        brightest("meter-01_2026-11-04.csv"),
+        brightest("meter-01_2026-11-03.csv"),
+    );
+    assert!(ignored + 120 < plain, "ignored {ignored}, plain {plain}");
+}

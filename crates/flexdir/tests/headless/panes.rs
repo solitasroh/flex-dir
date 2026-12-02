@@ -2,6 +2,7 @@
 use flexdir::ui::FocusZone;
 use flexdir_core::command::{Command, Vk};
 use flexdir_core::effect::{Job, Reply};
+use flexdir_core::git::{GitChanges, GitHead, GitStatus, RowMark, Upstream};
 use flexdir_core::msg::{Msg, Target};
 use flexdir_core::persist::{GlobalViewState, PaneRecord, TabRecord, DEFAULT_COLUMNS};
 use flexdir_core::testing::loc;
@@ -580,4 +581,161 @@ fn a_long_path_keeps_its_last_folder_in_sight_in_a_narrow_pane() {
         "the current folder's crumb is drawn: on screen {:?}",
         s.labels("crumb")
     );
+}
+
+/// Spec 08 §3-4: a folder in a repository shows the chip on its pane's bar, the whole of it
+/// in the tooltip, and a narrowing bar gives up view mode, free space, the arrows, the count,
+/// then the branch's tail, before only the icon is left.
+#[test]
+fn the_repository_chip_shows_and_shrinks_in_the_order_of_spec_08() {
+    let s = work();
+    s.submit_address("C:\\dev\\flex-dir");
+    s.serve_opens(listing);
+    let (free, _) = s.take_job(|j| matches!(j, Job::FreeSpace(_)));
+    s.reply(free, Reply::FreeSpace(Some((213 << 30, 500 << 30))));
+    let (git, _) = s.take_job(|j| matches!(j, Job::Git(_)));
+    s.reply(
+        git,
+        Reply::GitHead(Some(GitHead {
+            root: flexdir_core::testing::loc("C:\\dev\\flex-dir"),
+            git_dir: flexdir_core::testing::loc("C:\\dev\\flex-dir\\.git"),
+            branch: "feature/very-long-branch-name-for-the-status-bar".into(),
+            detached: false,
+            upstream: Some(Upstream {
+                name: "origin/feature".into(),
+                ahead: 2,
+                behind: 1,
+            }),
+        })),
+    );
+    s.reply(
+        git,
+        Reply::GitChanges(Some(GitStatus {
+            changes: GitChanges {
+                staged: 1,
+                changed: 2,
+                untracked: 0,
+                conflicted: 0,
+                total: 3,
+            },
+            ..GitStatus::default()
+        })),
+    );
+    let branch = "feature/very-long-branch-name-for-the-status-bar";
+    let chip = || s.one_in(0, "status-git");
+    let text = || chip().accessible_label().unwrap_or_default().to_string();
+    assert_eq!(
+        text(),
+        format!("{branch} \u{2191}2 \u{2193}1 \u{00B7} 변경 3")
+    );
+    let tip = chip()
+        .accessible_description()
+        .unwrap_or_default()
+        .to_string();
+    assert!(tip.starts_with(&format!("브랜치 {branch}\n")), "{tip}");
+    assert!(tip.contains("stage 됨 1"), "{tip}");
+
+    // Each stage, by the first window width it shows at while narrowing.
+    let mut seen: Vec<&str> = Vec::new();
+    let mut note = |stage: &'static str| {
+        if seen.last() != Some(&stage) {
+            seen.push(stage);
+        }
+    };
+    for width in (420..=1600).rev().step_by(5) {
+        s.resize(width as f32, 600.0);
+        let shown = |id| !s.within(0, id).is_empty();
+        let t = text();
+        let stage = match (shown("status-view"), shown("status-free")) {
+            (true, true) => "all",
+            (false, true) => "no view",
+            (false, false) if t.contains('\u{2191}') => "no free",
+            (false, false) if t.contains("변경") => "no arrows",
+            (false, false) if t == branch => {
+                let w = chip().size().width;
+                assert!(
+                    w <= 120.0 + 37.0 + 0.5,
+                    "the branch is cut at 120: chip {w}"
+                );
+                "branch"
+            }
+            (false, false) => "icon",
+            (true, false) => "view without free",
+        };
+        note(stage);
+        let left = s.one_in(0, "status-left").size().width;
+        if s.ui.invoke_pane_width(0) >= 160.0 + 37.0 {
+            assert!(
+                left >= 119.5,
+                "the line keeps 120 at window {width}: {left}"
+            );
+        }
+    }
+    assert_eq!(
+        seen,
+        ["all", "no view", "no free", "no arrows", "branch", "icon"]
+    );
+}
+
+/// Spec 08 §5.1: every view mode draws a row's git mark; all but Large icons right of the
+/// name, in the name's line.
+#[test]
+fn every_view_mode_draws_the_git_marks_of_the_rows() {
+    let s = work();
+    let (git, _) = s.take_job(|j| matches!(j, Job::Git(_)));
+    s.reply(
+        git,
+        Reply::GitHead(Some(GitHead {
+            root: loc("C:\\work"),
+            git_dir: loc("C:\\work\\.git"),
+            branch: "main".into(),
+            detached: false,
+            upstream: None,
+        })),
+    );
+    let name =
+        |n: &str| flexdir_core::text::WStr::from_units(&n.encode_utf16().collect::<Vec<_>>());
+    s.reply(
+        git,
+        Reply::GitChanges(Some(GitStatus {
+            changes: GitChanges {
+                changed: 2,
+                total: 2,
+                ..GitChanges::default()
+            },
+            all: None,
+            rows: vec![
+                (name("sub"), RowMark::Inside),
+                (name("ALPHA.txt"), RowMark::Modified),
+            ],
+        })),
+    );
+    for mode in [
+        ViewMode::Details,
+        ViewMode::List,
+        ViewMode::Tiles,
+        ViewMode::LargeIcons,
+    ] {
+        s.rt.dispatch(Msg::Command {
+            cmd: Command::ViewAs(mode),
+            target: Target::Active,
+        });
+        tick();
+        s.finish_work();
+        let marks = s.within(0, "git-mark");
+        assert_eq!(marks.len(), 2, "{mode:?}");
+        for (row, want) in [("sub", "\u{25CF}"), ("alpha.txt", "M")] {
+            let r = s.row(row);
+            let (at, size) = (r.absolute_position(), r.size());
+            let inside = marks.iter().find(|m| {
+                let p = m.absolute_position();
+                p.x > at.x + 28.0
+                    && p.x < at.x + size.width
+                    && p.y >= at.y - 0.5
+                    && p.y < at.y + size.height
+            });
+            let label = inside.map(|m| m.accessible_label().unwrap_or_default().to_string());
+            assert_eq!(label.as_deref(), Some(want), "{mode:?}: the mark in {row}");
+        }
+    }
 }
