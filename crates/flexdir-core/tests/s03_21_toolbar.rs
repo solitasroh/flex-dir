@@ -239,7 +239,7 @@ fn s03_22_3_how_a_launch_ends() {
         );
         h.reply(key, answer);
         assert_eq!(h.status(), line.unwrap_or("항목 1개"));
-        assert!(!h.view().status.error);
+        assert!(!h.status_bar().error);
         assert!(h.enabled(Command::OpenInTerminal, Target::Active));
     }
 }
@@ -326,10 +326,10 @@ fn s03_24_column_widths() {
     h.command(Command::NewTab, Target::Active);
     h.finish_switch(vec![]);
     assert_eq!(h.view().panes[0].columns.map(|c| c[0]), Some(102.0));
-    assert_eq!(h.view().status.view_mode, "자세히");
+    assert_eq!(h.status_bar().view_mode, "자세히");
     h.command(Command::ViewAs(ViewMode::Tiles), Target::Active);
     assert_eq!(
-        h.view().status.view_mode,
+        h.status_bar().view_mode,
         "타일",
         "the status bar names the view mode"
     );

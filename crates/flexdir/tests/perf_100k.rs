@@ -225,9 +225,9 @@ fn open(bridge: &Bridge, ui: &Main, all: &[Arc<Entry>], group: Option<SortKey>) 
 
     // The work happened: every entry is listed and the screen shows rows of it.
     let projected = view::project(&o.app);
-    assert_eq!(projected.status.left, "항목 100,000개");
+    assert_eq!(projected.panes[0].status.left, "항목 100,000개");
     assert!(projected.panes[0].area.cells.len() > 10);
-    assert_eq!(ui.get_status_left(), "항목 100,000개");
+    assert_eq!(ui.get_pane0().status_left, "항목 100,000개");
     assert_eq!(
         ui.get_pane0().content_height,
         projected.panes[0].area.content_size.1

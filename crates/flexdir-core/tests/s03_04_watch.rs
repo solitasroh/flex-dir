@@ -101,7 +101,7 @@ fn s03_4_3_a_change_group_is_merged_in_place() {
         h.change(changes, found.iter().map(|n| file(n, 1024)).collect());
         assert_eq!(h.names(), list, "{what}");
         assert_eq!(h.selected(), selected, "{what}");
-        assert!(!h.view().status.error, "{what}");
+        assert!(!h.status_bar().error, "{what}");
     }
 }
 
@@ -419,7 +419,7 @@ fn s03_4_5_a_dead_watch_leaves_the_list_valid() {
         assert!(h.take_effects().is_empty());
         assert_eq!(h.names(), ["a"]);
         assert_eq!(h.status(), "항목 1개");
-        assert!(!h.view().status.error);
+        assert!(!h.status_bar().error);
     }
 }
 

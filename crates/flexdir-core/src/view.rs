@@ -48,7 +48,6 @@ pub struct AppView {
     /// Where the two splitters between panes sit on the 3×3 grid; `None` is hidden.
     pub columns_splitter: Option<Cell>,
     pub rows_splitter: Option<Cell>,
-    pub status: StatusBarView,
     pub update_bar: Option<String>,
     pub crash_bar: Option<String>,
     pub settings: Option<SettingsPanelView>,
@@ -102,6 +101,8 @@ pub struct PaneView {
     pub sort_indicator: Option<(u8, bool)>,
     pub area: ItemAreaView,
     pub empty_text: Option<&'static str>,
+    /// The pane's own status bar: its active tab's line, free space and view mode.
+    pub status: StatusBarView,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,9 +201,8 @@ pub struct StatusBarView {
     pub left: String,
     pub right: String,
     pub error: bool,
-    /// Segments on the right, for reading only: the active tab's view mode and the split.
+    /// The tab's view mode, read only.
     pub view_mode: &'static str,
-    pub split: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -321,7 +321,6 @@ pub fn project(app: &App) -> AppView {
         row_ratio: ws.row_ratio as f32,
         columns_splitter: split.columns_splitter,
         rows_splitter: split.rows_splitter,
-        status: status_bar(app),
         update_bar: match &app.update {
             UpdateNotice::Ready { version } => Some(update_bar_text(version)),
             UpdateNotice::None => None,
@@ -331,16 +330,14 @@ pub fn project(app: &App) -> AppView {
     }
 }
 
-/// The window's status bar shows the active pane's active tab: its line, its drive's free
-/// space, and whether the line is a failure reason.
-pub fn status_bar(app: &App) -> StatusBarView {
-    let tab = app.ws.active_pane().active_tab();
+/// A pane's status bar speaks for its active tab: its line, its drive's free space, and
+/// whether the line is a failure reason.
+fn status_bar(tab: &Tab) -> StatusBarView {
     StatusBarView {
         left: tab.chrome.message.clone().unwrap_or_default(),
         right: tab.nav.free_space.clone(),
         error: tab.chrome.status == Status::Error,
         view_mode: viewmode::spec(tab.content.view.mode).label,
-        split: command::spec(Command::SetSplit(app.ws.visible)).label,
     }
 }
 
@@ -841,6 +838,7 @@ fn pane(app: &App, pane: &Pane, active: bool, cell: Cell) -> PaneView {
         } else {
             EMPTY_FOLDER_TEXT
         }),
+        status: status_bar(tab),
     }
 }
 

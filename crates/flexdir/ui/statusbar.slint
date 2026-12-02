@@ -1,15 +1,13 @@
 import { Theme } from "theme.slint";
 import { Glyphs, Icon } from "icons.slint";
-import { SplitGlyph } from "titlebar.slint";
 
 component Segment inherits Rectangle {
     in property <string> text;
-    in property <bool> first;
 
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        label := Text {
+        Text {
             text: root.text;
             color: Theme.text2;
             font-size: Theme.small-font-size;
@@ -17,48 +15,53 @@ component Segment inherits Rectangle {
         }
     }
 
-    if !root.first: Rectangle {
+    Rectangle {
         x: 0px;
         width: 1px;
         background: Theme.line;
     }
 }
 
-// The window's bottom row, in segments: where the active pane is, the active tab's line,
-// free space, view mode, split count.
+// A pane's bottom row: its active tab's line on the left, then free space and view mode on
+// the right. When the row is narrow the view mode goes first, then free space; the line
+// keeps at least 120 and elides the rest.
 export component StatusBar inherits Rectangle {
-    in property <int> panes: 1;
-    // The active pane's place, 0 to 3.
-    in property <int> active-pane;
     in property <string> left;
     in property <bool> error;
     in property <string> free;
     in property <string> view;
-    in property <string> split;
+
+    // A segment is its text, 10 on each side and the 1 wide line before it.
+    property <length> free-width: root.free == "" ? 0px : free-ruler.preferred-width + 21px;
+    property <length> view-width: view-ruler.preferred-width + 21px;
+    // The line's least room, its padding and the warning icon's place included.
+    property <length> left-room: 120px + 20px + (root.error ? 18px : 0px);
+    property <length> spare: root.width - root.left-room;
+    property <bool> show-view: root.spare >= root.free-width + root.view-width;
+    property <bool> show-free: root.free != "" && root.spare >= root.free-width;
 
     height: Theme.status-height;
-    background: Theme.title;
+    min-width: 0px;
+    clip: true;
+
+    free-ruler := Text {
+        visible: false;
+        text: root.free;
+        font-size: Theme.small-font-size;
+    }
+
+    view-ruler := Text {
+        visible: false;
+        text: root.view;
+        font-size: Theme.small-font-size;
+    }
 
     HorizontalLayout {
         padding-top: 1px;
 
         Rectangle {
-            width: 36px;
-            SplitGlyph {
-                x: 12px;
-                panes: root.panes;
-                lit: root.active-pane;
-            }
-        }
-
-        Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
-            Rectangle {
-                x: 0px;
-                width: 1px;
-                background: Theme.line;
-            }
 
             HorizontalLayout {
                 padding-left: 10px;
@@ -87,25 +90,18 @@ export component StatusBar inherits Rectangle {
             }
         }
 
-        if root.free != "": Segment {
+        if root.show-free: Segment {
             accessible-id: "status-free";
             accessible-role: text;
             accessible-label: root.free;
             text: root.free;
         }
 
-        Segment {
+        if root.show-view: Segment {
             accessible-id: "status-view";
             accessible-role: text;
             accessible-label: root.view;
             text: root.view;
-        }
-
-        Segment {
-            accessible-id: "status-split";
-            accessible-role: text;
-            accessible-label: root.split;
-            text: root.split;
         }
     }
 

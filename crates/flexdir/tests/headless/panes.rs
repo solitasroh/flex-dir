@@ -1,6 +1,7 @@
 //! Tabs, splits and panes: what a key, a click or a drag on them does to the screen.
 use flexdir::ui::FocusZone;
 use flexdir_core::command::{Command, Vk};
+use flexdir_core::effect::{Job, Reply};
 use flexdir_core::msg::{Msg, Target};
 use flexdir_core::persist::{GlobalViewState, PaneRecord, TabRecord, DEFAULT_COLUMNS};
 use flexdir_core::testing::loc;
@@ -263,11 +264,11 @@ fn renaming_a_tab_from_its_menu_edits_the_title_in_place() {
 fn the_split_presets_show_two_three_and_four_panes_and_shrinking_folds_them() {
     let s = work();
     assert_eq!(s.shown_places(), [0]);
-    assert_eq!(s.label("status-split"), "1분할");
+    assert_eq!(s.all("status-left").len(), 1, "a status bar per pane");
 
     split(&s, 2);
     assert_eq!(s.shown_places(), [0, 1]);
-    assert_eq!(s.label("status-split"), "2분할");
+    assert_eq!(s.all("status-left").len(), 2);
     assert_eq!(
         s.tabs(1),
         ["work"],
@@ -297,13 +298,73 @@ fn the_split_presets_show_two_three_and_four_panes_and_shrinking_folds_them() {
 
     split(&s, 1);
     assert_eq!(s.shown_places(), [0]);
-    assert_eq!(s.label("status-split"), "1분할");
+    assert_eq!(s.all("status-left").len(), 1);
     assert!(s.all("splitter-columns").is_empty());
 
     // The folded panes kept their tabs: they come back without opening anew.
     s.all("split-preset")[1].mock_single_click(LEFT);
     tick();
     assert_eq!(s.tabs(1), ["work"]);
+}
+
+/// Spec 05 6: every pane has a status bar of its own, speaking for its active tab whether
+/// the pane is active or not. A narrow bar drops the view mode first, then free space, and
+/// the line keeps at least 120.
+#[test]
+fn each_pane_has_its_own_status_bar_and_a_narrow_one_drops_view_mode_then_free_space() {
+    let s = work();
+    split(&s, 2);
+    s.click_in(1, "tab");
+    s.submit_address("C:\\dev\\flex-dir");
+    s.serve_opens(listing);
+    let (asked, _) = s.take_job(|j| matches!(j, Job::FreeSpace(_)));
+    s.reply(asked, Reply::FreeSpace(Some((213 << 30, 500 << 30))));
+    s.click_in(0, "tab");
+    assert_eq!(s.place(), 0);
+
+    let line = |place| s.labels_in(place, "status-left");
+    assert_eq!(line(0), ["항목 3개"], "the inactive pane's bar is its own");
+    assert_eq!(line(1), ["항목 7개"]);
+    assert_eq!(s.labels_in(1, "status-free"), ["여유 공간 213.0 GB"]);
+    assert_eq!(s.labels_in(1, "status-view"), ["자세히"]);
+    assert!(
+        s.labels_in(0, "status-free").is_empty(),
+        "pane 0 has no answer yet"
+    );
+
+    let shown = |id| !s.within(1, id).is_empty();
+    let mut view_gone_at = None;
+    let mut free_gone_at = None;
+    for width in (500..=1600).rev().step_by(10) {
+        s.resize(width as f32, 600.0);
+        let pane = s.ui.invoke_pane_width(1);
+        let left = s.one_in(1, "status-left").size().width;
+        if !shown("status-view") && view_gone_at.is_none() {
+            view_gone_at = Some(pane);
+            assert!(
+                shown("status-free"),
+                "free space outlasts the view mode at {pane}"
+            );
+        }
+        if !shown("status-free") && free_gone_at.is_none() {
+            free_gone_at = Some(pane);
+            assert!(!shown("status-view"), "the view mode went first");
+        }
+        if pane >= 140.0 {
+            assert!(
+                left >= 120.0 - 0.5,
+                "the line keeps 120 at pane {pane}: {left}"
+            );
+        }
+    }
+    let (view, free) = (
+        view_gone_at.expect("the view mode folds"),
+        free_gone_at.expect("free space folds"),
+    );
+    assert!(
+        free < view,
+        "free space folds at a narrower pane ({free}) than the view mode ({view})"
+    );
 }
 
 #[test]

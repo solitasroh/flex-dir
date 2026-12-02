@@ -167,7 +167,7 @@ fn folding_the_side_panel_gives_its_width_to_the_panes() {
 }
 
 #[test]
-fn the_notice_bars_stand_above_the_status_bar() {
+fn the_notice_bars_stand_below_the_panes_and_their_status_bars() {
     let s = two_panes();
     s.click("activity-settings");
     let check = s
@@ -186,8 +186,13 @@ fn the_notice_bars_stand_above_the_status_bar() {
     let band = s.by_id("update-install");
     let (at, _) = (band.absolute_position(), band.size());
     assert_eq!(shot.at(300.0, at.y + 2.0), UPDATE_DARK);
-    let status = s.by_id("status-left").absolute_position();
-    assert!(at.y < status.y, "the update bar is above the status bar");
+    for status in s.all("status-left") {
+        let status = status.absolute_position();
+        assert!(
+            status.y < at.y,
+            "the update bar is below every pane's status bar"
+        );
+    }
 }
 
 #[test]

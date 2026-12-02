@@ -53,7 +53,11 @@ fn typing_an_address_and_enter_fills_the_list_progressively() {
     assert_eq!(s.status(), "항목 257개");
     assert_eq!(s.rows()[..3], ["sub", "b0000.txt", "b0001.txt"]);
     assert_eq!(s.label("status-view"), "자세히");
-    assert_eq!(s.label("status-split"), "1분할");
+    assert_eq!(
+        s.all("status-left").len(),
+        1,
+        "one status bar for the one pane"
+    );
     assert_eq!(s.label("tab"), "work");
     let crumbs: Vec<String> = s
         .all("crumb")

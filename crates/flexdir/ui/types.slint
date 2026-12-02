@@ -146,6 +146,12 @@ export struct PaneData {
     drop-target: bool,
     insertion-shown: bool,
     insertion-x: length,
+    // The pane's status bar: its active tab's line, whether that is a failure, free space
+    // and view mode.
+    status-left: string,
+    status-error: bool,
+    status-free: string,
+    status-view: string,
 }
 
 // One row of the folder tree or of the favorites panel.

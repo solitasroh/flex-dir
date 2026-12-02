@@ -158,7 +158,7 @@ impl Rig {
     }
 
     fn status(&self) -> String {
-        self.view().status.left
+        self.view().panes.remove(0).status.left
     }
 
     fn names(&self) -> Vec<String> {
@@ -335,12 +335,14 @@ fn a_folder_of_300_arrives_as_1_256_43_and_ends_sorted_with_free_space() {
     let mut rig = Rig::new(None);
     rig.open(&dir.text());
     rig.pump_until("the listing completes", |r| r.status() == "항목 300개");
-    rig.pump_until("free space answers", |r| !r.view().status.right.is_empty());
+    rig.pump_until("free space answers", |r| {
+        !r.view().panes[0].status.right.is_empty()
+    });
 
     let sizes: Vec<usize> = rig.batches.iter().map(|(_, n)| *n).collect();
     assert_eq!(sizes, [1, 256, 43]);
     assert_eq!(rig.names()[..3], ["f0000.txt", "f0001.txt", "f0002.txt"]);
-    assert!(rig.view().status.right.starts_with("여유 공간 "));
+    assert!(rig.view().panes[0].status.right.starts_with("여유 공간 "));
     let first = rig.view().panes.remove(0).area.cells.remove(0);
     assert_eq!(first.size, "1 KB");
     assert!(first.modified.starts_with("20"), "{:?}", first.modified);
@@ -411,7 +413,7 @@ fn a_folder_that_is_not_there_fails_the_open_instead_of_reading_forever() {
     rig.open(&format!("{}\\nope\\deeper", dir.text()));
     rig.pump_until("the open gives up", |r| {
         let v = r.view();
-        v.status.error && !v.status.left.contains("읽는 중")
+        v.panes[0].status.error && !v.panes[0].status.left.contains("읽는 중")
     });
     rig.close();
 }

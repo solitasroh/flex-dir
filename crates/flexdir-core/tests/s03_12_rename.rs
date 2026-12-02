@@ -128,7 +128,7 @@ fn s03_12_4_names_that_are_not_sent() {
         );
         let expected = message.map_or("3개 중 1개 선택 · 1 KB".to_string(), str::to_string);
         assert_eq!(h.status(), expected, "{text:?}");
-        assert!(!h.view().status.error, "{text:?}");
+        assert!(!h.status_bar().error, "{text:?}");
     }
 }
 
@@ -179,7 +179,7 @@ fn s03_12_4_a_good_name_is_sent_and_the_list_waits() {
         })),
     );
     assert_eq!(h.status(), "액세스가 거부되었습니다 — C:\\w\\a.txt");
-    assert!(!h.view().status.error);
+    assert!(!h.status_bar().error);
     assert_eq!(h.names(), ["폴더.v2", "a.txt", "보고서.txt"]);
 }
 

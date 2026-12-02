@@ -3,6 +3,7 @@ import { Glyphs, Hint, Icon, IconButton, ToolButton, ToolSeparator } from "icons
 import { Chrome, Columns, Crumb, FocusZone, PaneData, TabChip, ToolItem } from "types.slint";
 import { NameEditor } from "editor.slint";
 import { ItemArea } from "item-area.slint";
+import { StatusBar } from "statusbar.slint";
 import { Wire } from "wire.slint";
 
 // A run of toolbar items, drawn from the model.
@@ -836,6 +837,13 @@ export component Pane inherits Rectangle {
             marquee: root.data.marquee;
             rename: root.data.rename;
             rename-focus-requests: root.data.rename-focus-requests;
+        }
+
+        StatusBar {
+            left: root.data.status-left;
+            error: root.data.status-error;
+            free: root.data.status-free;
+            view: root.data.status-view;
         }
     }
 }

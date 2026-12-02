@@ -234,14 +234,6 @@ impl Bridge {
         if old.map(|o| (&o.title_bar, &o.activity)) != Some((&view.title_bar, &view.activity)) {
             ui.set_chrome(chrome(view));
         }
-        if old.map(|o| &o.status) != Some(&view.status) {
-            let status = &view.status;
-            ui.set_status_left(status.left.as_str().into());
-            ui.set_status_free(status.right.as_str().into());
-            ui.set_status_error(status.error);
-            ui.set_status_view(status.view_mode.into());
-            ui.set_status_split(status.split.into());
-        }
         if old.map(|o| &o.update_bar) != Some(&view.update_bar) {
             ui.set_update(update_notice(view.update_bar.as_deref()));
         }
@@ -475,6 +467,10 @@ impl Bridge {
             drop_target: over.is_some_and(|o| o.gap.is_none()),
             insertion_shown: line.is_some(),
             insertion_x: line.map_or(0.0, |(_, x)| x),
+            status_left: pane.status.left.as_str().into(),
+            status_error: pane.status.error,
+            status_free: pane.status.right.as_str().into(),
+            status_view: pane.status.view_mode.into(),
         }
     }
 }

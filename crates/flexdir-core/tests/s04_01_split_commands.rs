@@ -82,11 +82,6 @@ fn s04_1_2_split_count_is_clamped() {
         split(&mut h, asked);
         assert_eq!(h.view().split, shown, "asked {asked}");
         assert_eq!(h.view().panes.len(), usize::from(shown), "asked {asked}");
-        assert_eq!(
-            h.view().status.split,
-            format!("{shown}분할"),
-            "asked {asked}"
-        );
     }
     let mut h = opened(2);
     split(&mut h, 2);

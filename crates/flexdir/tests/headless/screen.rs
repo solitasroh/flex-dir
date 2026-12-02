@@ -177,7 +177,8 @@ impl Screen {
     }
 
     pub fn status(&self) -> String {
-        self.label("status-left")
+        let line = self.one_in(self.place(), "status-left").accessible_label();
+        line.unwrap_or_default().to_string()
     }
 
     /// The place of the active pane, 0 to 3.

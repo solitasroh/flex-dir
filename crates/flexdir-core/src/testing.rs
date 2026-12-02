@@ -17,7 +17,7 @@ use crate::settings::Settings;
 use crate::state::{App, OpenPhase, PaneId, Pixels, TabId};
 use crate::text::{Name, WStr};
 use crate::update::{self, Env};
-use crate::view::{self, AppView, CellKind, CellView, ItemAreaView, MenuRowView};
+use crate::view::{self, AppView, CellKind, CellView, ItemAreaView, MenuRowView, StatusBarView};
 use crate::viewmode::{Move, Point, Rect, ViewMode, Viewport};
 
 struct Utc;
@@ -495,9 +495,19 @@ impl Harness {
             .collect()
     }
 
-    /// Left text of the status bar.
+    /// Left text of the active pane's status bar.
     pub fn status(&self) -> String {
-        self.view().status.left
+        self.status_bar().left
+    }
+
+    /// The active pane's status bar.
+    pub fn status_bar(&self) -> StatusBarView {
+        let panes = self.view().panes;
+        let active = panes
+            .into_iter()
+            .find(|p| p.active)
+            .expect("a pane is active");
+        active.status
     }
 
     // Playing the executor for a whole open.

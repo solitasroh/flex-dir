@@ -30,7 +30,7 @@ fn s03_18_1_left_text() {
             h.select(selection);
         }
         assert_eq!(h.status(), text);
-        assert!(!h.view().status.error, "{text}");
+        assert!(!h.status_bar().error, "{text}");
     }
 }
 
@@ -73,7 +73,7 @@ fn s03_18_1_progress_and_reason_outrank_the_summary() {
         })),
     );
     assert_eq!(h.status(), "액세스가 거부되었습니다 — C:\\locked");
-    assert!(h.view().status.error);
+    assert!(h.status_bar().error);
 }
 
 /// §18.2: free space is asked after every successful open and shown when it answers;
@@ -82,24 +82,24 @@ fn s03_18_1_progress_and_reason_outrank_the_summary() {
 fn s03_18_2_free_space() {
     let mut h = Harness::new();
     let tab = h.active_tab();
-    assert_eq!(h.view().status.right, "");
+    assert_eq!(h.status_bar().right, "");
     h.take_effects();
 
     h.open("C:\\a", vec![file("a", 1)]);
     let asked = h.take_effects().io(tab, Slot::FreeSpace);
     assert_eq!(
-        h.view().status.right,
+        h.status_bar().right,
         "",
         "the open does not wait for the answer"
     );
     h.reply(asked, Reply::FreeSpace(Some((213 * GIB, 500 * GIB))));
-    assert_eq!(h.view().status.right, "여유 공간 213.0 GB");
+    assert_eq!(h.status_bar().right, "여유 공간 213.0 GB");
 
     h.command(Command::Refresh, Target::Active);
     h.serve(vec![file("a", 1)]);
     let again = h.take_effects().io(tab, Slot::FreeSpace);
     h.reply(again, Reply::FreeSpace(None));
-    assert_eq!(h.view().status.right, "");
+    assert_eq!(h.status_bar().right, "");
 
     // An answer for a folder already left is dropped.
     h.open("C:\\b", vec![]);
@@ -107,9 +107,9 @@ fn s03_18_2_free_space() {
     h.open("D:\\c", vec![]);
     let for_c = h.take_effects().io(tab, Slot::FreeSpace);
     h.reply(for_b, Reply::FreeSpace(Some((GIB, 2 * GIB))));
-    assert_eq!(h.view().status.right, "");
+    assert_eq!(h.status_bar().right, "");
     h.reply(for_c, Reply::FreeSpace(Some((2 * GIB, 4 * GIB))));
-    assert_eq!(h.view().status.right, "여유 공간 2.0 GB");
+    assert_eq!(h.status_bar().right, "여유 공간 2.0 GB");
 }
 
 /// §18.2, B-4: a failed open asks nothing and leaves the previous drive's text where it was.
@@ -136,5 +136,5 @@ fn s03_18_2_a_failed_open_keeps_the_previous_free_space() {
         })),
     );
     assert_eq!(h.take_effects().count(tab, Slot::FreeSpace), 0);
-    assert_eq!(h.view().status.right, "여유 공간 1.0 GB");
+    assert_eq!(h.status_bar().right, "여유 공간 1.0 GB");
 }

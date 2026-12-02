@@ -197,7 +197,7 @@ fn open(all: &[Arc<Entry>], group: Option<SortKey>) -> Timed {
 
     // The work happened: every entry is listed, and the screen shows the groups of it.
     let projected = view::project(&app);
-    assert_eq!(projected.status.left, "항목 100,000개");
+    assert_eq!(projected.panes[0].status.left, "항목 100,000개");
     let cells = &projected.panes[0].area.cells;
     assert!(cells.len() > 10, "rows are drawn");
     let headers = cells

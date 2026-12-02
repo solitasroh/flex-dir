@@ -843,7 +843,7 @@ mod tests {
         assert!(matches!(&body, Reply::End(Err(Failure::Other(what))) if what == "boom"));
 
         h.reply(key, body);
-        assert!(h.view().status.error);
+        assert!(h.status_bar().error);
         assert!(!h.status().contains("읽는 중"), "{}", h.status());
         assert!(exec.shutdown(LIMIT));
     }

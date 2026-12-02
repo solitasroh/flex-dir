@@ -533,7 +533,7 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
         let dark = || face().filter(|c| *c == EDITOR_INACTIVE_DARK);
         let painted = wait_for(STEP, dark).or_else(face);
         Some((
-            uia.names("status-split"),
+            uia.names("status-left").len(),
             uia.names("tab"),
             window.rect(),
             painted,
@@ -543,7 +543,7 @@ fn the_state_and_settings_the_csharp_app_left_are_restored() {
     assert_eq!(app.wait_exit(STEP), Some(0));
 
     let (split, tabs, rect, painted) = seen.expect("the window was read");
-    assert_eq!(split, ["2분할"]);
+    assert_eq!(split, 2, "one status bar per pane");
     // Both panes' tabs: those on one line come back in name order, not left to right.
     assert_eq!(tabs, ["three", "two", "\u{C77C}\u{AC10}"]);
     let wanted = WindowPlacement {
@@ -629,16 +629,12 @@ fn the_started_app_reads_its_drives_and_a_split_with_a_new_tab_outlasts_a_restar
             || uia.names("tree-node"),
             |rows| rows.iter().any(is_drive),
         )?;
-        let split_at_first = uia.names("status-split");
+        let split_at_first = uia.names("status-left").len();
 
         if !uia.invoke("split-preset", "2분할") {
             return Err(format!("no preset among {:?}", uia.names("split-preset")));
         }
-        until(
-            "the split",
-            || uia.names("status-split"),
-            |s| s == &["2분할"],
-        )?;
+        until("the split", || uia.names("status-left").len(), |n| *n == 2)?;
         let tabs = until("the tabs", || uia.names("tab").len(), |n| *n == 2)?;
 
         window.chord(CONTROL, T.0, T.1);
@@ -661,7 +657,7 @@ fn the_started_app_reads_its_drives_and_a_split_with_a_new_tab_outlasts_a_restar
         "with nothing saved the window has the spec's first size at {dpi} dpi"
     );
     assert!(tree.contains(&"즐겨찾기".to_string()), "{tree:?}");
-    assert_eq!(split_at_first, ["1분할"]);
+    assert_eq!(split_at_first, 1);
     assert_eq!(tabs, 3, "Ctrl+T adds a tab to the active pane");
 
     let again = apart.launch(&desk, &[]);
@@ -669,13 +665,13 @@ fn the_started_app_reads_its_drives_and_a_split_with_a_new_tab_outlasts_a_restar
     let back = desk.on(WHOLE, move || {
         let uia = live_root(window)?;
         let split = wait_for(STEP, || {
-            Some(uia.names("status-split")).filter(|s| !s.is_empty())
+            Some(uia.names("status-left").len()).filter(|n| *n > 0)
         });
         Some((split?, uia.names("tab").len()))
     });
     apart.quit();
     assert_eq!(again.wait_exit(STEP), Some(0));
-    assert_eq!(back, Some((vec!["2분할".to_string()], 3)));
+    assert_eq!(back, Some((2, 3)));
 }
 
 struct Bar {
@@ -750,7 +746,13 @@ fn the_real_title_bar_takes_presses_on_its_controls_and_the_tree_and_the_back_bu
         let crumbs_at_drive = until("the crumbs", || uia.names("crumb"), |c| c.len() == 1)?;
 
         let (left, top, _, _) = window.rect();
-        let pane = middle(rect("status-left", &uia.names("status-left").concat())?);
+        let pane = middle(rect(
+            "status-left",
+            &uia.names("status-left")
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
+        )?);
         let at = packed((pane.0 - left, pane.1 - top - 100));
         const XBUTTON1: usize = 1 << 16;
         let answers = (
@@ -963,7 +965,11 @@ fn seat(window: Window, uia: &Uia, to: (i32, i32), dpi: u32) -> Result<Seated, S
     let client = window.client();
     // The status bar is laid out again for the new scale a moment after the move.
     let status = || {
-        let name = uia.names("status-left").concat();
+        let name = uia
+            .names("status-left")
+            .into_iter()
+            .next()
+            .unwrap_or_default();
         uia.rect("status-left", &name)
             .map(|(_, y, _, h)| y + h)
             .unwrap_or(0)
@@ -1145,7 +1151,11 @@ fn a_maximized_window_moved_to_a_monitor_of_another_scale_stays_maximized_and_fi
                 |f| f.maximized && f.dpi == monitor.1 && near(f.overhang, overhang),
             )?;
             let status = || {
-                let name = uia.names("status-left").concat();
+                let name = uia
+                    .names("status-left")
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
                 uia.rect("status-left", &name)
                     .map(|(_, top, _, height)| top + height)
                     .unwrap_or(0)

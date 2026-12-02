@@ -182,7 +182,7 @@ fn s03_2_8_a_later_open_drops_the_earlier_ones_results() {
     assert_eq!(h.names(), ["a", "b"]);
     assert_eq!(h.status(), "항목 2개");
     assert_eq!(address(&h), "C:\\fast");
-    assert!(!h.view().status.error);
+    assert!(!h.status_bar().error);
 
     submit(&mut h, "C:\\x");
     let x_view = h.take_effects().io(tab, Slot::ViewState);
@@ -352,7 +352,7 @@ fn s03_2_6_a_failed_open_empties_the_list_and_keeps_the_path() {
 
         assert!(h.names().is_empty(), "{reason}");
         assert_eq!(h.status(), reason);
-        assert!(h.view().status.error, "{reason}");
+        assert!(h.status_bar().error, "{reason}");
         assert_eq!(address(&h), "C:\\b", "{reason}");
         assert_eq!(h.view().panes[0].empty_text, None, "{reason}");
         let fx = h.take_effects();
@@ -379,14 +379,14 @@ fn s03_2_6_not_found_climbs_one_level() {
     assert!(asks_view_of(&mut h, "C:\\Temp"));
     assert_eq!(h.status(), "경로를 찾을 수 없습니다 — C:\\Temp\\Gone");
     assert!(
-        h.view().status.error,
+        h.status_bar().error,
         "the failure shows until the parent is listed"
     );
 
     h.serve(vec![file("a", 1)]);
     assert_eq!(h.names(), ["a"]);
     assert_eq!(h.status(), "경로를 찾을 수 없습니다 — C:\\Temp\\Gone");
-    assert!(!h.view().status.error);
+    assert!(!h.status_bar().error);
     assert_eq!(address(&h), "C:\\Temp");
 
     // History is [Temp, Gone, Temp]: back retries the vanished folder and climbs again.
@@ -423,7 +423,7 @@ fn s03_2_6_the_climb_stops_after_one_level() {
     h.reply(en, failed(ErrorKind::NotFound, "C:\\a\\b"));
     assert!(h.take_effects().count(h.active_tab(), Slot::ViewState) == 0);
     assert_eq!(h.status(), "경로를 찾을 수 없습니다 — C:\\a\\b");
-    assert!(h.view().status.error);
+    assert!(h.status_bar().error);
     assert_eq!(address(&h), "C:\\a\\b");
 
     let mut h = Harness::new();
@@ -432,7 +432,7 @@ fn s03_2_6_the_climb_stops_after_one_level() {
     h.take_effects();
     h.reply(en, failed(ErrorKind::NotFound, "Z:\\"));
     assert!(h.take_effects().count(h.active_tab(), Slot::ViewState) == 0);
-    assert!(h.view().status.error);
+    assert!(h.status_bar().error);
 }
 
 /// §2.7 with the wording of §20.2: a rejected address enumerates nothing, touches neither
@@ -460,7 +460,7 @@ fn s03_2_7_a_rejected_address_opens_nothing() {
         submit(&mut h, input);
         assert!(h.take_effects().is_empty(), "{input:?}");
         assert_eq!(h.status(), reason, "{input:?}");
-        assert!(h.view().status.error, "{input:?}");
+        assert!(h.status_bar().error, "{input:?}");
         assert_eq!(h.names(), ["a"], "{input:?}");
         assert_eq!(address(&h), input, "the typo stays to be fixed");
 

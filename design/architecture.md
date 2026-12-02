@@ -261,7 +261,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | `bridge/{mod,sync,input,panel,tabdrag,images,icons}` | 투영 → Slint 속성·작은 `VecModel`(`sync`), Slint 콜백 → `Msg`(`input`), 설정 패널의 줄 나누기(`panel`), 탭 끌기 중의 화면 쪽 상태(`tabdrag`), 픽셀 → `slint::Image`(`images`), 툴바 버튼의 선 아이콘과 이름(`icons`). 창 호스트가 붙는 자리: 메뉴·끌어내기·캡션 버튼 호스트 |
 | `ui/*.slint` | `main`(창과 페인 자리 넷 `pane0`‥`pane3`), `wire`(화면의 모든 콜백을 모은 전역 `Wire`), `types`, `theme`, `icons`, `titlebar`, `activity-bar`, `side-panel`, `pane`, `item-area`, `editor`, `cells/{details-row,list-cell,tile-cell,large-cell}`, `settings`, `notices`, `statusbar` |
 
-**화면 구성** (시안 `design/mockups/d1.html`). 개발 도구형이다: 왼쪽 **활동 막대**(아이콘 줄)가 고르는 바뀌는 **사이드 패널**(폴더 트리 · 즐겨찾기, 맨 아래 설정), 납작한 탭, 탭 줄 오른쪽 끝의 도구 아이콘, **자체 그리기 타이틀바**, 어두운 테마가 기본, 창 아래 **조각난 상태표시줄**. 열린 패널의 활동 막대 아이콘을 다시 누르면 패널이 접힌다(명세의 트리 토글). 즐겨찾기 패널은 트리의 즐겨찾기 그룹 자식을 따로 보이는 보기이고, 상태표시줄의 뷰 모드·분할 수 조각은 보이기만 하는 추가 표시다. 타이틀바는 자체 그리기다: 테두리 없는 창에서 `win::window` 가 `WM_NCHITTEST` 를 서브클래스해 빈 자리는 캡션, 버튼 자리는 클라이언트, 최대화 버튼은 `HTMAXBUTTON`(Windows 11 Snap 팝업)으로 돌려주고, 최대화 여백을 보정한다. 높이·폭·색 같은 수치는 시안과 그 디자인 노트를 본다(이 문서에 옮기지 않는다).
+**화면 구성** (시안 `design/mockups/d1.html`). 개발 도구형이다: 왼쪽 **활동 막대**(아이콘 줄)가 고르는 바뀌는 **사이드 패널**(폴더 트리 · 즐겨찾기, 맨 아래 설정), 납작한 탭, 탭 줄 오른쪽 끝의 도구 아이콘, **자체 그리기 타이틀바**, 어두운 테마가 기본, 페인마다 맨 아래 **조각난 상태표시줄**. 열린 패널의 활동 막대 아이콘을 다시 누르면 패널이 접힌다(명세의 트리 토글). 즐겨찾기 패널은 트리의 즐겨찾기 그룹 자식을 따로 보이는 보기이고, 상태표시줄의 뷰 모드 조각은 보이기만 하는 추가 표시다. 타이틀바는 자체 그리기다: 테두리 없는 창에서 `win::window` 가 `WM_NCHITTEST` 를 서브클래스해 빈 자리는 캡션, 버튼 자리는 클라이언트, 최대화 버튼은 `HTMAXBUTTON`(Windows 11 Snap 팝업)으로 돌려주고, 최대화 여백을 보정한다. 높이·폭·색 같은 수치는 시안과 그 디자인 노트를 본다(이 문서에 옮기지 않는다).
 
 ### 2.3 명세 절 → 모듈
 
@@ -348,7 +348,7 @@ flexdir        (core + win + slint 1.19)  — bin `flexdir`, 포장 때 `FlexDir
 | (새 보기) 즐겨찾기 패널 | `view::tree` 의 즐겨찾기 그룹 자식, `ui/favorites.slint` |
 | 05 기능 요소 3 페인 | `view::pane`·`view::item_area`, `ui/pane.slint`·`ui/item-area.slint`·`ui/cells/*` |
 | 05 기능 요소 4~5 알림 띠 | `view`, `ui/notices.slint` |
-| 05 기능 요소 6 상태표시줄 | `view::status_bar`, `ui/statusbar.slint` |
+| 05 기능 요소 6 상태표시줄 | `view::status_bar`, `ui/statusbar.slint` (좁을 때 숨기는 판단도 여기: 글자 폭은 화면만 잰다) |
 | 05 기능 요소 7 설정 화면 | `view::settings` (`PANEL` 표에서), `ui/settings.slint` (행 종류 6개를 그리는 일반 틀) |
 | 05 기능 요소 8 팝업·메뉴 | `view::menus` + `bridge::menus` (Win32 네이티브) |
 | 05 문자열 전체 | 문구는 그 문구를 쓰는 표 옆에 둔다(`command`, `settings`, `error`, `view`) |

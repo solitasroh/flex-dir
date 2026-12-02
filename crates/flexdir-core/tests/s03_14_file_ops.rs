@@ -130,7 +130,7 @@ fn s03_14_delete_recycles_and_reports_failure() {
         Reply::End(Err(Failure::Other("boom".into()))),
     );
     assert_eq!(h.status(), "작업을 마치지 못했습니다 — boom");
-    assert!(!h.view().status.error);
+    assert!(!h.status_bar().error);
     assert_eq!(h.names(), ["a", "b"]);
     h.command(Command::Delete, Target::Active);
     assert_eq!(h.take_effects().count(tab, Slot::FileOp), 1);

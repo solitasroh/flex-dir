@@ -191,7 +191,6 @@ fn the_fixed_texts_of_the_window_are_all_there() {
     );
     assert!(gone.is_empty(), "{gone:?}");
     assert_eq!(s.label("status-view"), "자세히");
-    assert_eq!(s.label("status-split"), "1분할");
 
     s.submit_address("C:\\empty");
     s.serve_opens(listing);

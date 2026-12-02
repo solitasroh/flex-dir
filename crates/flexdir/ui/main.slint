@@ -12,7 +12,6 @@ import { SidePanel } from "side-panel.slint";
 import { Pane } from "pane.slint";
 import { CrashBand, UpdateBand } from "notices.slint";
 import { SettingsOverlay } from "settings.slint";
-import { StatusBar } from "statusbar.slint";
 
 export {
     Theme, Wire, Area, Cell, Chrome, Columns, Crumb, FocusZone, Frame, PaneData, RenameBox, SettingItem,
@@ -85,11 +84,6 @@ export component Main inherits Window {
     // Which name editor is open, as the core says: it holds focus for as long as it is.
     in property <bool> title-editing;
     in property <bool> label-editing;
-    in property <string> status-left;
-    in property <bool> status-error;
-    in property <string> status-free;
-    in property <string> status-view;
-    in property <string> status-split;
     in property <UpdateNotice> update;
     in property <string> crash-text;
     in property <bool> settings-open;
@@ -433,16 +427,6 @@ export component Main inherits Window {
             if root.crash-text != "": CrashBand {
                 text: root.crash-text;
                 chrome: root.chrome;
-            }
-
-            StatusBar {
-                panes: root.split;
-                active-pane: root.active-pane;
-                left: root.status-left;
-                error: root.status-error;
-                free: root.status-free;
-                view: root.status-view;
-                split: root.status-split;
             }
         }
 
