@@ -350,10 +350,15 @@ pub fn work() -> Screen {
 /// The window at 1440x900 after its first activation on a machine with no saved state,
 /// in the dark theme, showing `D:\측정\로그\2026-11` with the tree's drives read.
 pub fn desk() -> Screen {
+    desk_in(Theme::Dark)
+}
+
+/// `desk` in `theme`.
+pub fn desk_in(theme: Theme) -> Screen {
     let s = screen_on_machine(|m| m.profile_folder = Some(loc("D:\\측정\\로그\\2026-11")));
     s.resize(1440.0, 900.0);
     s.activate(Settings {
-        theme: Theme::Dark,
+        theme,
         ..Settings::default()
     });
     s.serve_roots(&[("로컬 디스크 (C:)", "C:\\"), ("데이터 (D:)", "D:\\")]);

@@ -8,7 +8,7 @@ use flexdir_core::effect::{Effect, Job, Reply};
 use slint::platform::Key;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::scene::{desk, listing};
+use crate::scene::{desk, desk_in, listing};
 use crate::screen::{tick, Held, Screen};
 
 const ACCENT_DARK: (u8, u8, u8) = (0xe8, 0xa1, 0x3a);
@@ -371,4 +371,80 @@ fn a_changed_row_is_marked_and_an_ignored_one_dimmed() {
         brightest("meter-01_2026-11-03.csv"),
     );
     assert!(ignored + 120 < plain, "ignored {ignored}, plain {plain}");
+}
+
+/// Spec 08 §5.1 in the light theme: the changed colour is the light one, and an ignored name
+/// is lighter than a plain one on the white list.
+#[test]
+fn the_light_theme_has_its_own_git_colours() {
+    let s = desk_in(flexdir_core::settings::Theme::Light);
+    let (git, _) = s.take_job(|j| matches!(j, Job::Git(_)));
+    s.reply(
+        git,
+        Reply::GitHead(Some(flexdir_core::git::GitHead {
+            root: flexdir_core::testing::loc("D:\\측정"),
+            git_dir: flexdir_core::testing::loc("D:\\측정\\.git"),
+            branch: "main".into(),
+            detached: false,
+            upstream: None,
+        })),
+    );
+    let name =
+        |n: &str| flexdir_core::text::WStr::from_units(&n.encode_utf16().collect::<Vec<_>>());
+    s.reply(
+        git,
+        Reply::GitChanges(Some(flexdir_core::git::GitStatus {
+            rows: vec![
+                (
+                    name("meter-01_2026-11-02.csv"),
+                    flexdir_core::git::RowMark::Modified,
+                ),
+                (
+                    name("meter-01_2026-11-03.csv"),
+                    flexdir_core::git::RowMark::Ignored,
+                ),
+                (
+                    name("meter-01_2026-11-05.csv"),
+                    flexdir_core::git::RowMark::Untracked,
+                ),
+            ],
+            ..flexdir_core::git::GitStatus::default()
+        })),
+    );
+    let shot = shoot(&s, "git-marks-light");
+    let marks = s.within(s.place(), "git-mark");
+    let drawn = |colour: (u8, u8, u8)| {
+        marks
+            .iter()
+            .map(|m| {
+                let (at, size) = (m.absolute_position(), m.size());
+                shot.count((at.x, at.y), (size.width, size.height), colour)
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    assert!(
+        drawn((0x89, 0x55, 0x03)) > 4,
+        "M in the light changed colour"
+    );
+    assert!(drawn((0x58, 0x7c, 0x0c)) > 4, "U in the light added colour");
+
+    // The darkest pixel of the ignored name is lighter than a plain name's.
+    let darkest = |n: &str| {
+        let row = s.row(n);
+        let (at, size) = (row.absolute_position(), row.size());
+        let mut least = u16::MAX;
+        for y in (at.y as i32 + 2)..(at.y + size.height) as i32 - 2 {
+            for x in (at.x as i32 + 30)..(at.x as i32 + 150) {
+                let (r, g, b) = shot.at(x as f32, y as f32);
+                least = least.min(u16::from(r) + u16::from(g) + u16::from(b));
+            }
+        }
+        least
+    };
+    let (plain, ignored) = (
+        darkest("meter-01_2026-11-04.csv"),
+        darkest("meter-01_2026-11-03.csv"),
+    );
+    assert!(ignored > plain + 120, "ignored {ignored}, plain {plain}");
 }
