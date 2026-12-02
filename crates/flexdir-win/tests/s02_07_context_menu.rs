@@ -10,6 +10,7 @@ mod sta;
 #[path = "common/temp.rs"]
 mod temp;
 
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use windows::Win32::UI::Shell::CMINVOKECOMMANDINFOEX;
@@ -26,6 +27,16 @@ use sta::on_sta;
 use temp::TempDir;
 
 const LIMIT: Duration = Duration::from_secs(30);
+
+/// One shell menu at a time, as the app's single context-menu worker does: some installed
+/// shell extensions corrupt the heap when menus are built on several threads at once.
+static SHELL: Mutex<()> = Mutex::new(());
+
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    SHELL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
@@ -90,6 +101,7 @@ fn s02_7_4_invoke_fields() {
 fn menu(folder: Location, names: Vec<&str>, app: &[&str]) -> Result<Option<Vec<MenuRow>>, Halt> {
     let names: Vec<WStr> = names.into_iter().map(WStr::from).collect();
     let app: Vec<String> = app.iter().map(|s| s.to_string()).collect();
+    let _shell = one_at_a_time();
     on_sta(LIMIT, move || rows(&folder, &names, &app, &Cancel::new()))
 }
 
@@ -130,7 +142,10 @@ fn s07_5_7_items_from_several_folders_share_one_menu() {
         .map(WStr::from)
         .collect();
     let at = dir.location();
-    let found = on_sta(LIMIT, move || targets(&at, &names, &Cancel::new())).expect("asked");
+    let found = {
+        let _shell = one_at_a_time();
+        on_sta(LIMIT, move || targets(&at, &names, &Cancel::new())).expect("asked")
+    };
     let found: Vec<String> = found.iter().map(|p| String::from_utf16_lossy(p)).collect();
     let want: Vec<String> = ["one", "two\\deep"]
         .iter()
