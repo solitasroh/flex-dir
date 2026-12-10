@@ -14,5 +14,8 @@ cert.txt
 # Rust 빌드 산출물.
 target/
 
+# tools/pack.ps1 의 패키지 출력 (nupkg, Setup.exe, Portable.zip).
+Releases/
+
 # 병렬 작업자용 임시 worktree.
 .claude/worktrees/
