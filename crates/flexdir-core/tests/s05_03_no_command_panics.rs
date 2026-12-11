@@ -58,6 +58,7 @@ fn every_command() -> Vec<Command> {
         C::Cut,
         C::Paste,
         C::Delete,
+        C::DeleteForGood,
         C::BeginRename,
         C::CancelRename,
         C::NewFolder,
@@ -150,6 +151,7 @@ fn every_command() -> Vec<Command> {
             | C::Cut
             | C::Paste
             | C::Delete
+            | C::DeleteForGood
             | C::BeginRename
             | C::CancelRename
             | C::NewFolder

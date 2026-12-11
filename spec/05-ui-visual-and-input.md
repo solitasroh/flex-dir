@@ -374,6 +374,7 @@ ViewModel 커맨드 이름(`GoBackCommand` 등)은 "그 버튼이 어떤 동작�
 | `Ctrl+X` | 선택 잘라내기 |
 | `Ctrl+V` | 붙여넣기 |
 | `Delete` | 선택 삭제 (휴지통) |
+| `Shift+Delete` | 선택 영구 삭제 (shell 이 확인을 묻는다) |
 | `F2` | 이름 바꾸기 시작 |
 | `Ctrl+Shift+N` | 새 폴더 |
 | `Tab` | 페인 전환 (`SwitchPaneCommand`) |

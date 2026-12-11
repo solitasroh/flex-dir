@@ -1,6 +1,6 @@
 //! Spec 03 §14: copy, cut, paste, delete, the other pane, and drops (§14.1). The list is never
 //! edited here; failures are status lines.
-use flexdir_core::command::{Command, Mods};
+use flexdir_core::command::{Command, Mods, Vk, Zone};
 use flexdir_core::effect::{Failure, FileOp, Job, Reply, Slot};
 use flexdir_core::location::Location;
 use flexdir_core::msg::{DropEffect, DropPoint, Input, Target};
@@ -134,6 +134,34 @@ fn s03_14_delete_recycles_and_reports_failure() {
     assert_eq!(h.names(), ["a", "b"]);
     h.command(Command::Delete, Target::Active);
     assert_eq!(h.take_effects().count(tab, Slot::FileOp), 1);
+}
+
+/// Shift+Delete (E-10): the selection is deleted for good, not recycled; the shell asks first.
+/// Delete alone still recycles.
+#[test]
+fn s03_14_shift_delete_deletes_for_good() {
+    let mut h = opened("C:\\w", &["a", "b"]);
+    let tab = h.active_tab();
+    h.select(&["b"]);
+    h.take_effects();
+    let shift = Mods {
+        ctrl: false,
+        shift: true,
+        alt: false,
+    };
+    h.key(Zone::List, shift, Vk::DELETE, None);
+    let fx = h.take_effects();
+    assert!(
+        matches!(fx.job(tab, Slot::FileOp), Job::FileOp(FileOp::Delete(items)) if shown(items) == ["C:\\w\\b"])
+    );
+    h.key(Zone::List, shift, Vk::DELETE, None);
+    assert!(h.take_effects().is_empty(), "not again while it runs");
+    h.reply(fx.io(tab, Slot::FileOp), Reply::End(Ok(())));
+    h.key(Zone::List, Mods::default(), Vk::DELETE, None);
+    assert!(matches!(
+        h.take_effects().job(tab, Slot::FileOp),
+        Job::FileOp(FileOp::Recycle(_))
+    ));
 }
 
 /// Spec 04 §2.4: with one pane there is no other pane to copy or move to.

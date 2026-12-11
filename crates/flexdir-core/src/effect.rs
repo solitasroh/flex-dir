@@ -378,6 +378,8 @@ pub enum FileOp {
         dest: Location,
     },
     Recycle(Vec<Location>),
+    /// Past the Recycle Bin, for good. The shell asks before it deletes.
+    Delete(Vec<Location>),
     Rename {
         item: Location,
         new_name: Vec<u16>,

@@ -116,8 +116,8 @@ pub fn paste(app: &mut App, target: Target, out: &mut Out) {
     }
 }
 
-/// Delete: to the recycle bin; there is no permanent delete.
-pub fn delete(app: &mut App, target: Target, out: &mut Out) {
+/// Delete: to the recycle bin. Shift+Delete (`for_good`, E-10): past it, after the shell asks.
+pub fn delete(app: &mut App, target: Target, for_good: bool, out: &mut Out) {
     let Some(tab) = app.tab(target) else {
         return;
     };
@@ -125,8 +125,12 @@ pub fn delete(app: &mut App, target: Target, out: &mut Out) {
     if !items.is_empty() {
         let id = tab.id;
         let then = recheck(tab, selected_rows(tab));
-        let job = Job::FileOp(FileOp::Recycle(items));
-        send(app, id, Slot::FileOp, Some(Command::Delete), then, job, out);
+        let (op, cmd) = if for_good {
+            (FileOp::Delete(items), Command::DeleteForGood)
+        } else {
+            (FileOp::Recycle(items), Command::Delete)
+        };
+        send(app, id, Slot::FileOp, Some(cmd), then, Job::FileOp(op), out);
     }
 }
 

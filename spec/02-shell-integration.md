@@ -600,11 +600,12 @@ UI 스레드에서 저장소(디스크·네트워크·shell)에 닿는 호출은
 | 복사 | `0` | 대상 폴더 → 원본들 | 원본마다 `CopyItem(원본, 대상, NULL, NULL)` |
 | 이동 | `0` | 대상 폴더 → 원본들 | 원본마다 `MoveItem(원본, 대상, NULL, NULL)` |
 | 삭제 | `FOF_ALLOWUNDO(0x40) | FOFX_RECYCLEONDELETE(0x80000)` | 항목들 | 항목마다 `DeleteItem(항목, NULL)` |
+| 영구 삭제 | `0` | 항목들 | 항목마다 `DeleteItem(항목, NULL)` |
 | 이름변경 | `0` | 항목 | `RenameItem(항목, 새 이름, NULL)` |
 | 새 폴더 | `FOF_RENAMEONCOLLISION(0x8)` | 부모 | `NewItem(부모, FILE_ATTRIBUTE_DIRECTORY(0x10), 이름, NULL, 진행 싱크)` |
 
-- **삭제는 언제나 휴지통이다.** 함정: `FOF_ALLOWUNDO` 만으로는 드라이브의 휴지통 할당량을 넘을 때 Windows 가 말없이 영구 삭제로
-  바꾼다. `FOFX_RECYCLEONDELETE` 가 그것을 막는다. 되돌릴 수 없는 삭제 경로는 없다.
+- **삭제(Delete)는 언제나 휴지통이다.** 함정: `FOF_ALLOWUNDO` 만으로는 드라이브의 휴지통 할당량을 넘을 때 Windows 가 말없이 영구 삭제로
+  바꾼다. `FOFX_RECYCLEONDELETE` 가 그것을 막는다. 되돌릴 수 없는 삭제는 영구 삭제(Shift+Delete)뿐이고, shell 이 확인을 묻는다(E-10).
 - **대화상자를 끄는 플래그는 어떤 조작에도 없다**: `FOF_SILENT(0x4)`, `FOF_NOCONFIRMATION(0x10)`, `FOF_NOERRORUI(0x400)` 모두 0.
   충돌·오류·진행률은 shell 의 대화상자가 처리한다.
 - **실행 취소**: 복사·이동·이름변경·새 폴더에는 `FOF_ALLOWUNDO` 를 주지 않는다(플래그 정확히 0 — 앱에 실행취소 명령이 없고, 주면

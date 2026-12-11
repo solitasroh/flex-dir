@@ -1,8 +1,8 @@
 //! Copy, move, recycle, rename and new folder through `IFileOperation`. Spec 02 §9.
 //!
 //! Progress, conflict and error dialogs are the shell's own: no flag here turns them off, and
-//! the list is not edited from the result (the folder watch does that). A delete always goes
-//! to the Recycle Bin; core `FileOp` has no permanent delete, so neither has this module.
+//! the list is not edited from the result (the folder watch does that). A delete goes to the
+//! Recycle Bin; only `FileOp::Delete` (Shift+Delete) goes past it, and the shell asks first.
 use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -50,6 +50,7 @@ pub fn flags(op: &FileOp) -> u32 {
         }
         FileOp::Move { .. } | FileOp::Rename { .. } => 0,
         FileOp::Recycle(_) => FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE,
+        FileOp::Delete(_) => 0,
         FileOp::NewFolder { .. } => FOF_RENAMEONCOLLISION,
     }
 }
@@ -59,7 +60,7 @@ pub fn flags(op: &FileOp) -> u32 {
 pub fn blame(op: &FileOp) -> Option<Location> {
     match op {
         FileOp::Copy { dest, .. } | FileOp::Move { dest, .. } => Some(dest.clone()),
-        FileOp::Recycle(items) => items.first().cloned(),
+        FileOp::Recycle(items) | FileOp::Delete(items) => items.first().cloned(),
         FileOp::Rename { item, .. } => Some(item.clone()),
         FileOp::NewFolder { parent, .. } => Some(parent.clone()),
     }
@@ -173,7 +174,7 @@ fn perform(op: &FileOp, flags: u32, owner: isize) -> (i32, Option<(Option<Locati
                     })
                 })
             }
-            FileOp::Recycle(items) => items.iter().try_for_each(|i| {
+            FileOp::Recycle(items) | FileOp::Delete(items) => items.iter().try_for_each(|i| {
                 let item = open(i)?;
                 shell.DeleteItem(&item, None).map_err(|e| e.code().0)
             }),

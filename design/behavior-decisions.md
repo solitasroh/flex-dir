@@ -18,7 +18,7 @@ Rust + Slint 판은 지금 C#/WPF 앱의 동작을 그대로 만든다. 이 문�
 | B | 결함으로 보이나 판단이 갈린다 | 13 |
 | C | 그대로 둔다 | 82 |
 | D | 결함이 아니다 — 명세가 틀렸다 | 3 |
-| E | 사용자 요청으로 바꾼 것 | 9 |
+| E | 사용자 요청으로 바꾼 것 | 10 |
 
 - 불확실한 것 96건은 A 2 · B 12 · C 81 · D 1 로 나뉜다. 나머지(B 1 · C 1 · D 2)는 본문에서 온 것이다.
 - `05 본문 3-3`(주소 편집의 Esc)은 B-11 에 올렸고, 같은 사실 때문에 명세 문장 정정이 D-2 에 따로 있다.
@@ -487,3 +487,13 @@ C 를 고르는 기준: 드문 경계 사례, OS·라이브러리 타이밍 의�
   볼륨은 다른 볼륨으로 본다.
 - **근거**: `crates/flexdir-core/src/update/files.rs` 의 `drop_effect`, `crates/flexdir/src/window.rs` 의 `drop_target`,
   `crates/flexdir-core/tests/s03_14_file_ops.rs` 의 `s05_05_drop_effect_by_modifiers_and_volume`
+
+### E-10. Shift+Delete 는 휴지통을 거치지 않고 지운다 (`01 본문 파일 조작`, `02 본문 §9`, `03 본문 §14`)
+
+- **C# 판 동작**: 영구 삭제 경로가 없다. Shift+Delete 는 아무 일도 하지 않는다.
+- **Rust 판 동작**: Shift+Delete 는 선택을 휴지통을 거치지 않고 지운다(`FileOp::Delete`, 플래그 `0`). 확인 대화상자를 끄지 않으므로
+  shell 이 먼저 "영구히 삭제할까요?" 를 묻는다. Delete 는 전과 같이 휴지통으로 보낸다.
+- **한계**: 실제로 지우는 시험은 없다. 확인 대화상자가 사용자 화면에 뜨기 때문이다. 플래그와 명령 경로만 시험한다.
+- **근거**: `crates/flexdir-core/src/update/files.rs` 의 `delete`, `crates/flexdir-win/src/fileops.rs` 의 `flags`,
+  `crates/flexdir-core/tests/s03_14_file_ops.rs` 의 `s03_14_shift_delete_deletes_for_good`,
+  `crates/flexdir-win/tests/s02_09_file_ops.rs` 의 `s02_9_1_flags_per_operation`
