@@ -10,6 +10,7 @@ use crate::command::{
 use crate::git::{GitChipView, RowMark};
 use crate::item::Entry;
 use crate::layout::{self, Cell, TOOL_BUTTON_WIDTH, TOOL_SEPARATOR_WIDTH};
+use crate::location::Location;
 use crate::msg::Target;
 use crate::persist::json::Value;
 use crate::persist::WindowPlacement;
@@ -83,6 +84,9 @@ pub enum ToolItemView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneView {
     pub id: PaneId,
+    /// The folder the active tab shows: a file drop over the pane is weighed against its
+    /// volume (`files::drop_effect`).
+    pub folder: Option<Location>,
     pub active: bool,
     /// Place on the 3×3 pane grid for the current split.
     pub cell: Cell,
@@ -847,6 +851,7 @@ fn pane(app: &App, pane: &Pane, active: bool, cell: Cell) -> PaneView {
     let (toolbar, toolbar_folded) = toolbar(app, pane);
     PaneView {
         id: pane.id,
+        folder: tab.nav.folder.clone(),
         active,
         cell,
         tabs: tab_chips(app, pane),

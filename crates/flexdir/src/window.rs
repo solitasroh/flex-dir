@@ -138,18 +138,23 @@ mod os {
         to_logical: impl Fn((i32, i32)) -> (f32, f32) + 'static,
     ) -> IDropTarget {
         let bridge = bridge.clone();
+        let weigh = move |bridge: &Bridge, paths: &[Vec<u16>], keys, at| {
+            let point = bridge.drop_point(to_logical(at));
+            let folder = bridge.drop_folder(&point);
+            let effect = drop_effect(&point, mods(keys), paths, folder.as_ref());
+            (point, effect)
+        };
         dragdrop::drop_target(move |event| match event {
-            DropEvent::Enter { files, keys, at } | DropEvent::Over { files, keys, at } => {
-                if files {
-                    drop_effect(&bridge.drop_point(to_logical(at)), mods(keys))
-                } else {
+            DropEvent::Enter { paths, keys, at } | DropEvent::Over { paths, keys, at } => {
+                if paths.is_empty() {
                     DropEffect::None
+                } else {
+                    weigh(&bridge, &paths, keys, at).1
                 }
             }
             DropEvent::Leave => DropEffect::None,
             DropEvent::Drop { paths, keys, at } => {
-                let point = bridge.drop_point(to_logical(at));
-                let effect = drop_effect(&point, mods(keys));
+                let (point, effect) = weigh(&bridge, &paths, keys, at);
                 if effect != DropEffect::None && !paths.is_empty() {
                     bridge.files_dropped(paths, point, effect);
                 }

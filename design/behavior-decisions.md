@@ -18,7 +18,7 @@ Rust + Slint 판은 지금 C#/WPF 앱의 동작을 그대로 만든다. 이 문�
 | B | 결함으로 보이나 판단이 갈린다 | 13 |
 | C | 그대로 둔다 | 82 |
 | D | 결함이 아니다 — 명세가 틀렸다 | 3 |
-| E | 사용자 요청으로 바꾼 것 | 8 |
+| E | 사용자 요청으로 바꾼 것 | 9 |
 
 - 불확실한 것 96건은 A 2 · B 12 · C 81 · D 1 로 나뉜다. 나머지(B 1 · C 1 · D 2)는 본문에서 온 것이다.
 - `05 본문 3-3`(주소 편집의 Esc)은 B-11 에 올렸고, 같은 사실 때문에 명세 문장 정정이 D-2 에 따로 있다.
@@ -477,3 +477,13 @@ C 를 고르는 기준: 드문 경계 사례, OS·라이브러리 타이밍 의�
 - **한계**: 어느 페인도 보고 있지 않은 폴더의 변화는 트리에 들어오지 않는다. 감시할 수 없는 폴더는 따라가지 않는다.
 - **근거**: `crates/flexdir-core/src/update/io.rs` 의 `names_changed`, `crates/flexdir-core/src/update/tree.rs` 의 `folder_changed`,
   `crates/flexdir-core/tests/s04_08_tree.rs` 의 `s04_8_3_a_change_in_a_shown_folder_rereads_its_node`
+
+### E-9. 수정키 없이 파일을 끌어 놓으면 같은 볼륨에서는 이동한다 (`05 본문 파일 드롭 — 목록에 놓기`)
+
+- **C# 판 동작**: 수정키가 없으면 늘 복사한다. 같은 폴더의 파일을 하위 폴더에 놓아도 사본이 생긴다.
+- **Rust 판 동작**: 수정키가 없으면 Windows 탐색기처럼 정한다. 끄는 경로가 모두 페인이 보는 폴더와 같은 볼륨(드라이브 또는
+  `\\서버\공유`)이면 이동, 하나라도 다르면 복사다. `Ctrl` 은 복사, `Shift` 는 이동, `Alt` 는 아무 일도 없다.
+- **한계**: 볼륨은 경로의 드라이브 글자나 공유 이름으로 가른다. 같은 서버를 가리키는 다른 매핑 드라이브, 폴더에 마운트한
+  볼륨은 다른 볼륨으로 본다.
+- **근거**: `crates/flexdir-core/src/update/files.rs` 의 `drop_effect`, `crates/flexdir/src/window.rs` 의 `drop_target`,
+  `crates/flexdir-core/tests/s03_14_file_ops.rs` 의 `s05_05_drop_effect_by_modifiers_and_volume`
