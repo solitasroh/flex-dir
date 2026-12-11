@@ -18,8 +18,8 @@ type Dims = (ViewMode, Fill, Width, f32, [f32; 4], u32);
 
 #[rustfmt::skip]
 const DIMENSIONS: &[Dims] = &[
-    (Details,    Fill::RowsThenDown,     Width::Line,           24.0,  [0.0, 0.0, 0.0, 0.0],  16),
-    (List,       Fill::ColumnsThenRight, Width::Fixed(200.0),   22.0,  [0.0, 0.0, 12.0, 0.0], 16),
+    (Details,    Fill::RowsThenDown,     Width::Line,           28.0,  [0.0, 0.0, 0.0, 0.0],  16),
+    (List,       Fill::ColumnsThenRight, Width::Fixed(220.0),   26.0,  [0.0, 0.0, 16.0, 0.0], 16),
     (Tiles,      Fill::RowsThenDown,     Width::AtLeast(220.0), 56.0,  [0.0, 2.0, 8.0, 2.0],  32),
     (LargeIcons, Fill::RowsThenDown,     Width::Fixed(116.0),   140.0, [0.0, 4.0, 8.0, 4.0],  96),
 ];
@@ -47,11 +47,11 @@ const PER_LINE: &[(ViewMode, (f32, f32), usize)] = &[
     (LargeIcons, (496.0, 300.0), 4),
     (LargeIcons, (495.0, 300.0), 3),
     (LargeIcons, (700.0, 300.0), 5),
-    (List, (400.0, 66.0), 3),
-    (List, (400.0, 65.0), 2),
+    (List, (400.0, 78.0), 3),
+    (List, (400.0, 77.0), 2),
     (List, (400.0, 0.0), 1),
     // §7.1: Details is always one; the first 0×0 viewport gives one everywhere
-    (Details, (400.0, 240.0), 1),
+    (Details, (400.0, 280.0), 1),
     (Details, (0.0, 0.0), 1),
     (Tiles, (0.0, 0.0), 1),
     (LargeIcons, (0.0, 0.0), 1),
@@ -77,7 +77,7 @@ const LINES: &[LineRow] = &[
     (Tiles, (700.0, 400.0), 4, (3, 2)),
     // derived: empty list has no lines; Details lines are items
     (Tiles, (700.0, 400.0), 0, (3, 0)),
-    (Details, (400.0, 240.0), 25, (1, 25)),
+    (Details, (400.0, 280.0), 25, (1, 25)),
 ];
 
 #[test]
@@ -97,12 +97,12 @@ type ContentRow = (ViewMode, (f32, f32), usize, &'static [usize], (f32, f32));
 
 #[rustfmt::skip]
 const CONTENT: &[ContentRow] = &[
-    (Details, (400.0, 240.0), 25, &[], (400.0, 600.0)),
-    (List, (700.0, 66.0), 25, &[], (9.0 * 212.0, 66.0)),
+    (Details, (400.0, 280.0), 25, &[], (400.0, 700.0)),
+    (List, (700.0, 78.0), 25, &[], (9.0 * 236.0, 78.0)),
     (Tiles, (700.0, 400.0), 25, &[], (700.0, 9.0 * 60.0)),
     (LargeIcons, (496.0, 300.0), 25, &[], (496.0, 7.0 * 148.0)),
-    // grouped Details: headers are 28, rows 24
-    (Details, (400.0, 240.0), 10, &[0, 4], (400.0, 8.0 * 24.0 + 2.0 * 28.0)),
+    // grouped Details: headers are 28, rows 28
+    (Details, (400.0, 280.0), 10, &[0, 4], (400.0, 8.0 * 28.0 + 2.0 * 28.0)),
     // headers mean nothing outside Details
     (Tiles, (700.0, 400.0), 25, &[0, 4], (700.0, 9.0 * 60.0)),
 ];

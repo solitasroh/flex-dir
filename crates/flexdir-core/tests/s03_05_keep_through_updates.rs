@@ -85,8 +85,8 @@ fn s03_5_scroll_stays_through_a_reread_and_resets_on_a_move() {
     h.input(Input::Viewport {
         tab,
         viewport: Viewport {
-            size: (800.0, 240.0),
-            offset: (0.0, 2_400.0),
+            size: (800.0, 280.0),
+            offset: (0.0, 2_800.0),
         },
     });
     assert_eq!(h.names()[0], "f099");

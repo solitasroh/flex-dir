@@ -18,7 +18,7 @@ Rust + Slint 판은 지금 C#/WPF 앱의 동작을 그대로 만든다. 이 문�
 | B | 결함으로 보이나 판단이 갈린다 | 13 |
 | C | 그대로 둔다 | 82 |
 | D | 결함이 아니다 — 명세가 틀렸다 | 3 |
-| E | 사용자 요청으로 바꾼 것 | 3 |
+| E | 사용자 요청으로 바꾼 것 | 4 |
 
 - 불확실한 것 96건은 A 2 · B 12 · C 81 · D 1 로 나뉜다. 나머지(B 1 · C 1 · D 2)는 본문에서 온 것이다.
 - `05 본문 3-3`(주소 편집의 Esc)은 B-11 에 올렸고, 같은 사실 때문에 명세 문장 정정이 D-2 에 따로 있다.
@@ -425,3 +425,13 @@ C 를 고르는 기준: 드문 경계 사례, OS·라이브러리 타이밍 의�
 - **이유**: 분할한 페인마다 저장소 정보(`spec/08-git.md`)를 보일 자리가 필요하다.
 - **근거**: `crates/flexdir/ui/statusbar.slint`, `crates/flexdir-core/src/view.rs` 의 `status_bar`,
   `crates/flexdir/tests/headless/panes.rs` 의 `each_pane_has_its_own_status_bar_and_a_narrow_one_drops_view_mode_then_free_space`
+
+### E-4. 자세히·목록 보기의 줄 간격과 글자를 Windows 탐색기에 맞춘다 (`03 본문 §7.1`, `05 본문 뷰별 배치 수치`)
+
+- **C# 판 동작**: 자세히 행 높이 24, 목록 항목 200×22(가로 간격 12). 항목 글자 12, 크기·유형·날짜는 보조 텍스트색이다.
+- **Rust 판 동작**: 자세히 행 높이 28, 목록 항목 220×26(가로 간격 16). 자세히·목록의 항목 글자는 13 이다. 자세히의 크기·유형·날짜는
+  항목 보조 글자색(어두운 테마 #c4c8cf, 밝은 테마 #3c424b)이다. 타일·큰 아이콘, 그룹 머리 줄(28)은 그대로다.
+- **이유**: 같은 화면에서 Windows 11 탐색기(간격 줄이기 꺼짐)와 견주면 행 간격이 24 대 28 이었고, 보조 열의 대비가 6.1:1 대 13.1:1
+  이었다. 새 색은 9.5:1 이다. 한 화면에 보이는 행은 약 14% 줄어든다.
+- **근거**: `crates/flexdir-core/src/viewmode.rs` 의 `VIEW_MODES`, `crates/flexdir/ui/theme.slint` 의 `item-text2`·`item-font-size`,
+  `crates/flexdir-core/tests/s03_07_view_grid.rs`, `crates/flexdir/tests/headless/input.rs` 의 `the_four_view_buttons_change_the_shape_of_the_cells`

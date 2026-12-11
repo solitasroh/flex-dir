@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { CellFace, MarkedName } from "details-row.slint";
 
-// One List cell, 200x22: icon and name. Columns fill downwards, then to the right.
+// One List cell, 220x26: icon and name. Columns fill downwards, then to the right.
 export component ListCell inherits CellFace {
     border-radius: 2px;
 
@@ -18,5 +18,6 @@ export component ListCell inherits CellFace {
         text: root.cell.name;
         mark: root.cell.git-mark;
         tone: root.cell.git-tone;
+        font-size: Theme.item-font-size;
     }
 }

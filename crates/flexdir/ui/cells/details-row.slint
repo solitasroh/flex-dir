@@ -74,7 +74,8 @@ export component MarkedName inherits Rectangle {
 }
 
 component Column inherits Text {
-    color: Theme.text2;
+    color: Theme.item-text2;
+    font-size: Theme.item-font-size;
     vertical-alignment: center;
     overflow: elide;
 }
@@ -99,6 +100,7 @@ export component DetailsRow inherits CellFace {
         text: root.cell.name;
         mark: root.cell.git-mark;
         tone: root.cell.git-tone;
+        font-size: Theme.item-font-size;
     }
 
     if root.columns.location > 0: Column {

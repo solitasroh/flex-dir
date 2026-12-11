@@ -38,6 +38,22 @@ impl Shot {
         }
         found
     }
+
+    /// How many pixels of the rectangle are within 32 of `colour` in each channel: small
+    /// type is smoothed, so few of its pixels are of the colour exactly.
+    fn count_near(&self, (x, y): (f32, f32), (w, h): (f32, f32), colour: (u8, u8, u8)) -> usize {
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 32;
+        let mut found = 0;
+        for row in y as usize..(y + h) as usize {
+            for column in x as usize..(x + w) as usize {
+                let pixel = self.0.as_slice()[row * self.0.width() as usize + column];
+                found += usize::from(
+                    near(pixel.r, colour.0) && near(pixel.g, colour.1) && near(pixel.b, colour.2),
+                );
+            }
+        }
+        found
+    }
 }
 
 /// The window as drawn now; saved as `name`.png when the run asks for pictures.
@@ -100,8 +116,9 @@ fn the_dark_two_way_split_shows_the_active_pane_alive_and_the_other_sunk() {
         "the active pane's active tab carries the accent line"
     );
     assert!(shot.count((left, top), (width, height), SELECTION_DARK) > 1000);
+    // Between the size and the type column, at the default widths.
     assert_eq!(
-        shot.at(left + width - 40.0, top + height - 40.0),
+        shot.at(left + 9.0 + 320.0 + 90.0, top + height - 40.0),
         EDITOR_DARK
     );
 
@@ -344,7 +361,7 @@ fn a_changed_row_is_marked_and_an_ignored_one_dimmed() {
     let (m, ms) = (marks[0].absolute_position(), marks[0].size());
     let changed = (0xe2, 0xc0, 0x8d);
     assert!(
-        shot.count((m.x, m.y), (ms.width, ms.height), changed) > 4,
+        shot.count_near((m.x, m.y), (ms.width, ms.height), changed) > 4,
         "the M is drawn in the changed colour"
     );
     let row = s.row("meter-01_2026-11-02.csv");
@@ -418,7 +435,7 @@ fn the_light_theme_has_its_own_git_colours() {
             .iter()
             .map(|m| {
                 let (at, size) = (m.absolute_position(), m.size());
-                shot.count((at.x, at.y), (size.width, size.height), colour)
+                shot.count_near((at.x, at.y), (size.width, size.height), colour)
             })
             .max()
             .unwrap_or(0)

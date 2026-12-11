@@ -115,10 +115,10 @@ pub struct ViewModeSpec {
 #[rustfmt::skip]
 pub const VIEW_MODES: &[ViewModeSpec] = &[
     ViewModeSpec { mode: ViewMode::Details, json: "Details", legacy_json: None, label: "자세히", glyph: '\u{E8A4}',
-        fill: Fill::RowsThenDown, width: Width::Line, height: 24.0, margin: [0.0, 0.0, 0.0, 0.0], icon_px: 16,
+        fill: Fill::RowsThenDown, width: Width::Line, height: 28.0, margin: [0.0, 0.0, 0.0, 0.0], icon_px: 16,
         shows_group_headers: true, cell_template: "details-row" },
     ViewModeSpec { mode: ViewMode::List, json: "List", legacy_json: None, label: "목록", glyph: '\u{E8FD}',
-        fill: Fill::ColumnsThenRight, width: Width::Fixed(200.0), height: 22.0, margin: [0.0, 0.0, 12.0, 0.0], icon_px: 16,
+        fill: Fill::ColumnsThenRight, width: Width::Fixed(220.0), height: 26.0, margin: [0.0, 0.0, 16.0, 0.0], icon_px: 16,
         shows_group_headers: false, cell_template: "list-cell" },
     ViewModeSpec { mode: ViewMode::Tiles, json: "Tiles", legacy_json: None, label: "타일", glyph: '\u{E8A9}',
         fill: Fill::RowsThenDown, width: Width::AtLeast(220.0), height: 56.0, margin: [0.0, 2.0, 8.0, 2.0], icon_px: 32,

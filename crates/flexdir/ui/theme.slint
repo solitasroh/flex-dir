@@ -12,6 +12,8 @@ export global Theme {
     out property <color> input: dark ? #121417 : #ffffff;
     out property <color> text: dark ? #e2e4e8 : #1c1f24;
     out property <color> text2: dark ? #9ba1aa : #5a606a;
+    // Size, type and date in Details: brighter than text2, read as easily as Explorer's.
+    out property <color> item-text2: dark ? #c4c8cf : #3c424b;
     out property <color> text3: dark ? #5c626b : #9ca1a9;
     out property <color> line: dark ? #2a2d33 : #d8dbe0;
     out property <color> line2: dark ? #3a3e46 : #c2c7ce;
@@ -39,6 +41,8 @@ export global Theme {
     out property <string> font: "Segoe UI Variable Text";
     out property <length> font-size: 12px;
     out property <length> small-font-size: 11px;
+    // Names and columns of Details and List rows.
+    out property <length> item-font-size: 13px;
     out property <int> semibold: 600;
 
     out property <length> title-height: 32px;

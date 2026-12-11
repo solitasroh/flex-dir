@@ -181,6 +181,7 @@ export component ItemArea inherits Rectangle {
                     accessible-id: "rename";
                     text: root.rename.text;
                     color: Theme.text;
+                    font-size: root.template == "details-row" || root.template == "list-cell" ? Theme.item-font-size : Theme.font-size;
                     selection-background-color: Theme.accent;
                     selection-foreground-color: Theme.on-accent;
                     vertical-alignment: center;

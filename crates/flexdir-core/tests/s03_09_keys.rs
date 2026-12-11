@@ -195,15 +195,15 @@ fn s05_06_the_focus_is_scrolled_into_view() {
     h.input(Input::Viewport {
         tab,
         viewport: Viewport {
-            size: (400.0, 240.0),
+            size: (400.0, 280.0),
             offset: (0.0, 0.0),
         },
     });
     press(&mut h, NO, Vk::END);
-    assert_eq!(h.area().offset, (0.0, 25.0 * 24.0 - 240.0));
+    assert_eq!(h.area().offset, (0.0, 25.0 * 28.0 - 280.0));
     press(&mut h, NO, Vk::HOME);
     assert_eq!(h.area().offset, (0.0, 0.0));
     press(&mut h, NO, Vk::NEXT);
     assert_eq!(h.focused().as_deref(), Some("a10"));
-    assert_eq!(h.area().offset, (0.0, 11.0 * 24.0 - 240.0));
+    assert_eq!(h.area().offset, (0.0, 11.0 * 28.0 - 280.0));
 }
