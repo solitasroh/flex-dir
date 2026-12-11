@@ -6,8 +6,9 @@
 //! travel; nothing here touches storage. Which effect a key state means, and which folder a
 //! point drops into, is the caller's rule: the target reports raw values and takes back a
 //! `DropEffect`.
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 use windows::core::Ref;
 use windows::Win32::Foundation::{GlobalFree, HWND, POINTL};
@@ -51,17 +52,18 @@ pub fn keys(state: u32) -> Keys {
     }
 }
 
-/// What the target saw. `at` is the screen point in physical pixels. `files` says whether the
-/// data carries `CF_HDROP`; `DragOver` gets no data, so it repeats what `DragEnter` saw.
+/// What the target saw. `at` is the screen point in physical pixels. `paths` are the unparsed
+/// `CF_HDROP` strings, none when the data carries no files; `DragOver` gets no data, so it
+/// repeats what `DragEnter` read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DropEvent {
     Enter {
-        files: bool,
+        paths: Arc<[Vec<u16>]>,
         keys: Keys,
         at: (i32, i32),
     },
     Over {
-        files: bool,
+        paths: Arc<[Vec<u16>]>,
         keys: Keys,
         at: (i32, i32),
     },
@@ -94,7 +96,7 @@ pub fn effect_value(effect: DropEffect, allowed: u32) -> u32 {
 pub fn drop_target(on: impl Fn(DropEvent) -> DropEffect + 'static) -> IDropTarget {
     Target {
         on: Box::new(on),
-        files: Cell::new(false),
+        paths: RefCell::new(Arc::from(Vec::new())),
     }
     .into()
 }
@@ -202,7 +204,7 @@ fn has_files(data: &IDataObject) -> bool {
 #[implement(IDropTarget)]
 struct Target {
     on: Box<dyn Fn(DropEvent) -> DropEffect>,
-    files: Cell<bool>,
+    paths: RefCell<Arc<[Vec<u16>]>>,
 }
 
 impl Target {
@@ -226,11 +228,14 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        let files = data.as_ref().is_some_and(has_files);
-        self.files.set(files);
+        let paths: Arc<[Vec<u16>]> = match data.as_ref() {
+            Some(data) if has_files(data) => dropped_paths(data).into(),
+            _ => Arc::from(Vec::new()),
+        };
+        *self.paths.borrow_mut() = paths.clone();
         self.answer(
             DropEvent::Enter {
-                files,
+                paths,
                 keys: keys(state.0),
                 at: (pt.x, pt.y),
             },
@@ -246,7 +251,7 @@ impl IDropTarget_Impl for Target_Impl {
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         let event = DropEvent::Over {
-            files: self.files.get(),
+            paths: self.paths.borrow().clone(),
             keys: keys(state.0),
             at: (pt.x, pt.y),
         };
@@ -255,7 +260,7 @@ impl IDropTarget_Impl for Target_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        self.files.set(false);
+        *self.paths.borrow_mut() = Arc::from(Vec::new());
         let _ = catch_unwind(AssertUnwindSafe(|| (self.on)(DropEvent::Leave)));
         Ok(())
     }
@@ -267,7 +272,7 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        self.files.set(false);
+        *self.paths.borrow_mut() = Arc::from(Vec::new());
         let paths = data.as_ref().map(dropped_paths).unwrap_or_default();
         self.answer(
             DropEvent::Drop {

@@ -378,6 +378,17 @@ impl Bridge {
         DropPoint::Nowhere
     }
 
+    /// The folder a drop at `point` is weighed against: the one the pane under it shows.
+    pub fn drop_folder(&self, point: &DropPoint) -> Option<Location> {
+        let DropPoint::Item { tab, .. } = point else {
+            return None;
+        };
+        let shown = self.shown.borrow();
+        let panes = shown.as_ref()?.panes.iter();
+        let mut under = panes.filter(|p| p.tabs.iter().any(|t| t.id == *tab));
+        under.next()?.folder.clone()
+    }
+
     /// Files let go over the window. Returns at once; the source's drag loop waits for it.
     pub fn files_dropped(&self, paths: Vec<Vec<u16>>, at: DropPoint, effect: DropEffect) {
         self.send(Msg::Input(Input::FilesDropped { paths, at, effect }));

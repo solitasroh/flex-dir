@@ -150,6 +150,14 @@ impl TreeNode {
         }
     }
 
+    /// This node and every node read under it.
+    fn visit_mut(&mut self, f: &mut impl FnMut(&mut TreeNode)) {
+        f(self);
+        if let Children::Read(kids) = &mut self.children {
+            kids.iter_mut().for_each(|k| k.visit_mut(f));
+        }
+    }
+
     /// A node not read yet may have folders; one read and found without any cannot open.
     pub(crate) fn can_expand(&self) -> bool {
         !matches!(&self.children, Children::Read(kids) if kids.is_empty())
@@ -375,6 +383,22 @@ pub(crate) fn hidden_changed(app: &mut App, show: bool, out: &mut Out) {
         if matches!(node.children, Children::Read(_)) {
             read_children(node, show, next_op, out);
         }
+    }
+}
+
+/// A pane's watch saw names come, go or change in `folder` (spec 04 §8.3, E-8). Every node of
+/// that folder whose children were read reads them again; what was open under it stays open.
+pub(crate) fn folder_changed(app: &mut App, folder: &Location, out: &mut Out) {
+    let key = folder.folder_key();
+    let show_hidden = app.tree.show_hidden;
+    let next_op = &mut app.next_op;
+    let mut reread = |node: &mut TreeNode| {
+        if node.location.folder_key() == key && matches!(node.children, Children::Read(_)) {
+            read_children(node, show_hidden, next_op, out);
+        }
+    };
+    for top in app.tree.tops_mut() {
+        top.visit_mut(&mut reread);
     }
 }
 

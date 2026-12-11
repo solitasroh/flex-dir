@@ -169,12 +169,12 @@ fn s05_5_a_real_shell_drop_reaches_the_handler() {
         events,
         vec![
             DropEvent::Enter {
-                files: true,
+                paths: expected.clone().into(),
                 keys: Keys { ctrl: true, ..NONE },
                 at: (10, 20)
             },
             DropEvent::Over {
-                files: true,
+                paths: expected.clone().into(),
                 keys: Keys {
                     shift: true,
                     ..NONE
@@ -209,7 +209,7 @@ fn s05_5_without_files_the_handler_is_told_so() {
         events,
         vec![
             DropEvent::Enter {
-                files: false,
+                paths: Vec::new().into(),
                 keys: NONE,
                 at: (1, 2)
             },

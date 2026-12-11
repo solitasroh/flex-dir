@@ -18,7 +18,7 @@ Rust + Slint 판은 지금 C#/WPF 앱의 동작을 그대로 만든다. 이 문�
 | B | 결함으로 보이나 판단이 갈린다 | 13 |
 | C | 그대로 둔다 | 82 |
 | D | 결함이 아니다 — 명세가 틀렸다 | 3 |
-| E | 사용자 요청으로 바꾼 것 | 7 |
+| E | 사용자 요청으로 바꾼 것 | 10 |
 
 - 불확실한 것 96건은 A 2 · B 12 · C 81 · D 1 로 나뉜다. 나머지(B 1 · C 1 · D 2)는 본문에서 온 것이다.
 - `05 본문 3-3`(주소 편집의 Esc)은 B-11 에 올렸고, 같은 사실 때문에 명세 문장 정정이 D-2 에 따로 있다.
@@ -468,3 +468,32 @@ C 를 고르는 기준: 드문 경계 사례, OS·라이브러리 타이밍 의�
   1.4:1 이었다. 새 값의 대비는 화살표 6.7:1(밝은 테마 5.5:1), 선택 1.7:1 이다. 한 화면에 보이는 노드는 약 31% 줄어든다.
 - **한계**: 밝은 테마의 선택 대비는 1.15:1 그대로다.
 - **근거**: `crates/flexdir/ui/theme.slint` 의 `tree-row-height`·`tree-sel`, `crates/flexdir/ui/side-panel.slint` 의 화살표 `ink`
+
+### E-8. 페인에서 폴더를 지우거나 만들면 트리가 곧바로 따라간다 (`04 본문 §8.3`)
+
+- **C# 판 동작**: 트리는 노드의 자식을 처음 펼칠 때 한 번만 읽는다. 페인에서 폴더를 지워도 트리에는 지운 폴더가 남는다.
+- **Rust 판 동작**: 페인이 보고 있는 폴더의 감시가 이름이 생김·사라짐·바뀜(또는 넘침)을 알리면, 트리에서 그 폴더의 노드 중 자식을
+  읽은 것을 다시 읽는다. 펼쳐 둔 자리는 숨김 정책이 바뀔 때(§8.7)처럼 유지된다. 내용만 바뀐 알림은 다시 읽지 않는다.
+- **한계**: 어느 페인도 보고 있지 않은 폴더의 변화는 트리에 들어오지 않는다. 감시할 수 없는 폴더는 따라가지 않는다.
+- **근거**: `crates/flexdir-core/src/update/io.rs` 의 `names_changed`, `crates/flexdir-core/src/update/tree.rs` 의 `folder_changed`,
+  `crates/flexdir-core/tests/s04_08_tree.rs` 의 `s04_8_3_a_change_in_a_shown_folder_rereads_its_node`
+
+### E-9. 수정키 없이 파일을 끌어 놓으면 같은 볼륨에서는 이동한다 (`05 본문 파일 드롭 — 목록에 놓기`)
+
+- **C# 판 동작**: 수정키가 없으면 늘 복사한다. 같은 폴더의 파일을 하위 폴더에 놓아도 사본이 생긴다.
+- **Rust 판 동작**: 수정키가 없으면 Windows 탐색기처럼 정한다. 끄는 경로가 모두 페인이 보는 폴더와 같은 볼륨(드라이브 또는
+  `\\서버\공유`)이면 이동, 하나라도 다르면 복사다. `Ctrl` 은 복사, `Shift` 는 이동, `Alt` 는 아무 일도 없다.
+- **한계**: 볼륨은 경로의 드라이브 글자나 공유 이름으로 가른다. 같은 서버를 가리키는 다른 매핑 드라이브, 폴더에 마운트한
+  볼륨은 다른 볼륨으로 본다.
+- **근거**: `crates/flexdir-core/src/update/files.rs` 의 `drop_effect`, `crates/flexdir/src/window.rs` 의 `drop_target`,
+  `crates/flexdir-core/tests/s03_14_file_ops.rs` 의 `s05_05_drop_effect_by_modifiers_and_volume`
+
+### E-10. Shift+Delete 는 휴지통을 거치지 않고 지운다 (`01 본문 파일 조작`, `02 본문 §9`, `03 본문 §14`)
+
+- **C# 판 동작**: 영구 삭제 경로가 없다. Shift+Delete 는 아무 일도 하지 않는다.
+- **Rust 판 동작**: Shift+Delete 는 선택을 휴지통을 거치지 않고 지운다(`FileOp::Delete`, 플래그 `0`). 확인 대화상자를 끄지 않으므로
+  shell 이 먼저 "영구히 삭제할까요?" 를 묻는다. Delete 는 전과 같이 휴지통으로 보낸다.
+- **한계**: 실제로 지우는 시험은 없다. 확인 대화상자가 사용자 화면에 뜨기 때문이다. 플래그와 명령 경로만 시험한다.
+- **근거**: `crates/flexdir-core/src/update/files.rs` 의 `delete`, `crates/flexdir-win/src/fileops.rs` 의 `flags`,
+  `crates/flexdir-core/tests/s03_14_file_ops.rs` 의 `s03_14_shift_delete_deletes_for_good`,
+  `crates/flexdir-win/tests/s02_09_file_ops.rs` 의 `s02_9_1_flags_per_operation`

@@ -81,6 +81,14 @@ fn ops() -> Vec<(&'static str, FileOp, u32, Location)> {
             0x40 | 0x80000,
             at(r"C:\S\a"),
         ),
+        // No FOF_ALLOWUNDO: past the Recycle Bin. FOF_NOCONFIRMATION stays off, so the shell
+        // asks before it deletes for good.
+        (
+            "delete for good",
+            FileOp::Delete(vec![at(r"C:\S\a"), at(r"C:\S\b")]),
+            0,
+            at(r"C:\S\a"),
+        ),
         (
             "rename",
             FileOp::Rename {
@@ -133,6 +141,7 @@ fn s02_9_4_who_a_failure_is_blamed_on() {
         assert_eq!(blame(&op), Some(expected), "{name}");
     }
     assert_eq!(blame(&FileOp::Recycle(vec![])), None);
+    assert_eq!(blame(&FileOp::Delete(vec![])), None);
 }
 
 /// HRESULT, then `None` for success or the failure's (kind, code).

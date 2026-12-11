@@ -3,6 +3,8 @@
 //! (spec 03 §2.8). Cancellation only saves work; correctness rests on this check.
 use crate::command::Command;
 use crate::effect::{CancelKey, Effect, IoReply, IoRequest, Job, Owner, Reply, Slot};
+use crate::item::FolderChange;
+use crate::location::Location;
 use crate::state::{App, FollowUp, Pending, Scope, Tab, TabId};
 use crate::update::{
     files, lifecycle, listing, nav, search, settings, tools, tree, visuals, watch, Env, Out,
@@ -62,15 +64,32 @@ pub fn route(app: &mut App, reply: IoReply, env: &Env, out: &mut Out) {
     }
     match key.owner {
         Owner::Tab(id) => {
+            let mut renamed_in = None;
             if let Some((tab, show_hidden)) = tab_mut(app, id) {
                 if !stale(tab, key) {
+                    renamed_in = names_changed(tab, &body);
                     tab_reply(tab, show_hidden, key, body, env, out);
                 }
+            }
+            if let Some(folder) = renamed_in {
+                tree::folder_changed(app, &folder, out);
             }
         }
         Owner::Node(_) => tree::on_reply(app, key, body, out),
         Owner::Workspace => lifecycle::on_reply(app, key, body, env, out),
     }
+}
+
+/// The folder a watch says gained, lost or renamed a name: the tree reads it again. A change
+/// of contents alone keeps the folders as they are.
+fn names_changed(tab: &Tab, body: &Reply) -> Option<Location> {
+    let Reply::Changes(changes) = body else {
+        return None;
+    };
+    let named = changes
+        .iter()
+        .any(|c| !matches!(c, FolderChange::Changed(_)));
+    tab.content.folder().cloned().filter(|_| named)
 }
 
 /// The reply of a request made with `ask`. The command it kept disabled is already released,

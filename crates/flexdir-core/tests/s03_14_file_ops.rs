@@ -1,6 +1,6 @@
 //! Spec 03 §14: copy, cut, paste, delete, the other pane, and drops (§14.1). The list is never
 //! edited here; failures are status lines.
-use flexdir_core::command::{Command, Mods};
+use flexdir_core::command::{Command, Mods, Vk, Zone};
 use flexdir_core::effect::{Failure, FileOp, Job, Reply, Slot};
 use flexdir_core::location::Location;
 use flexdir_core::msg::{DropEffect, DropPoint, Input, Target};
@@ -136,6 +136,34 @@ fn s03_14_delete_recycles_and_reports_failure() {
     assert_eq!(h.take_effects().count(tab, Slot::FileOp), 1);
 }
 
+/// Shift+Delete (E-10): the selection is deleted for good, not recycled; the shell asks first.
+/// Delete alone still recycles.
+#[test]
+fn s03_14_shift_delete_deletes_for_good() {
+    let mut h = opened("C:\\w", &["a", "b"]);
+    let tab = h.active_tab();
+    h.select(&["b"]);
+    h.take_effects();
+    let shift = Mods {
+        ctrl: false,
+        shift: true,
+        alt: false,
+    };
+    h.key(Zone::List, shift, Vk::DELETE, None);
+    let fx = h.take_effects();
+    assert!(
+        matches!(fx.job(tab, Slot::FileOp), Job::FileOp(FileOp::Delete(items)) if shown(items) == ["C:\\w\\b"])
+    );
+    h.key(Zone::List, shift, Vk::DELETE, None);
+    assert!(h.take_effects().is_empty(), "not again while it runs");
+    h.reply(fx.io(tab, Slot::FileOp), Reply::End(Ok(())));
+    h.key(Zone::List, Mods::default(), Vk::DELETE, None);
+    assert!(matches!(
+        h.take_effects().job(tab, Slot::FileOp),
+        Job::FileOp(FileOp::Recycle(_))
+    ));
+}
+
 /// Spec 04 §2.4: with one pane there is no other pane to copy or move to.
 #[test]
 fn s03_14_a_single_pane_has_no_other_pane() {
@@ -147,9 +175,14 @@ fn s03_14_a_single_pane_has_no_other_pane() {
     assert!(h.take_effects().is_empty());
 }
 
-/// 05 파일 드롭: the effect a drop shows, by the keys held during the drag.
+/// (keys held, dragged paths, the folder the pane shows, effect)
+type Case<'a> = (Mods, &'a [Vec<u16>], Option<&'a str>, DropEffect);
+
+/// 05 파일 드롭 (E-9): the effect a drop shows, by the keys held during the drag and, with no
+/// key, by whether every dragged path is on the volume of the folder under the pane: the
+/// same drive or share moves, another copies, as in Explorer.
 #[test]
-fn s05_05_drop_effect_by_modifiers() {
+fn s05_05_drop_effect_by_modifiers_and_volume() {
     const NO: Mods = Mods {
         ctrl: false,
         shift: false,
@@ -159,23 +192,56 @@ fn s05_05_drop_effect_by_modifiers() {
         tab: flexdir_core::state::TabId(2),
         at: Point::default(),
     };
+    let w = |p: &str| p.encode_utf16().collect::<Vec<u16>>();
+    let c_temp = [w("C:\\Temp\\a.txt"), w("c:\\b.txt")];
+    let d_file = [w("C:\\Temp\\a.txt"), w("D:\\b.txt")];
+    let share = [w("\\\\nas\\home\\a.txt")];
+    let other_share = [w("\\\\nas\\data\\a.txt")];
+    let broken = [w("")];
     #[rustfmt::skip]
-    let cases: &[(Mods, DropEffect)] = &[
-        (NO, DropEffect::Copy),
-        (Mods { ctrl: true, ..NO }, DropEffect::Copy),
-        (Mods { shift: true, ..NO }, DropEffect::Move),
-        (Mods { ctrl: true, shift: true, ..NO }, DropEffect::Move),
-        (Mods { alt: true, ..NO }, DropEffect::None),
-        (Mods { shift: true, alt: true, ..NO }, DropEffect::None),
+    let cases: &[Case] = &[
+        (NO,                                   &c_temp,      Some("C:\\Temp"),       DropEffect::Move),
+        (NO,                                   &d_file,      Some("C:\\Temp"),       DropEffect::Copy),
+        (NO,                                   &share,       Some("\\\\NAS\\Home\\x"),  DropEffect::Move),
+        (NO,                                   &other_share, Some("\\\\nas\\home"),     DropEffect::Copy),
+        (NO,                                   &share,       Some("C:\\Temp"),       DropEffect::Copy),
+        (NO,                                   &c_temp,      None,                  DropEffect::Copy),
+        (NO,                                   &broken,      Some("C:\\Temp"),       DropEffect::Copy),
+        (Mods { ctrl: true, ..NO },            &c_temp,      Some("C:\\Temp"),       DropEffect::Copy),
+        (Mods { shift: true, ..NO },           &d_file,      Some("C:\\Temp"),       DropEffect::Move),
+        (Mods { ctrl: true, shift: true, ..NO }, &d_file,    Some("C:\\Temp"),       DropEffect::Move),
+        (Mods { alt: true, ..NO },             &c_temp,      Some("C:\\Temp"),       DropEffect::None),
+        (Mods { shift: true, alt: true, ..NO }, &c_temp,     Some("C:\\Temp"),       DropEffect::None),
     ];
-    for &(mods, effect) in cases {
-        assert_eq!(drop_effect(&item, mods), effect, "{mods:?}");
+    for &(mods, sources, dest, effect) in cases {
+        let dest = dest.map(loc);
+        assert_eq!(
+            drop_effect(&item, mods, sources, dest.as_ref()),
+            effect,
+            "{mods:?} {dest:?}"
+        );
     }
-    assert_eq!(drop_effect(&DropPoint::Tree, NO), DropEffect::Link);
     assert_eq!(
-        drop_effect(&DropPoint::TabStrip(flexdir_core::state::PaneId(1)), NO),
+        drop_effect(&DropPoint::Tree, NO, &c_temp, None),
+        DropEffect::Link
+    );
+    assert_eq!(
+        drop_effect(
+            &DropPoint::TabStrip(flexdir_core::state::PaneId(1)),
+            NO,
+            &c_temp,
+            None
+        ),
         DropEffect::None
     );
+}
+
+/// 05 파일 드롭: the pane's view names the folder its active tab shows, which a drop over it
+/// is weighed against.
+#[test]
+fn s05_05_a_pane_view_names_its_folder() {
+    let h = opened("C:\\w", &["a"]);
+    assert_eq!(h.view().panes[0].folder, Some(loc("C:\\w")));
 }
 
 fn dropped(

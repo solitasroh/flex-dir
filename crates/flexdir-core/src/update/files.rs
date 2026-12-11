@@ -116,8 +116,8 @@ pub fn paste(app: &mut App, target: Target, out: &mut Out) {
     }
 }
 
-/// Delete: to the recycle bin; there is no permanent delete.
-pub fn delete(app: &mut App, target: Target, out: &mut Out) {
+/// Delete: to the recycle bin. Shift+Delete (`for_good`, E-10): past it, after the shell asks.
+pub fn delete(app: &mut App, target: Target, for_good: bool, out: &mut Out) {
     let Some(tab) = app.tab(target) else {
         return;
     };
@@ -125,8 +125,12 @@ pub fn delete(app: &mut App, target: Target, out: &mut Out) {
     if !items.is_empty() {
         let id = tab.id;
         let then = recheck(tab, selected_rows(tab));
-        let job = Job::FileOp(FileOp::Recycle(items));
-        send(app, id, Slot::FileOp, Some(Command::Delete), then, job, out);
+        let (op, cmd) = if for_good {
+            (FileOp::Delete(items), Command::DeleteForGood)
+        } else {
+            (FileOp::Recycle(items), Command::Delete)
+        };
+        send(app, id, Slot::FileOp, Some(cmd), then, Job::FileOp(op), out);
     }
 }
 
@@ -277,16 +281,46 @@ pub fn drag_out(app: &mut App, id: TabId, out: &mut Out) -> bool {
     true
 }
 
-/// Spec 05 파일 드롭·즐겨찾기로 끌어 놓기: the effect a file drop shows while it is dragged
-/// over `at` with these keys held (read from the drag's own key state). Copy is the default,
-/// unlike Explorer; Alt means nothing.
-pub fn drop_effect(at: &DropPoint, mods: Mods) -> DropEffect {
+/// Spec 05 파일 드롭·즐겨찾기로 끌어 놓기 (E-9): the effect a file drop shows while `sources`
+/// are dragged over `at` with these keys held (read from the drag's own key state). Shift
+/// moves, Ctrl copies, Alt means nothing. With no key it is Explorer's rule: a move when every
+/// source is on the volume of `dest`, the folder the pane under the point shows, else a copy.
+pub fn drop_effect(
+    at: &DropPoint,
+    mods: Mods,
+    sources: &[Vec<u16>],
+    dest: Option<&Location>,
+) -> DropEffect {
     match at {
         DropPoint::Item { .. } if mods.alt => DropEffect::None,
         DropPoint::Item { .. } if mods.shift => DropEffect::Move,
+        DropPoint::Item { .. } if mods.ctrl => DropEffect::Copy,
+        DropPoint::Item { .. } if dest.is_some_and(|d| on_volume_of(sources, d)) => {
+            DropEffect::Move
+        }
         DropPoint::Item { .. } => DropEffect::Copy,
         DropPoint::Tree => DropEffect::Link,
         DropPoint::TabStrip(_) | DropPoint::Nowhere => DropEffect::None,
+    }
+}
+
+/// Whether every path parses and is on the drive or share `dest` is on.
+fn on_volume_of(sources: &[Vec<u16>], dest: &Location) -> bool {
+    let wanted = volume(dest);
+    !sources.is_empty()
+        && sources.iter().all(|p| {
+            Location::parse(p)
+                .ok()
+                .is_some_and(|at| volume(&at) == wanted)
+        })
+}
+
+/// The drive (`c:`) or the share (`\\server\share`) a location is on, in lower case.
+fn volume(at: &Location) -> String {
+    let shown = at.display().to_display().to_lowercase();
+    match shown.strip_prefix(r"\\") {
+        Some(unc) => unc.split('\\').take(2).collect::<Vec<_>>().join(r"\"),
+        None => shown.split('\\').next().unwrap_or_default().to_string(),
     }
 }
 

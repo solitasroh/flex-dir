@@ -21,7 +21,7 @@ use crate::screen::{screen_on, tick, Screen};
 
 const LIMIT: Duration = Duration::from_secs(20);
 const MK_LBUTTON: u32 = 0x1;
-const MK_SHIFT: u32 = 0x4;
+const MK_CONTROL: u32 = 0x8;
 
 struct TempDir(PathBuf);
 
@@ -168,7 +168,11 @@ fn files_dropped_from_a_shell_data_object_are_copied_or_moved_into_the_folder() 
     );
 
     let copy = DROPEFFECT_COPY.0;
-    assert_eq!(drag("copied.txt", MK_LBUTTON, over_list), (copy, copy));
+    assert_eq!(
+        drag("copied.txt", MK_LBUTTON | MK_CONTROL, over_list),
+        (copy, copy),
+        "Ctrl copies"
+    );
     w.pump_until("the copy is listed", |s| {
         s.rows() == ["copied.txt", "there.txt"]
     });
@@ -176,9 +180,9 @@ fn files_dropped_from_a_shell_data_object_are_copied_or_moved_into_the_folder() 
 
     let moved = DROPEFFECT_MOVE.0;
     assert_eq!(
-        drag("moved.txt", MK_LBUTTON | MK_SHIFT, over_list),
+        drag("moved.txt", MK_LBUTTON, over_list),
         (moved, moved),
-        "Shift moves"
+        "with no key, a file on the same volume moves"
     );
     w.pump_until("the moved file is listed", |s| s.rows().len() == 3);
     assert!(dest.0.join("moved.txt").exists() && !source.0.join("moved.txt").exists());
