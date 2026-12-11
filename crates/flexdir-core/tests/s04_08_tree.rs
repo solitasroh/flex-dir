@@ -199,8 +199,8 @@ fn s04_8_3_network_is_inherited() {
     assert_eq!(child.glyph, '\u{E704}');
 }
 
-/// §8.4: a node that becomes selected sends the active tab there; pressing it again does
-/// nothing; the tree does not follow the pane; the favorites group goes nowhere.
+/// §8.4: a node that becomes selected sends the active tab there, and so does pressing it
+/// again; the tree does not follow the pane; the favorites group goes nowhere.
 #[test]
 fn s04_8_4_selecting_a_node_navigates() {
     let mut h = tree(c_drive(), &[("C:\\work", "work")]);
@@ -215,10 +215,13 @@ fn s04_8_4_selecting_a_node_navigates() {
     h.take_effects();
 
     h.input(Input::TreeSelect(c));
+    let fx = h.take_effects();
     assert!(
-        h.take_effects().is_empty(),
-        "the selected node again: nothing"
+        matches!(fx.job(tab, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\")),
+        "the selected node again goes back there"
     );
+    h.serve(vec![]);
+    h.take_effects();
 
     let group = node(&h, "즐겨찾기");
     h.input(Input::TreeSelect(group));
@@ -236,6 +239,33 @@ fn s04_8_4_selecting_a_node_navigates() {
         h.take_effects().count(tab, Slot::ViewState),
         1,
         "with history"
+    );
+}
+
+/// §8.4: after another pane became the active one, pressing the node the tree still has
+/// selected sends that pane there.
+#[test]
+fn s04_8_4_the_selected_node_again_sends_the_pane_now_active() {
+    let mut h = tree(c_drive(), &[]);
+    let c = node(&h, "로컬 디스크 (C:)");
+    h.input(Input::TreeSelect(c));
+    h.serve(vec![]);
+    h.command(Command::SetSplit(2), Target::Active);
+    h.take_effects();
+    let right = h.view().panes[1]
+        .tabs
+        .iter()
+        .find(|t| t.active)
+        .expect("an active tab")
+        .id;
+    h.command(Command::ActivateTab, Target::Tab(right));
+    h.take_effects();
+
+    h.input(Input::TreeSelect(c));
+    let fx = h.take_effects();
+    assert!(
+        matches!(fx.job(right, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\")),
+        "the right pane goes to the node"
     );
 }
 

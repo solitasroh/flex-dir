@@ -69,6 +69,24 @@ fn the_tree_icon_folds_the_panel_and_unfolds_it_and_the_favorites_icon_swaps_it(
     );
 }
 
+/// Pressing the node the tree already has selected opens it again in the active pane, after
+/// the pane moved away from it.
+#[test]
+fn a_click_on_the_selected_tree_node_brings_the_pane_back() {
+    let s = desk();
+    press(&labelled(&s, "tree-node", "데이터 (D:)"));
+    s.serve_opens(listing);
+    assert_eq!(s.labels_in(0, "crumb"), ["D:"]);
+
+    s.submit_address("D:\\측정\\로그\\2026-11");
+    s.serve_opens(listing);
+    assert_eq!(s.labels_in(0, "crumb"), ["D:", "측정", "로그", "2026-11"]);
+
+    press(&labelled(&s, "tree-node", "데이터 (D:)"));
+    s.serve_opens(listing);
+    assert_eq!(s.labels_in(0, "crumb"), ["D:"]);
+}
+
 #[test]
 fn drives_fill_the_tree_a_node_opens_on_demand_and_a_click_opens_it_in_the_active_pane() {
     let s = desk();

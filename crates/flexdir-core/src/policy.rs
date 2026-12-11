@@ -129,9 +129,10 @@ pub fn closed_tab_title_editor_focuses_list() -> bool {
 }
 
 /// B-12 (spec 04 §8.4): whether pressing the tree node that is already selected sends the
-/// active pane there again. It does not: only a newly selected node navigates.
+/// active pane there again. It does, so the tree reaches a pane that moved away or became
+/// the active one after the node was selected.
 pub fn reselecting_tree_node_navigates() -> bool {
-    false
+    true
 }
 
 /// B-13 (spec 06 uncertain 1): whether an activation brings a minimized window back to the

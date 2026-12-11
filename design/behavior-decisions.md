@@ -18,7 +18,7 @@ Rust + Slint 판은 지금 C#/WPF 앱의 동작을 그대로 만든다. 이 문�
 | B | 결함으로 보이나 판단이 갈린다 | 13 |
 | C | 그대로 둔다 | 82 |
 | D | 결함이 아니다 — 명세가 틀렸다 | 3 |
-| E | 사용자 요청으로 바꾼 것 | 4 |
+| E | 사용자 요청으로 바꾼 것 | 5 |
 
 - 불확실한 것 96건은 A 2 · B 12 · C 81 · D 1 로 나뉜다. 나머지(B 1 · C 1 · D 2)는 본문에서 온 것이다.
 - `05 본문 3-3`(주소 편집의 Esc)은 B-11 에 올렸고, 같은 사실 때문에 명세 문장 정정이 D-2 에 따로 있다.
@@ -237,6 +237,7 @@ Rust + Slint 판은 지금 C#/WPF 앱의 동작을 그대로 만든다. 이 문�
   실행하지 않았다.
 - **사용자가 지금 앱에서 볼 것**: 트리에서 폴더 하나를 누르고, 페인에서 그 하위 폴더로 들어간 뒤, 트리의 같은 폴더를
   다시 눌러 페인이 돌아오는지 본다.
+- **결정(2026-12-11)**: 사용자 요청으로 고쳤다. E-5 를 본다.
 
 ### B-13. 최소화한 창은 트레이 아이콘·두 번째 실행으로 다시 펼쳐지지 않을 수 있다 (`06 불확실 1`)
 
@@ -435,3 +436,12 @@ C 를 고르는 기준: 드문 경계 사례, OS·라이브러리 타이밍 의�
   이었다. 새 색은 9.5:1 이다. 한 화면에 보이는 행은 약 14% 줄어든다.
 - **근거**: `crates/flexdir-core/src/viewmode.rs` 의 `VIEW_MODES`, `crates/flexdir/ui/theme.slint` 의 `item-text2`·`item-font-size`,
   `crates/flexdir-core/tests/s03_07_view_grid.rs`, `crates/flexdir/tests/headless/input.rs` 의 `the_four_view_buttons_change_the_shape_of_the_cells`
+
+### E-5. 트리에서 이미 선택된 노드를 다시 눌러도 활성 페인이 그 폴더로 간다 (`04 본문 §8.4`, B-12)
+
+- **C# 판 동작**: 노드가 새로 선택될 때만 활성 페인을 보낸다. 페인이 하위 폴더로 들어갔거나 다른 페인이 활성이 된 뒤 같은 노드를
+  누르면 아무 일도 없다.
+- **Rust 판 동작**: 누를 때마다 활성 페인의 활성 탭을 그 폴더로 보낸다. 같은 폴더면 기록은 쌓이지 않고 다시 읽는다. 키보드로
+  선택을 옮길 때는 전과 같이 새로 선택된 노드만 보낸다. 트리는 여전히 페인의 현재 폴더를 따라가지 않는다.
+- **근거**: `crates/flexdir-core/src/policy.rs` 의 `reselecting_tree_node_navigates`, `crates/flexdir-core/tests/s04_08_tree.rs` 의
+  `s04_8_4_*`, `crates/flexdir/tests/headless/chrome.rs` 의 `a_click_on_the_selected_tree_node_brings_the_pane_back`
