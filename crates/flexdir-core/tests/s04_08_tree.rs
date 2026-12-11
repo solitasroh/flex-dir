@@ -1,11 +1,13 @@
 //! Spec 04 §8: the folder tree and its favorites; 05 즐겨찾기로 끌어 놓기.
 use flexdir_core::command::{Command, MenuId, Mods, Vk, Zone};
 use flexdir_core::effect::{CancelKey, Drive, Failure, Job, Reply, Slot, StoreRead};
+use flexdir_core::item::FolderChange;
 use flexdir_core::location::Location;
 use flexdir_core::msg::{Axis, DropEffect, DropPoint, Input, Target};
 use flexdir_core::settings::Settings;
 use flexdir_core::state::{NodeId, SidePanel};
 use flexdir_core::testing::{loc, Harness};
+use flexdir_core::text::WStr;
 use flexdir_core::view::TreeRowView;
 
 fn drive(root: &str, label: &str, server: Option<&str>) -> Drive {
@@ -238,6 +240,44 @@ fn s04_8_3_lazy_expansion() {
             .find(|r| r.label == "step10")
             .unwrap()
             .expandable
+    );
+}
+
+/// §8.3 (E-8): a folder the tree has read is read again when the watch of a pane showing it
+/// says a name was added, removed or renamed there, so a deleted folder leaves the tree at
+/// once. A change of contents alone reads nothing.
+#[test]
+fn s04_8_3_a_change_in_a_shown_folder_rereads_its_node() {
+    let mut h = tree(c_drive(), &[]);
+    expand_with(&mut h, "로컬 디스크 (C:)", "C:\\", &["Temp", "Users"]);
+    h.open("C:\\", vec![]);
+    h.take_effects();
+    let reads = |h: &mut Harness| {
+        let fx = h.take_effects();
+        let found = fx.jobs().into_iter().filter_map(|(key, j)| match j {
+            Job::TreeChildren { folder, .. } => Some((key, folder.display().to_display())),
+            _ => None,
+        });
+        found.collect::<Vec<_>>()
+    };
+
+    h.change(vec![FolderChange::Changed(WStr::from("Users"))], vec![]);
+    assert!(reads(&mut h).is_empty(), "a changed name reads nothing");
+
+    h.change(vec![FolderChange::Removed(WStr::from("Temp"))], vec![]);
+    let asked = reads(&mut h);
+    assert_eq!(
+        asked.iter().map(|a| a.1.as_str()).collect::<Vec<_>>(),
+        ["C:\\"],
+        "the node of the folder is read again"
+    );
+    answer_children(&mut h, asked[0].0, "C:\\", &["Users"]);
+    assert_eq!(
+        shape(&h)[2..],
+        [
+            (1, "로컬 디스크 (C:)".to_string()),
+            (2, "Users".to_string())
+        ]
     );
 }
 
