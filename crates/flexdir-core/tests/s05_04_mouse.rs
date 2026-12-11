@@ -167,7 +167,7 @@ fn drag_to(h: &mut Harness, at: Point, mods: Mods) {
 fn row(i: usize) -> Point {
     Point {
         x: 10.0,
-        y: 24.0 * i as f32 + 12.0,
+        y: 28.0 * i as f32 + 14.0,
     }
 }
 

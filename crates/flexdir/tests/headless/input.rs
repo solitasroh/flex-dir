@@ -326,18 +326,18 @@ fn the_four_view_buttons_change_the_shape_of_the_cells() {
     let s = screen();
     s.open("C:\\work", files("f", 40));
     let width = s.ui.invoke_view_width(0);
-    assert_eq!(size_of(&s, "f0000.txt"), (width, 24.0));
+    assert_eq!(size_of(&s, "f0000.txt"), (width, 28.0));
     assert!(s.by_id("view-details").accessible_checked() == Some(true));
     assert_eq!(s.all("column").len(), 4);
 
     s.click("view-list");
     assert_eq!(s.label("status-view"), "목록");
-    assert_eq!(size_of(&s, "f0000.txt"), (200.0, 22.0));
+    assert_eq!(size_of(&s, "f0000.txt"), (220.0, 26.0));
     assert!(s.all("column").is_empty());
-    let per_column = (s.ui.invoke_view_height(0) / 22.0) as usize;
+    let per_column = (s.ui.invoke_view_height(0) / 26.0) as usize;
     let first = s.row("f0000.txt").absolute_position();
     let next_column = s.row(&format!("f{per_column:04}.txt")).absolute_position();
-    assert_eq!((next_column.x - first.x, next_column.y), (212.0, first.y));
+    assert_eq!((next_column.x - first.x, next_column.y), (236.0, first.y));
 
     s.click("view-tiles");
     let width = s.ui.invoke_view_width(0);

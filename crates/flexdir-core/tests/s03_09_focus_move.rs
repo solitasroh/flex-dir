@@ -20,39 +20,39 @@ type Row = (
 
 #[rustfmt::skip]
 const CASES: &[Row] = &[
-    (Details, (400.0, 240.0), 8, None, &[Down], &[0]),
-    (Details, (400.0, 240.0), 8, None, &[End], &[7]),
-    (Details, (400.0, 240.0), 8, None, &[Down, Down, Down, Up], &[0, 1, 2, 1]),
-    (Details, (400.0, 240.0), 8, None, &[Down, Right, Left], &[0, 0, 0]),
+    (Details, (400.0, 280.0), 8, None, &[Down], &[0]),
+    (Details, (400.0, 280.0), 8, None, &[End], &[7]),
+    (Details, (400.0, 280.0), 8, None, &[Down, Down, Down, Up], &[0, 1, 2, 1]),
+    (Details, (400.0, 280.0), 8, None, &[Down, Right, Left], &[0, 0, 0]),
     (Tiles, (700.0, 400.0), 8, None, &[Down, Down, Down], &[0, 3, 6]),
     (Tiles, (700.0, 400.0), 8, None, &[End, Down], &[7, 7]),
     (Tiles, (700.0, 400.0), 8, Some(5), &[Down], &[7]),
     (Tiles, (700.0, 400.0), 8, Some(1), &[Up], &[1]),
     (Tiles, (700.0, 400.0), 8, Some(0), &[Left, Right, Right, Right], &[0, 1, 2, 3]),
-    (List, (400.0, 66.0), 8, Some(0), &[Down, Right, Left, Up], &[1, 4, 1, 0]),
-    (List, (400.0, 66.0), 8, None, &[End, Right], &[7, 7]),
-    (Details, (400.0, 240.0), 25, Some(0), &[PageDown, PageUp], &[10, 0]),
-    (List, (700.0, 66.0), 25, Some(0), &[PageDown, PageUp], &[9, 0]),
+    (List, (400.0, 78.0), 8, Some(0), &[Down, Right, Left, Up], &[1, 4, 1, 0]),
+    (List, (400.0, 78.0), 8, None, &[End, Right], &[7, 7]),
+    (Details, (400.0, 280.0), 25, Some(0), &[PageDown, PageUp], &[10, 0]),
+    (List, (780.0, 78.0), 25, Some(0), &[PageDown, PageUp], &[9, 0]),
     (Tiles, (700.0, 400.0), 25, Some(0), &[PageDown, PageUp], &[18, 0]),
     (LargeIcons, (496.0, 300.0), 25, Some(0), &[PageDown, PageUp], &[8, 0]),
-    (Details, (400.0, 240.0), 8, Some(0), &[PageDown], &[7]),
+    (Details, (400.0, 280.0), 8, Some(0), &[PageDown], &[7]),
     // Shift+↓ ↓, Shift+↓ in three tile columns, Ctrl+↓: destinations only
-    (Details, (400.0, 240.0), 8, Some(0), &[Down, Down], &[1, 2]),
+    (Details, (400.0, 280.0), 8, Some(0), &[Down, Down], &[1, 2]),
     (Tiles, (700.0, 400.0), 8, Some(0), &[Down], &[3]),
-    (Details, (400.0, 240.0), 8, Some(0), &[Down], &[1]),
+    (Details, (400.0, 280.0), 8, Some(0), &[Down], &[1]),
     // derived from the §9.1 formula table
-    (Details, (400.0, 240.0), 8, Some(0), &[Up], &[0]),
-    (Details, (400.0, 240.0), 8, Some(7), &[Down], &[7]),
-    (Details, (400.0, 240.0), 8, Some(5), &[Home], &[0]),
-    (Details, (400.0, 240.0), 8, None, &[PageDown], &[0]),
+    (Details, (400.0, 280.0), 8, Some(0), &[Up], &[0]),
+    (Details, (400.0, 280.0), 8, Some(7), &[Down], &[7]),
+    (Details, (400.0, 280.0), 8, Some(5), &[Home], &[0]),
+    (Details, (400.0, 280.0), 8, None, &[PageDown], &[0]),
     (Tiles, (700.0, 400.0), 8, Some(2), &[Right], &[3]),
     (Tiles, (700.0, 400.0), 8, Some(3), &[Left], &[2]),
     (Tiles, (700.0, 400.0), 8, Some(7), &[Right], &[7]),
-    (List, (400.0, 66.0), 8, Some(2), &[Down], &[3]),
-    (List, (400.0, 66.0), 8, Some(3), &[Up], &[2]),
-    (List, (400.0, 66.0), 8, Some(1), &[Left], &[1]),
-    (List, (400.0, 66.0), 8, Some(4), &[Right], &[7]),
-    (List, (400.0, 66.0), 8, Some(6), &[Right], &[6]),
+    (List, (400.0, 78.0), 8, Some(2), &[Down], &[3]),
+    (List, (400.0, 78.0), 8, Some(3), &[Up], &[2]),
+    (List, (400.0, 78.0), 8, Some(1), &[Left], &[1]),
+    (List, (400.0, 78.0), 8, Some(4), &[Right], &[7]),
+    (List, (400.0, 78.0), 8, Some(6), &[Right], &[6]),
     // §7.1: before the first viewport (0×0) a page is one line
     (Details, (0.0, 0.0), 8, Some(0), &[PageDown], &[1]),
     (Tiles, (0.0, 0.0), 8, Some(0), &[PageDown], &[1]),
@@ -82,7 +82,7 @@ fn s03_09_1_focus_destinations() {
 #[test]
 fn s03_09_1_empty_list_does_nothing() {
     let v = Viewport {
-        size: (400.0, 240.0),
+        size: (400.0, 280.0),
         offset: (0.0, 0.0),
     };
     let g = grid(Details, &v, 0, &[]);

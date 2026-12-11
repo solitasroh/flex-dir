@@ -21,13 +21,13 @@ type Row = (
 
 #[rustfmt::skip]
 const CASES: &[Row] = &[
-    (Details, (400.0, 240.0), (0.0, 480.0), &[ListOp::Insert(0)], 101, (0.0, 480.0)),
+    (Details, (400.0, 280.0), (0.0, 560.0), &[ListOp::Insert(0)], 101, (0.0, 560.0)),
     // the deciding row: at the top, a new first entry is shown, not scrolled past
-    (Details, (400.0, 240.0), (0.0, 0.0), &[ListOp::Insert(0)], 101, (0.0, 0.0)),
-    (Details, (400.0, 240.0), (0.0, 2160.0), &[ListOp::Remove(0)], 50, (0.0, 960.0)),
-    (Details, (400.0, 240.0), (0.0, 2160.0), &[ListOp::Remove(0)], 5, (0.0, 0.0)),
-    (List, (700.0, 66.0), (1000.0, 0.0), &[ListOp::Insert(0)], 25, (1000.0, 0.0)),
-    (List, (700.0, 66.0), (1000.0, 0.0), &[ListOp::Remove(0)], 10, (148.0, 0.0)),
+    (Details, (400.0, 280.0), (0.0, 0.0), &[ListOp::Insert(0)], 101, (0.0, 0.0)),
+    (Details, (400.0, 280.0), (0.0, 2520.0), &[ListOp::Remove(0)], 50, (0.0, 1120.0)),
+    (Details, (400.0, 280.0), (0.0, 2520.0), &[ListOp::Remove(0)], 5, (0.0, 0.0)),
+    (List, (700.0, 78.0), (1000.0, 0.0), &[ListOp::Insert(0)], 25, (1000.0, 0.0)),
+    (List, (700.0, 78.0), (1000.0, 0.0), &[ListOp::Remove(0)], 10, (244.0, 0.0)),
 ];
 
 #[test]
