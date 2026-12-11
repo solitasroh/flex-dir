@@ -191,6 +191,22 @@ fn the_network_places_answer_as_places() {
     rig.close();
 }
 
+/// Only the registry is read; no path under `\\wsl.localhost` is listed.
+#[test]
+fn the_wsl_distributions_answer_as_shares_of_wsl_localhost() {
+    let rig = rig(None);
+    let Reply::Places(found) = rig.ask(Slot::TreeChildren, Job::WslDistros) else {
+        panic!("places");
+    };
+    for (label, at) in &found {
+        assert_eq!(
+            at.display().to_display(),
+            format!(r"\\wsl.localhost\{label}")
+        );
+    }
+    rig.close();
+}
+
 #[test]
 fn a_tree_node_gets_its_folders_only_and_hidden_ones_by_the_policy() {
     let dir = TempDir::new("tree");

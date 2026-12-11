@@ -120,6 +120,8 @@ fn update_notice(line: Option<&str>) -> ui::UpdateNotice {
 /// How `side-panel.slint` numbers the kind icons, by the glyph the core names a kind with.
 fn tree_icon(glyph: char) -> i32 {
     match glyph {
+        '\u{E756}' => 5,
+        '\u{E7F4}' => 4,
         '\u{E735}' => 3,
         '\u{E968}' => 2,
         '\u{E704}' => 1,
@@ -584,5 +586,21 @@ fn git_tone(mark: RowMark) -> i32 {
         RowMark::Untracked | RowMark::Staged | RowMark::Added | RowMark::Renamed => 2,
         RowMark::Conflicted => 3,
         RowMark::Ignored => 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tree_icon;
+
+    /// Every kind the core names has its own icon in `side-panel.slint`; anything else is a
+    /// folder.
+    #[test]
+    fn each_tree_glyph_has_its_icon() {
+        let kinds = [
+            '\u{E8B7}', '\u{E704}', '\u{E968}', '\u{E735}', '\u{E7F4}', '\u{E756}',
+        ];
+        let icons: Vec<i32> = kinds.into_iter().map(tree_icon).collect();
+        assert_eq!(icons, [0, 1, 2, 3, 4, 5]);
     }
 }

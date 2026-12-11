@@ -198,6 +198,8 @@ pub enum Job {
     Drives,
     /// `Places`.
     NetworkPlaces,
+    /// `Places` of the WSL distributions, each as its `\\wsl.localhost\<name>` share.
+    WslDistros,
     /// `Places` of the folders in `folder` the hidden policy lets through; `End(Err)` when
     /// it cannot be read.
     TreeChildren {

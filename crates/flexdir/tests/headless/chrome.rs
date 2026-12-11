@@ -92,7 +92,7 @@ fn drives_fill_the_tree_a_node_opens_on_demand_and_a_click_opens_it_in_the_activ
     let s = desk();
     assert_eq!(
         s.labels("tree-node"),
-        ["즐겨찾기", "로컬 디스크 (C:)", "데이터 (D:)"]
+        ["즐겨찾기", "내 PC", "로컬 디스크 (C:)", "데이터 (D:)"]
     );
 
     press(&labelled(&s, "tree-arrow", "데이터 (D:)"));
@@ -105,6 +105,7 @@ fn drives_fill_the_tree_a_node_opens_on_demand_and_a_click_opens_it_in_the_activ
         s.labels("tree-node"),
         [
             "즐겨찾기",
+            "내 PC",
             "로컬 디스크 (C:)",
             "데이터 (D:)",
             "백업",
@@ -140,13 +141,13 @@ fn drives_fill_the_tree_a_node_opens_on_demand_and_a_click_opens_it_in_the_activ
     s.press(&[], Vk::LEFT, Key::LeftArrow);
     assert_eq!(
         s.labels("tree-node"),
-        ["즐겨찾기", "로컬 디스크 (C:)", "데이터 (D:)"]
+        ["즐겨찾기", "내 PC", "로컬 디스크 (C:)", "데이터 (D:)"]
     );
 
     press(&labelled(&s, "tree-arrow", "즐겨찾기"));
-    assert_eq!(s.labels("tree-node").len(), 5, "the favorites group opened");
+    assert_eq!(s.labels("tree-node").len(), 6, "the favorites group opened");
     s.click("collapse-tree");
-    assert_eq!(s.labels("tree-node").len(), 3);
+    assert_eq!(s.labels("tree-node"), ["즐겨찾기", "내 PC"]);
 }
 
 fn selected_node(s: &Screen) -> String {
@@ -171,7 +172,7 @@ fn the_tree_moves_to_the_parent_the_first_child_and_the_ends_by_key() {
     s.press(&[], Vk::LEFT, Key::LeftArrow);
     s.serve_opens(listing);
     assert_eq!(selected_node(&s), "데이터 (D:)", "left goes to the parent");
-    assert_eq!(s.labels("tree-node").len(), 5, "and folds nothing");
+    assert_eq!(s.labels("tree-node").len(), 6, "and folds nothing");
 
     s.press(&[], Vk::RIGHT, Key::RightArrow);
     s.serve_opens(listing);

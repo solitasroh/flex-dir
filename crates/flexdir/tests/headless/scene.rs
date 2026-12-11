@@ -248,7 +248,8 @@ impl Screen {
         }
     }
 
-    /// Answers the tree's two root lists: these drives, no network places.
+    /// Answers the lists the tree's groups are built from: these drives, no network places and
+    /// no WSL distributions.
     pub fn serve_roots(&self, drives: &[(&str, &str)]) {
         let drives = drives.iter().map(|(label, root)| Drive {
             root: loc(root),
@@ -259,7 +260,8 @@ impl Screen {
         if let Some((key, _)) = self.take_request(|_, job| matches!(job, Job::Drives)) {
             self.reply(key, Reply::Drives(drives));
         }
-        if let Some((key, _)) = self.take_request(|_, job| matches!(job, Job::NetworkPlaces)) {
+        let none = |_: &_, job: &Job| matches!(job, Job::NetworkPlaces | Job::WslDistros);
+        while let Some((key, _)) = self.take_request(none) {
             self.reply(key, Reply::Places(Vec::new()));
         }
     }
