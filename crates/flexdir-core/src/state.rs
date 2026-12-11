@@ -218,7 +218,17 @@ impl App {
                 favorites: Vec::new(),
                 favorites_expanded: false,
                 group: NodeId(3),
-                roots: Vec::new(),
+                groups: [
+                    (GroupKind::ThisPc, 4, true),
+                    (GroupKind::Network, 5, false),
+                    (GroupKind::Linux, 6, false),
+                ]
+                .map(|(kind, id, expanded)| Group {
+                    kind,
+                    id: NodeId(id),
+                    expanded,
+                    nodes: Vec::new(),
+                }),
                 loading: None,
                 selected: None,
                 show_hidden: settings.show_hidden,
@@ -244,7 +254,7 @@ impl App {
             icons: HashMap::new(),
             busy: HashSet::new(),
             last_saved: None,
-            next_id: 4,
+            next_id: 7,
             window: WindowState {
                 placement: None,
                 minimized: false,
@@ -887,9 +897,9 @@ pub struct Tree {
     pub(crate) favorites_expanded: bool,
     /// The favorites group row: not a folder, but it expands and can be selected.
     pub(crate) group: NodeId,
-    /// Drives, then the servers of mapped drives, then network places.
-    pub(crate) roots: Vec<TreeNode>,
-    /// The two lists the roots are built from, while either is still being read.
+    /// `내 PC`, `네트워크` and `Linux`, in that order, below the favorites group.
+    pub(crate) groups: [Group; 3],
+    /// The lists the groups are built from, while any is still being read.
     pub(crate) loading: Option<RootsLoad>,
     pub(crate) selected: Option<NodeId>,
     pub(crate) show_hidden: bool,
@@ -899,6 +909,26 @@ pub struct Tree {
 pub struct RootsLoad {
     pub(crate) drives: Option<Vec<Drive>>,
     pub(crate) places: Option<Vec<(String, Location)>>,
+    pub(crate) distros: Option<Vec<(String, Location)>>,
+}
+
+/// What a group of the tree's top level holds (spec 04 §8.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupKind {
+    /// Network places, then drives.
+    ThisPc,
+    /// The servers mapped drives point at.
+    Network,
+    /// The WSL distributions.
+    Linux,
+}
+
+/// A bold row that holds roots. It is no folder: pressed it goes nowhere and has no menu.
+pub struct Group {
+    pub(crate) kind: GroupKind,
+    pub(crate) id: NodeId,
+    pub(crate) expanded: bool,
+    pub(crate) nodes: Vec<TreeNode>,
 }
 
 /// A favorite is a tree node (it expands like any folder) whose label the user owns.

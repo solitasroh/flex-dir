@@ -134,7 +134,7 @@ fn every_tooltip_and_accessible_name_of_the_spec_is_on_its_element() {
         ["1분할", "2분할", "3분할", "4분할"]
     );
     assert_eq!(tooltip(&s, &s.all("split-preset")[2]), "3분할");
-    assert_eq!(s.labels("tree-node")[1], "로컬 디스크 (C:)");
+    assert_eq!(s.labels("tree-node")[2], "로컬 디스크 (C:)");
 
     s.click("activity-tree");
     assert_eq!(s.label("activity-tree"), "폴더 트리 펴기");
@@ -209,11 +209,13 @@ fn the_menus_carry_the_rows_of_the_spec() {
     let s = desk();
     let rows = menu_rows(&s);
 
-    s.right_click(&s.all("tree-node")[1]);
+    s.right_click(&s.all("tree-node")[2]);
     assert_eq!(*rows.borrow(), ["즐겨찾기에 추가"]);
     rows.borrow_mut().clear();
     s.right_click(&s.all("tree-node")[0]);
     assert!(rows.borrow().is_empty(), "the favorites group has no menu");
+    s.right_click(&s.all("tree-node")[1]);
+    assert!(rows.borrow().is_empty(), "nor has `내 PC`");
 
     s.click_in(0, "tool-group");
     assert_eq!(

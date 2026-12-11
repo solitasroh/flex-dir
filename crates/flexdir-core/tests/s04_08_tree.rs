@@ -24,7 +24,8 @@ fn asked(h: &mut Harness, is: fn(&Job) -> bool) -> Option<CancelKey> {
     h.take_effects().key_of(is)
 }
 
-/// A started window whose tree was answered: these drives and favorites, no network places.
+/// A started window whose tree was answered: these drives and favorites, no network places
+/// and no WSL distributions.
 fn tree(drives: Vec<Drive>, favorites: &[(&str, &str)]) -> Harness {
     let mut h = Harness::restored(None, Settings::default());
     let fx = h.take_effects();
@@ -34,6 +35,7 @@ fn tree(drives: Vec<Drive>, favorites: &[(&str, &str)]) -> Harness {
         key(|j| matches!(j, Job::NetworkPlaces)),
         Reply::Places(vec![]),
     );
+    h.reply(key(|j| matches!(j, Job::WslDistros)), Reply::Places(vec![]));
     let list = favorites
         .iter()
         .map(|(at, label)| (loc(at), label.to_string()));
@@ -93,8 +95,10 @@ fn saved_favorites(h: &mut Harness) -> Vec<Vec<(Location, String)>> {
     saves.collect()
 }
 
-/// §8.2: the favorites group, then drives, then the servers of mapped drives (each once, in
-/// first-seen order), then network places as named.
+/// §8.2: under the favorites group stand `내 PC` (network places as named, then drives in
+/// their order), `네트워크` (the servers of mapped drives, each once, in first-seen order) and
+/// `Linux` (the WSL distributions). `내 PC` starts open and always stands; the other two start
+/// folded and stand only when they hold something.
 #[test]
 fn s04_8_2_roots() {
     let mut h = Harness::restored(None, Settings::default());
@@ -104,7 +108,14 @@ fn s04_8_2_roots() {
         key(|j| matches!(j, Job::NetworkPlaces)),
         Reply::Places(vec![place("NAS 자료", "\\\\nas\\data\\deep\\folder")]),
     );
-    assert_eq!(shape(&h).len(), 1, "the roots stand when both lists are in");
+    h.reply(
+        key(|j| matches!(j, Job::WslDistros)),
+        Reply::Places(vec![place(
+            "Ubuntu-26.04",
+            "\\\\wsl.localhost\\Ubuntu-26.04",
+        )]),
+    );
+    assert_eq!(shape(&h).len(), 2, "the roots stand when every list is in");
     h.reply(
         key(|j| matches!(j, Job::Drives)),
         Reply::Drives(vec![
@@ -114,33 +125,73 @@ fn s04_8_2_roots() {
             drive("X:\\", "다른 공유 (X:)", Some("\\\\10.10.10.23")),
         ]),
     );
-    let shown: Vec<(String, char, bool, bool)> = rows(&h)
+    expand(&mut h, "네트워크", true);
+    expand(&mut h, "Linux", true);
+    assert!(
+        h.take_effects().is_empty(),
+        "a group is no folder: nothing is read"
+    );
+    let shown: Vec<(u16, String, char, bool, bool)> = rows(&h)
         .into_iter()
-        .map(|r| (r.label, r.glyph, r.bold, r.expandable))
+        .map(|r| (r.depth, r.label, r.glyph, r.bold, r.expandable))
         .collect();
-    let row = |label: &str, glyph: char| (label.to_string(), glyph, false, true);
+    let group = |label: &str, glyph: char| (0, label.to_string(), glyph, true, true);
+    let row = |label: &str, glyph: char| (1, label.to_string(), glyph, false, true);
     assert_eq!(
         shown,
         [
-            ("즐겨찾기".to_string(), '\u{E735}', true, false),
+            (0, "즐겨찾기".to_string(), '\u{E735}', true, false),
+            group("내 PC", '\u{E7F4}'),
+            row("NAS 자료", '\u{E704}'),
             row("로컬 디스크 (C:)", '\u{E8B7}'),
             row("공유 (Y:)", '\u{E704}'),
             row("자료 (Z:)", '\u{E704}'),
             row("다른 공유 (X:)", '\u{E704}'),
+            group("네트워크", '\u{E968}'),
             row("\\\\10.10.10.23", '\u{E968}'),
             row("\\\\files", '\u{E968}'),
-            row("NAS 자료", '\u{E704}'),
+            group("Linux", '\u{E756}'),
+            row("Ubuntu-26.04", '\u{E704}'),
         ]
     );
 
-    // No drive at all is an empty tree, not an error; a list that failed is empty.
+    // No drive at all is a `내 PC` without an arrow, not an error; a list that failed is
+    // empty, and an empty `네트워크` or `Linux` does not stand.
     let mut h = Harness::restored(None, Settings::default());
     let fx = h.take_effects();
     let key = |is: fn(&Job) -> bool| fx.key_of(is).expect("the start asks for it");
     h.reply(key(|j| matches!(j, Job::Drives)), Reply::Drives(vec![]));
-    let failed = Reply::End(Err(Failure::Other("net".into())));
-    h.reply(key(|j| matches!(j, Job::NetworkPlaces)), failed);
-    assert_eq!(shape(&h), [(0, "즐겨찾기".to_string())]);
+    let failed = || Reply::End(Err(Failure::Other("net".into())));
+    h.reply(key(|j| matches!(j, Job::NetworkPlaces)), failed());
+    h.reply(key(|j| matches!(j, Job::WslDistros)), failed());
+    assert_eq!(
+        shape(&h),
+        [(0, "즐겨찾기".to_string()), (0, "내 PC".to_string())]
+    );
+    assert!(!rows(&h)[1].expandable);
+}
+
+/// §8.2: a group row goes nowhere when pressed and has no menu; it folds and opens like a
+/// node, and `모두 접기` folds it too.
+#[test]
+fn s04_8_2_a_group_is_no_folder() {
+    let mut h = tree(c_drive(), &[]);
+    let this_pc = node(&h, "내 PC");
+    h.input(Input::TreeSelect(this_pc));
+    assert!(h.take_effects().is_empty(), "no pane goes anywhere");
+    assert!(rows(&h)[1].selected);
+    assert!(h.menu(MenuId::TreeNode, Target::Node(this_pc)).is_empty());
+    h.command(Command::FavPin, Target::Node(this_pc));
+    assert!(favorite_labels(&h).is_empty(), "nothing to pin");
+
+    expand(&mut h, "내 PC", false);
+    assert_eq!(
+        shape(&h),
+        [(0, "즐겨찾기".to_string()), (0, "내 PC".to_string())]
+    );
+    expand(&mut h, "내 PC", true);
+    h.command(Command::CollapseTree, Target::Active);
+    assert!(!rows(&h)[1].expanded, "모두 접기 folds the groups too");
 }
 
 /// §8.3: children are asked when a node first opens, once; folders only come back, shown in
@@ -157,20 +208,20 @@ fn s04_8_3_lazy_expansion() {
     ));
     answer_children(&mut h, key.unwrap(), "C:\\", &["step10", "step2", "Step1"]);
     assert_eq!(
-        shape(&h)[1..],
+        shape(&h)[2..],
         [
-            (0, "로컬 디스크 (C:)".to_string()),
-            (1, "Step1".to_string()),
-            (1, "step2".to_string()),
-            (1, "step10".to_string()),
+            (1, "로컬 디스크 (C:)".to_string()),
+            (2, "Step1".to_string()),
+            (2, "step2".to_string()),
+            (2, "step10".to_string()),
         ]
     );
 
     expand(&mut h, "로컬 디스크 (C:)", false);
-    assert_eq!(shape(&h).len(), 2);
+    assert_eq!(shape(&h).len(), 3);
     expand(&mut h, "로컬 디스크 (C:)", true);
     assert!(h.take_effects().is_empty(), "read once, never again");
-    assert_eq!(shape(&h).len(), 5);
+    assert_eq!(shape(&h).len(), 6);
 
     expand_with(&mut h, "Step1", "C:\\Step1", &[]);
     let empty = rows(&h).into_iter().find(|r| r.label == "Step1").unwrap();
@@ -199,8 +250,8 @@ fn s04_8_3_network_is_inherited() {
     assert_eq!(child.glyph, '\u{E704}');
 }
 
-/// §8.4: a node that becomes selected sends the active tab there; pressing it again does
-/// nothing; the tree does not follow the pane; the favorites group goes nowhere.
+/// §8.4: a node that becomes selected sends the active tab there, and so does pressing it
+/// again; the tree does not follow the pane; the favorites group goes nowhere.
 #[test]
 fn s04_8_4_selecting_a_node_navigates() {
     let mut h = tree(c_drive(), &[("C:\\work", "work")]);
@@ -211,14 +262,17 @@ fn s04_8_4_selecting_a_node_navigates() {
     assert!(matches!(fx.job(tab, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\")));
     h.serve(vec![]);
     h.open("C:\\elsewhere", vec![]);
-    assert!(rows(&h)[1].selected, "the tree keeps its selection");
+    assert!(rows(&h)[2].selected, "the tree keeps its selection");
     h.take_effects();
 
     h.input(Input::TreeSelect(c));
+    let fx = h.take_effects();
     assert!(
-        h.take_effects().is_empty(),
-        "the selected node again: nothing"
+        matches!(fx.job(tab, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\")),
+        "the selected node again goes back there"
     );
+    h.serve(vec![]);
+    h.take_effects();
 
     let group = node(&h, "즐겨찾기");
     h.input(Input::TreeSelect(group));
@@ -239,26 +293,51 @@ fn s04_8_4_selecting_a_node_navigates() {
     );
 }
 
-/// §8.5: `모두 접기` folds every depth and the favorites group, and keeps what was read.
+/// §8.4: after another pane became the active one, pressing the node the tree still has
+/// selected sends that pane there.
+#[test]
+fn s04_8_4_the_selected_node_again_sends_the_pane_now_active() {
+    let mut h = tree(c_drive(), &[]);
+    let c = node(&h, "로컬 디스크 (C:)");
+    h.input(Input::TreeSelect(c));
+    h.serve(vec![]);
+    h.command(Command::SetSplit(2), Target::Active);
+    h.take_effects();
+    let right = h.view().panes[1]
+        .tabs
+        .iter()
+        .find(|t| t.active)
+        .expect("an active tab")
+        .id;
+    h.command(Command::ActivateTab, Target::Tab(right));
+    h.take_effects();
+
+    h.input(Input::TreeSelect(c));
+    let fx = h.take_effects();
+    assert!(
+        matches!(fx.job(right, Slot::ViewState), Job::LoadFolderView(l) if *l == loc("C:\\")),
+        "the right pane goes to the node"
+    );
+}
+
+/// §8.5: `모두 접기` folds every depth and every group, and keeps what was read.
 #[test]
 fn s04_8_5_collapse_all() {
     let mut h = tree(c_drive(), &[("C:\\work", "work")]);
     expand(&mut h, "즐겨찾기", true);
     expand_with(&mut h, "로컬 디스크 (C:)", "C:\\", &["Users"]);
     expand_with(&mut h, "Users", "C:\\Users", &["me"]);
-    assert_eq!(shape(&h).len(), 5);
+    assert_eq!(shape(&h).len(), 6);
     h.command(Command::CollapseTree, Target::Active);
     assert_eq!(
         shape(&h),
-        [
-            (0, "즐겨찾기".to_string()),
-            (0, "로컬 디스크 (C:)".to_string())
-        ]
+        [(0, "즐겨찾기".to_string()), (0, "내 PC".to_string())]
     );
+    expand(&mut h, "내 PC", true);
     expand(&mut h, "로컬 디스크 (C:)", true);
     expand(&mut h, "Users", true);
     assert!(h.take_effects().is_empty(), "nothing is listed again");
-    assert_eq!(shape(&h).len(), 4);
+    assert_eq!(shape(&h).len(), 5);
 }
 
 /// §8.5 and the side panel: the title bar button folds and unfolds; an activity bar icon
@@ -526,7 +605,7 @@ fn s04_8_6_ordering_and_removing_favorites() {
         !group.expanded && !group.expandable,
         "empty: folded and without an arrow"
     );
-    assert_eq!(shape(&h).len(), 3, "the drive stays open");
+    assert_eq!(shape(&h).len(), 4, "the drive stays open");
     h.take_effects();
     let drive = node(&h, "로컬 디스크 (C:)");
     h.command(Command::FavUnpin, Target::Node(drive));
@@ -655,18 +734,18 @@ fn s04_8_7_a_policy_change_rereads_and_keeps_the_place() {
     answer_children(&mut h, under[1].0, "C:\\Users", &["tester", "Default"]);
     answer_children(&mut h, under[0].0, "C:\\Temp", &["cache"]);
     assert_eq!(
-        shape(&h)[1..],
+        shape(&h)[2..],
         [
-            (0, "로컬 디스크 (C:)".to_string()),
-            (1, "$Recycle.Bin".to_string()),
-            (1, "System Volume Information".to_string()),
-            (1, "Temp".to_string()),
+            (1, "로컬 디스크 (C:)".to_string()),
+            (2, "$Recycle.Bin".to_string()),
+            (2, "System Volume Information".to_string()),
+            (2, "Temp".to_string()),
             // B-7: read once is enough to be opened, folded or not.
-            (2, "cache".to_string()),
-            (1, "Users".to_string()),
-            (2, "Default".to_string()),
-            (2, "tester".to_string()),
-            (1, "Windows".to_string()),
+            (3, "cache".to_string()),
+            (2, "Users".to_string()),
+            (3, "Default".to_string()),
+            (3, "tester".to_string()),
+            (2, "Windows".to_string()),
         ]
     );
 
@@ -676,6 +755,6 @@ fn s04_8_7_a_policy_change_rereads_and_keeps_the_place() {
     h.set_show_hidden(true);
     let key = asked(&mut h, |j| matches!(j, Job::TreeChildren { .. })).unwrap();
     h.reply(key, Reply::End(Err(Failure::Other("gone".into()))));
-    assert_eq!(shape(&h).len(), 2);
-    assert!(rows(&h)[1].expanded, "the root's own state is left alone");
+    assert_eq!(shape(&h).len(), 3);
+    assert!(rows(&h)[2].expanded, "the root's own state is left alone");
 }

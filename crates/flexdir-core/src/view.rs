@@ -16,8 +16,8 @@ use crate::persist::WindowPlacement;
 use crate::settings::{self, is_dark, PanelRow, Shown, Widget, PANEL};
 use crate::sort::SortKey;
 use crate::state::{
-    App, IconState, KnownFolders, NodeId, Pane, PaneId, Pixels, Press, SidePanel, Status, Tab,
-    TabId, ThumbKey, ThumbState, TreeNode, UpdateNotice,
+    App, GroupKind, IconState, KnownFolders, NodeId, Pane, PaneId, Pixels, Press, SidePanel,
+    Status, Tab, TabId, ThumbKey, ThumbState, TreeNode, UpdateNotice,
 };
 use crate::update::settings::update_bar_text;
 use crate::update::tree::GROUP_LABEL;
@@ -367,6 +367,8 @@ const FOLDER_GLYPH: char = '\u{E8B7}';
 const NETWORK_GLYPH: char = '\u{E704}';
 const SERVER_GLYPH: char = '\u{E968}';
 const FAVORITE_GLYPH: char = '\u{E735}';
+const THIS_PC_GLYPH: char = '\u{E7F4}';
+const LINUX_GLYPH: char = '\u{E756}';
 
 /// A node and, while it is open, what is under it, one row each.
 fn node_rows(
@@ -411,7 +413,8 @@ fn favorites_at(app: &App, depth: u16) -> Vec<TreeRowView> {
 }
 
 /// The tree as flat rows: the favorites group (always there, bold, open only when it has
-/// favorites), then drives, servers and network places.
+/// favorites), then `내 PC` (always there) and `네트워크` and `Linux` when they hold anything,
+/// each bold with its roots one step in.
 fn tree_rows(app: &App) -> Vec<TreeRowView> {
     let tree = &app.tree;
     let mut rows = vec![TreeRowView {
@@ -429,8 +432,32 @@ fn tree_rows(app: &App) -> Vec<TreeRowView> {
     if tree.favorites_expanded {
         rows.extend(favorites_at(app, 1));
     }
-    for root in &tree.roots {
-        node_rows(app, root, 0, None, &mut rows);
+    for group in &tree.groups {
+        let (label, glyph) = match group.kind {
+            GroupKind::ThisPc => ("내 PC", THIS_PC_GLYPH),
+            GroupKind::Network => ("네트워크", SERVER_GLYPH),
+            GroupKind::Linux => ("Linux", LINUX_GLYPH),
+        };
+        if group.nodes.is_empty() && group.kind != GroupKind::ThisPc {
+            continue;
+        }
+        rows.push(TreeRowView {
+            node: group.id,
+            depth: 0,
+            label: label.to_string(),
+            glyph,
+            accent: false,
+            bold: true,
+            expandable: !group.nodes.is_empty(),
+            expanded: group.expanded,
+            selected: tree.selected == Some(group.id),
+            editing: None,
+        });
+        if group.expanded {
+            for root in &group.nodes {
+                node_rows(app, root, 1, None, &mut rows);
+            }
+        }
     }
     rows
 }

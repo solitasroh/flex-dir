@@ -31,6 +31,7 @@ pub mod tray;
 pub mod update;
 pub mod watch;
 pub mod window;
+pub mod wsl;
 
 pub use cancel::Cancel;
 

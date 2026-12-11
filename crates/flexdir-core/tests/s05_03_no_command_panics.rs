@@ -224,6 +224,9 @@ fn answer_start(h: &mut Harness) {
                 server: None,
             }]),
             Job::NetworkPlaces => Reply::Places(vec![("NAS".into(), loc("\\\\nas\\share"))]),
+            Job::WslDistros => {
+                Reply::Places(vec![("Ubuntu".into(), loc("\\\\wsl.localhost\\Ubuntu"))])
+            }
             Job::LoadFavorites => Reply::Favorites(StoreRead::Ok(vec![
                 (loc("C:\\work"), "work".into()),
                 (loc("D:\\"), "D".into()),

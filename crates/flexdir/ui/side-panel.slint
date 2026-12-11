@@ -64,7 +64,7 @@ component TreeLine inherits Rectangle {
         if root.node.expandable: Icon {
             commands: root.node.expanded ? Glyphs.chevron-down : Glyphs.chevron-right;
             size: 10px;
-            ink: Theme.text3;
+            ink: Theme.text2;
         }
 
         if root.node.expandable: TouchArea {
@@ -76,7 +76,7 @@ component TreeLine inherits Rectangle {
 
     Icon {
         x: root.indent + 18px;
-        commands: root.node.icon == 3 ? Glyphs.star : root.node.icon == 2 ? Glyphs.server : root.node.icon == 1 ? Glyphs.network : Glyphs.folder;
+        commands: root.node.icon == 5 ? Glyphs.terminal : root.node.icon == 4 ? Glyphs.pc : root.node.icon == 3 ? Glyphs.star : root.node.icon == 2 ? Glyphs.server : root.node.icon == 1 ? Glyphs.network : Glyphs.folder;
         ink: root.node.accent ? Theme.accent : Theme.text2;
     }
 

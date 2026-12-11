@@ -34,7 +34,7 @@ use flexdir_win::sta::StaPool;
 use flexdir_win::update::Updater;
 use flexdir_win::{
     activate, clipboard, ctxmenu, fileops, logs, network_places, shell_info, stat, storage, theme,
-    thumbs, tools, Cancel, Halt,
+    thumbs, tools, wsl, Cancel, Halt,
 };
 
 use crate::panics::guarded;
@@ -385,6 +385,9 @@ impl Exec {
                 let found = network_places::network_places(cancel)?;
                 let places = found.into_iter().map(|p| (p.label, p.at));
                 Ok(Reply::Places(places.collect()))
+            }),
+            Job::WslDistros => self.launch(key, Cancelled::Nothing, {
+                |cancel, _| answered(wsl::wsl_distros(cancel).map(Reply::Places))
             }),
             Job::TreeChildren {
                 folder,

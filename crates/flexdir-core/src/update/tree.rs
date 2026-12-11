@@ -6,7 +6,8 @@ use crate::msg::Target;
 use crate::policy;
 use crate::sort::natural_cmp;
 use crate::state::{
-    App, Children, Favorite, FollowUp, NodeId, RootsLoad, Scope, SidePanel, Tree, TreeNode,
+    App, Children, Favorite, FollowUp, GroupKind, NodeId, RootsLoad, Scope, SidePanel, Tree,
+    TreeNode,
 };
 use crate::text::{Name, WStr};
 use crate::update::{io, nav, Env, Out};
@@ -15,9 +16,10 @@ pub const MIN_WIDTH: f32 = 120.0;
 pub const MAX_WIDTH: f32 = 480.0;
 pub const GROUP_LABEL: &str = "즐겨찾기";
 
-/// Key generations of the two reads the roots are built from.
+/// Key generations of the reads the groups are built from.
 const DRIVES: u32 = 1;
 const NETWORK_PLACES: u32 = 2;
+const WSL_DISTROS: u32 = 3;
 
 pub fn command(app: &mut App, cmd: Command, target: Target, out: &mut Out) {
     let busy = Some((command::scope(app, cmd, target), cmd));
@@ -80,12 +82,13 @@ pub fn command(app: &mut App, cmd: Command, target: Target, out: &mut Out) {
 
 impl Tree {
     fn tops(&self) -> impl Iterator<Item = &TreeNode> {
-        self.favorites.iter().map(|f| &f.node).chain(&self.roots)
+        let groups = self.groups.iter().flat_map(|g| &g.nodes);
+        self.favorites.iter().map(|f| &f.node).chain(groups)
     }
 
     fn tops_mut(&mut self) -> impl Iterator<Item = &mut TreeNode> {
         let favorites = self.favorites.iter_mut().map(|f| &mut f.node);
-        favorites.chain(&mut self.roots)
+        favorites.chain(self.groups.iter_mut().flat_map(|g| &mut g.nodes))
     }
 
     pub(crate) fn node(&self, id: NodeId) -> Option<&TreeNode> {
@@ -187,11 +190,16 @@ fn read_children(node: &mut TreeNode, show_hidden: bool, next_op: &mut u32, out:
 
 // ---- roots (spec 04 §8.2) ----
 
-/// Asks for everything the tree's top level is made of. Asked again, the roots are replaced,
-/// not added to, and what was open under them is gone.
+/// Asks for everything the groups are made of. Asked again, their nodes are replaced, not
+/// added to, and what was open under them is gone; whether a group is open stays.
 pub(crate) fn load_roots(app: &mut App, out: &mut Out) {
     app.tree.loading = Some(RootsLoad::default());
-    for (gen, job) in [(DRIVES, Job::Drives), (NETWORK_PLACES, Job::NetworkPlaces)] {
+    let reads = [
+        (DRIVES, Job::Drives),
+        (NETWORK_PLACES, Job::NetworkPlaces),
+        (WSL_DISTROS, Job::WslDistros),
+    ];
+    for (gen, job) in reads {
         let key = CancelKey {
             owner: Owner::Workspace,
             slot: Slot::TreeChildren,
@@ -201,20 +209,40 @@ pub(crate) fn load_roots(app: &mut App, out: &mut Out) {
     }
 }
 
-/// One of the two lists arrived; a list that could not be read is empty. With both in, the
-/// roots stand: drives in their order, then the servers their mapped drives point at (each
-/// once, in first-seen order, labelled with its path), then the network places as named.
+/// One of the lists arrived; a list that could not be read is empty. With all in, the
+/// groups fill: `내 PC` with the network places as named and then the drives in their order,
+/// `네트워크` with the servers mapped drives point at (each once, in first-seen order,
+/// labelled with its path), `Linux` with the WSL distributions.
 pub fn on_roots(app: &mut App, key: CancelKey, body: Reply) {
     let Some(loading) = &mut app.tree.loading else {
         return;
     };
-    match (key.gen, body) {
-        (DRIVES, Reply::Drives(drives)) => loading.drives = Some(drives),
-        (DRIVES, _) => loading.drives = Some(Vec::new()),
-        (NETWORK_PLACES, Reply::Places(places)) => loading.places = Some(places),
-        (_, _) => loading.places = Some(Vec::new()),
+    let places = |body: Reply| match body {
+        Reply::Places(found) => found,
+        _ => Vec::new(),
+    };
+    match key.gen {
+        DRIVES => {
+            let drives = match body {
+                Reply::Drives(drives) => drives,
+                _ => Vec::new(),
+            };
+            loading.drives = Some(drives);
+        }
+        NETWORK_PLACES => loading.places = Some(places(body)),
+        WSL_DISTROS => loading.distros = Some(places(body)),
+        _ => return,
     }
-    let (Some(drives), Some(places)) = (&loading.drives, &loading.places) else {
+    finish_roots(app);
+}
+
+fn finish_roots(app: &mut App) {
+    let Some(loading) = &app.tree.loading else {
+        return;
+    };
+    let (Some(drives), Some(places), Some(distros)) =
+        (&loading.drives, &loading.places, &loading.distros)
+    else {
         return;
     };
     let mut servers: Vec<&Location> = Vec::new();
@@ -227,22 +255,31 @@ pub fn on_roots(app: &mut App, key: CancelKey, body: Reply) {
     let mut root = |label: String, at: &Location, network: bool| {
         TreeNode::new(fresh_id(next_id), label, at.clone(), network)
     };
-    let mut roots: Vec<TreeNode> = Vec::new();
+    let mut this_pc: Vec<TreeNode> = Vec::new();
+    for (label, at) in places {
+        this_pc.push(root(label.clone(), at, false));
+    }
     for Drive {
         root: at,
         label,
         server,
     } in drives
     {
-        roots.push(root(label.clone(), at, server.is_some()));
+        this_pc.push(root(label.clone(), at, server.is_some()));
     }
-    for server in servers {
-        roots.push(root(server.display().to_display(), server, true));
+    let network = servers
+        .into_iter()
+        .map(|server| root(server.display().to_display(), server, true))
+        .collect();
+    let linux = distros
+        .iter()
+        .map(|(label, at)| root(label.clone(), at, false))
+        .collect();
+    let mut filled = [this_pc, network, linux].into_iter();
+    for group in &mut app.tree.groups {
+        group.nodes = filled.next().unwrap_or_default();
+        group.expanded &= group.kind == GroupKind::ThisPc || !group.nodes.is_empty();
     }
-    for (label, at) in places {
-        roots.push(root(label.clone(), at, false));
-    }
-    app.tree.roots = roots;
     app.tree.loading = None;
 }
 
@@ -254,6 +291,10 @@ pub fn set_expanded(app: &mut App, id: NodeId, expanded: bool, out: &mut Out) {
     let tree = &mut app.tree;
     if id == tree.group {
         tree.favorites_expanded = expanded && !tree.favorites.is_empty();
+        return;
+    }
+    if let Some(group) = tree.groups.iter_mut().find(|g| g.id == id) {
+        group.expanded = expanded && !group.nodes.is_empty();
         return;
     }
     let show_hidden = tree.show_hidden;
@@ -356,9 +397,10 @@ pub fn select(app: &mut App, id: NodeId, out: &mut Out) {
     }
 }
 
-/// Every node at every depth and the favorites group fold. What was read stays read.
+/// Every node at every depth and every group fold. What was read stays read.
 fn collapse_all(tree: &mut Tree) {
     tree.favorites_expanded = false;
+    tree.groups.iter_mut().for_each(|g| g.expanded = false);
     tree.tops_mut().for_each(TreeNode::collapse);
 }
 
